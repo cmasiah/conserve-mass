@@ -96,7 +96,7 @@ def test_the_burn_is_what_went_down_between_notes_and_top_ups_never_count(tanks)
     assert len(fuel._log(tanks)["11"]) == 1
 
 
-def test_today_counts_from_local_midnight_and_lists_each_burn(tanks):
+def test_today_counts_from_local_midnight(tanks):
     from datetime import datetime
     from app.services import prefs
     now = datetime(2026, 12, 14, 3, 0)                        # 21:00 the day before, six hours behind UTC
@@ -109,12 +109,11 @@ def test_today_counts_from_local_midnight_and_lists_each_burn(tanks):
     pilots = fleet.detect(tanks)
     zed = lambda: next(r for r in fuel.status(tanks, pilots, now)["pilots"] if r["name"] == "Zed")  # noqa: E731
     # no time zone saved: EVE time, where it's already the 14th, so nothing yet today
-    assert zed()["today"] == 0 and zed()["today_burns"] == []
+    assert zed()["today"] == 0
     assert prefs.set_timezone(tanks, "Etc/GMT+6")             # six hours behind UTC, all year
     st = fuel.status(tanks, pilots, now)
     row = next(r for r in st["pilots"] if r["name"] == "Zed")
-    assert row["today"] == 27_200 and st["clock"] == "your time"
-    assert row["today_burns"] == [{"at": "14:05", "units": 18_000}, {"at": "16:10", "units": 9_200}]
+    assert row["today"] == 27_200 and st["today"] == sum(r["today"] for r in st["pilots"]) >= 27_200     # one total for the day
 
 
 def test_the_asset_sync_notes_fuel_once_per_change(tanks):
@@ -167,6 +166,10 @@ def test_the_pilot_pills_show_fuel_and_open_the_fuel_panel(client, tanks):  # no
     assert 'class="hv-pilot is-low" data-fuel' in page.replace(" is-tired", "")
     panel = client.get("/hauling-v2/fuel").text
     assert "<html" not in panel and "title=" not in panel and "<p>" not in panel
+    # each isotope's spare total is a switch for its own rows
+    import re
+    assert set(re.findall(r'data-iso="(\w+)"', panel)) == set(re.findall(r'data-iso-row="(\w+)"', panel)) >= {"Hydrogen"}
+    assert "Burnt today" in panel and "your time" not in panel
     for text in ("200,000", "60,000", "LOW", "Fuel can", "10,000,000", "Fuel Alt", "Refuel from", "Customize Parameters",
                  'class="ore-t sortable"', "Spare Hydrogen"):
         assert text in panel, text

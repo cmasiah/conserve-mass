@@ -546,6 +546,31 @@
     const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = old; }, 1200);
   }
 
+  // Fuel panel: an isotope's spare total lights up its stacks on hover, and shows only them on click.
+  function isotopes(name, only) {
+    drawer.querySelectorAll('[data-iso-row]').forEach(tr => {
+      const mine = tr.dataset.isoRow === name;
+      tr.hidden = !!(only && !mine);
+      tr.classList.toggle('is-iso', !only && !!name && mine);
+      tr.classList.toggle('is-off', !only && !!name && !mine);
+    });
+  }
+  if (drawer) {
+    const picked = () => (drawer.querySelector('.hv-iso[aria-pressed="true"]') || { dataset: {} }).dataset.iso;
+    const light = e => {
+      const b = e.target.closest('.hv-iso');
+      if (b && !picked()) isotopes(e.type === 'pointerover' || e.type === 'focusin' ? b.dataset.iso : null, false);
+    };
+    ['pointerover', 'pointerout', 'focusin', 'focusout'].forEach(t => drawer.addEventListener(t, light));
+    drawer.addEventListener('click', e => {
+      const b = e.target.closest('.hv-iso');
+      if (!b) return;
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      drawer.querySelectorAll('.hv-iso').forEach(x => x.setAttribute('aria-pressed', String(on && x === b)));
+      isotopes(on ? b.dataset.iso : null, on);
+    });
+  }
+
   async function openCard(key) {
     let html;
     const url = key === 'fuel' ? '/hauling-v2/fuel?' : '/hauling-v2/card?key=' + encodeURIComponent(key) + '&';

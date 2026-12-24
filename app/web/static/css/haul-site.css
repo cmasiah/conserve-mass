@@ -118,8 +118,10 @@
 @keyframes hs-tr-in { from { opacity: 0; transform: translateY(14px); } }
 .ore-hud .hs-tr-head { display: flex; align-items: baseline; gap: .7rem; min-width: 0; }
 .ore-hud .hs-tr-head .ore-sub { flex: none; font-size: .68rem; }
-.ore-hud .hs-tr-title { font-family: "Rajdhani", sans-serif; font-size: 1rem; letter-spacing: .06em; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 45%; }
-.ore-hud .hs-tr-facts { margin-left: auto; display: flex; gap: .9rem; font-size: .74rem; white-space: nowrap; color: var(--steel); min-width: 0; overflow: hidden; }
+.ore-hud .hs-tr-title { font-family: "Rajdhani", sans-serif; font-size: 1rem; letter-spacing: .06em; color: var(--bone); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; padding-right: 1.2rem; }
+/* under the title, whole: a long route or a price never cuts a fact off */
+.ore-hud .hs-tr-facts { display: flex; flex-wrap: wrap; gap: .15rem 1.1rem; margin-top: .15rem; font-size: .78rem; color: var(--steel); }
+.ore-hud .hs-tr-facts span { white-space: nowrap; }
 .ore-hud .hs-tr-facts i { font-style: normal; text-transform: uppercase; letter-spacing: .08em; font-size: .62rem; }
 .ore-hud .hs-tr-facts b { color: var(--bone); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ore-hud.hv .hs-tracker .hs-tr-x { flex: none; background: none !important; border: 0 !important; color: var(--steel) !important; cursor: pointer; font-size: .85rem; padding: 0 .1rem; }

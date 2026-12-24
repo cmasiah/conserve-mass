@@ -559,3 +559,26 @@
 /* A saved simulation counted for a customer: customer, paid, button on one line */
 .ore-hud .hv-acts .hv-count { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; flex-basis: 100%; }
 .ore-hud .hv-acts .hv-count select, .ore-hud .hv-acts .hv-count input { min-width: 0; flex: 1 1 8rem; padding: .3rem .45rem; }
+/* A job's one-time discount, previewed live in its quote */
+.ore-hud .hv-disc { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: 0; padding: .45rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ore-hud .hv-disc .hv-seg { display: inline-flex; }
+.ore-hud .hv-disc .ore-chip { margin: 0; }
+.ore-hud .hv-disc-in { display: inline-flex; align-items: center; gap: .25rem; margin: 0; }
+.ore-hud .hv-disc-in input { width: 3.6rem; margin: 0; padding: .2rem .4rem; text-align: right; }
+.ore-hud .hv-disc.is-bad .hv-disc-in input { border-color: var(--red); }
+.ore-hud .hv-disc-isk { color: var(--amber); font-weight: 600; min-width: 5rem; }
+.ore-hud .hv-base { font-size: .9rem; }
+.ore-hud .hv-base[hidden] { display: none; }
+/* Fuel panel: today's total, and the spare isotopes as switches for the table under them */
+.ore-hud .hv-today b { font-size: 1.4rem; color: var(--amber); }
+.ore-hud .hv-isos { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ore-hud .hv-iso { display: flex; flex-direction: column; align-items: flex-start; gap: .05rem; margin: 0; padding: .35rem .55rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; color: var(--bone); cursor: pointer; text-align: left; }
+.ore-hud .hv-iso i { font-style: normal; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .1em; color: var(--steel); font-size: .7rem; font-weight: 600; }
+.ore-hud .hv-iso b { font-size: .92rem; font-weight: 700; }
+.ore-hud .hv-iso:hover, .ore-hud .hv-iso:focus-visible { border-color: #38bdf8; }
+.ore-hud .hv-iso[aria-pressed="true"] { border-color: var(--amber); }
+.ore-hud .hv-iso[aria-pressed="true"] i { color: var(--amber); }
+.ore-hud tr[data-iso-row] { transition: opacity .12s ease; }
+.ore-hud tr[data-iso-row].is-off { opacity: .28; }
+.ore-hud tr[data-iso-row].is-iso td { background: rgba(56, 189, 248, .1); }
+.ore-hud tr[data-iso-row][hidden] { display: none; }

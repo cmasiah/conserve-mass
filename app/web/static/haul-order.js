@@ -15,7 +15,7 @@
   };
   let cur = null, at = [], prevMap = null, prevUrl = null, direct = false;
   const PART = '<div class="hs-tr-part"><div class="hs-tr-head"><span class="hs-leg" data-tr-leg hidden></span><span class="ore-sub" data-tr-kind></span>' +
-    '<b class="hs-tr-title" data-tr-title></b><span class="hs-tr-facts" data-tr-facts></span></div>' +
+    '<b class="hs-tr-title" data-tr-title></b></div><div class="hs-tr-facts" data-tr-facts></div>' +
     '<div class="hs-tr-rail"><div class="hs-tr-line"><i data-tr-fill></i></div><ol class="hs-tr-steps" data-tr-steps></ol></div></div>';
   const partsOf = d => d.parts || [d];
   const money = v => Math.round(v).toLocaleString() + ' ISK';
@@ -31,7 +31,7 @@
     pq('[data-tr-title]').textContent = d.title;
     const facts = d.facts.slice();
     if (d.price) facts.push([d.price.label, money(d.price.total)]);
-    pq('[data-tr-facts]').innerHTML = facts.map(f => `<i>${esc(f[0])}</i> <b>${esc(f[1])}</b>`).join('');
+    pq('[data-tr-facts]').innerHTML = facts.map(f => `<span><i>${esc(f[0])}</i> <b>${esc(f[1])}</b></span>`).join('');
     const box = pq('[data-tr-steps]');
     if (box.children.length !== n) box.innerHTML = d.stages.map(() => '<li><i class="hs-node"></i><b></b><span></span></li>').join('');
     [...box.children].forEach((li, i) => {

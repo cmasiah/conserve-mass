@@ -186,7 +186,7 @@ def split_local(db: Session, job: BulkJob) -> BulkJob | None:
 def _move_out(db: Session, job: BulkJob, cs: list[Contract], dest_system_id: int, *, fixed: bool) -> BulkJob:
     """These contracts of `job` into a new job (with their pickup ticks), going to `dest_system_id`."""
     new = _new_job(db, min(cs, key=lambda c: c.date_issued))
-    new.dest_system_id, new.dest_override = dest_system_id, fixed
+    new.dest_system_id, new.dest_override, new.discount = dest_system_id, fixed, job.discount or 0.0
     sites = {c.start_location_id for c in cs}
     for c in cs:
         c.job_id = new.id
@@ -281,7 +281,7 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
         cs = sorted(job.contracts, key=lambda c: c.date_issued)
         if cs:
             keep_code[cs[0].contract_id] = (job.code, job.dest_system_id, job.dest_override,
-                                            job.price_type, job.agreed_reward_isk, job.notes)
+                                            job.price_type, job.agreed_reward_isk, job.discount, job.notes)
         for c in cs:
             c.job_id = None
             loose.append(c)
@@ -295,7 +295,7 @@ def regroup(db: Session, corp_id: int | None, allowed: set[str]) -> int:
         old = keep_code.get(first.contract_id)
         if old:
             (job.code, job.dest_system_id, job.dest_override, job.price_type,
-             job.agreed_reward_isk, job.notes) = old
+             job.agreed_reward_isk, job.discount, job.notes) = old
     from app.services.bulk import read_drops, update_status
     split = 0
     for job, _new in rebuilt:
@@ -659,10 +659,10 @@ def settle(db: Session) -> int:
     was, now = settled(db), set()
     for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(OPEN))):
         ids = {c.contract_id for c in job.live if c.status in FINISHED_EX}
-        now |= was & ids
-        if not ids - now:
+        if not ids:
             continue
         there, flown, here = board.arrived(db, job), own_couriers.delivered(db, job), still_at_pickups(db, job)
+        now |= {i for i in was & ids if there[i] >= 0.999}       # the amounts can show it was another leg after all
         now |= {c.contract_id for c in job.live if c.contract_id in ids and there[c.contract_id] >= 0.999
                 and (flown.get(c.contract_id, 0) >= 0.999 or board._emptied(c, here) >= 0.999)}
     if now != was:

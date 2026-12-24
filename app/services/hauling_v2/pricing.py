@@ -398,6 +398,15 @@ class Pickup:
     m3: float
 
 
+def one_time(q: Quote, share: float | None) -> None:
+    """Your one-time discount on a job, off the finished quote. Set by hand for this job, so
+    nothing holds it back: not the floor, not a fixed hub price. The reprocessing tax you paid
+    for the customer isn't part of your price and stays whole."""
+    share = min(max(share or 0.0, 0.0), 1.0)
+    q.terms["job_base"], q.terms["job_discount"] = q.price, share
+    q.price -= (q.price - (q.terms.get("reprocess_tax") or 0.0)) * share
+
+
 def bulk_quote(pickups: list[Pickup], plan_fuel_isk: float, *, discount: float = 0.0,
                saved: dict | None = None, tier: str = TIER_INITIATIVE, s: Settings = DEFAULTS) -> Quote:
     """A bulk job: every hull-load priced as its own courier, plus handling. `plan_fuel_isk`
@@ -592,6 +601,9 @@ def explain(q: "Quote") -> dict:
     if q.discount:
         row("List price", q.list_price)
         row("Customer discount", q.price, op=pct(-q.discount), lever="Customer discount")
+    if t.get("job_discount"):
+        row("Before discount", t["job_base"])
+        row("One-time discount", q.price, op=pct(-t["job_discount"]), note="this job only")
     row("Price", q.price, final=True)
     if q.collateral_fee:
         row("Collateral fee", q.collateral_fee, note=q.collateral_note, lever="Collateral fee %")

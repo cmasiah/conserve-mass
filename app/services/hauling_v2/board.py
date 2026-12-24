@@ -12,6 +12,7 @@ Ticking cards builds one run: bulk jobs hub by hub, then the couriers, then home
 """
 from __future__ import annotations
 
+import itertools
 import json
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -363,8 +364,8 @@ def _volumes(db: Session) -> dict[int, float]:
 def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
     """{contract id: {type id: units still at its pickup}}. What's already at a drop-off (in the
     Hauling division, or contracted back there) is taken off the accepted contracts going there:
-    first what your own couriers delivered, off the very contract they flew; then the legs already
-    settled and the pickups you ticked; then the stations the goods are gone from, the emptiest
+    first what your own couriers delivered, off the very contract they flew; then the emptied
+    stations whose amounts add up to exactly what's there; then the legs already settled and the pickups you ticked; then the stations the goods are gone from, the emptiest
     first and no more than has left (with the same item at every pickup, only that tells which one
     was hauled, and one half lifted may still have it in the air); the rest off the oldest. A contract you haven't accepted is all still there."""
     from app.services import own_couriers
@@ -394,12 +395,36 @@ def _left(db: Session, job: BulkJob) -> dict[int, dict[int, int]]:
         seen = here.get(c.contract_id)
         return asked[c.contract_id][t] - seen.get(t, 0) if seen is not None else 0
     take(lambda c, t: round(asked[c.contract_id][t] * flown.get(c.contract_id, 0)))
+    exact = _exact_legs(order, left, there, here, job.dest_system_id)
+    take(lambda c, t: asked[c.contract_id][t] if (c.contract_id, t) in exact else 0)
     settled = hauls.settled(db)
     take(lambda c, t: asked[c.contract_id][t] if c.contract_id in settled else 0)
     take(lambda c, t: asked[c.contract_id][t] if c.start_location_id in done else 0)
     take(moved, first=lambda c: -_emptied(c, here))
     take(lambda c, t: asked[c.contract_id][t])
     return left
+
+
+def _exact_legs(order, left, there, here, dest) -> set[tuple[int, int]]:
+    """{(contract id, type)} whose goods are what's at the drop-off, told by the amounts alone.
+    Several stations of one item emptied, and some loads still in the air: when only one set of
+    those contracts adds up to what has landed, it is that set. None when several would, or
+    none does (a leg landed in part)."""
+    out: set[tuple[int, int]] = set()
+    for (drop, t), amount in there.items():
+        legs = [(c.contract_id, left[c.contract_id].get(t, 0)) for c in order
+                if (c.drop_system_id or dest) == drop and _emptied(c, here) >= 0.999]
+        legs = [x for x in legs if x[1] > 0]
+        if amount <= 0 or not 1 < len(legs) <= 14 or sum(n for _i, n in legs) <= amount:
+            continue
+        near, fits = max(1, amount * 0.0001), []
+        for size in range(1, len(legs)):
+            fits += [x for x in itertools.combinations(legs, size) if abs(sum(n for _i, n in x) - amount) <= near]
+            if len(fits) > 1:
+                break
+        if len(fits) == 1:
+            out |= {(i, t) for i, _n in fits[0]}
+    return out
 
 
 def _emptied(c, here: dict[int, dict[int, int]]) -> float:
@@ -877,7 +902,8 @@ def _strip(quote: pricing.Quote, paid: float | None = None) -> dict:
             "reprocess_m3": (quote.terms or {}).get("reprocess_m3", 0.0),
             "reprocess_isk": (quote.terms or {}).get("reprocess_isk", 0.0),
             "reprocess_tax": (quote.terms or {}).get("reprocess_tax", 0.0),
-            "reprocess_tax_paid": (quote.terms or {}).get("reprocess_tax_paid", False)}
+            "reprocess_tax_paid": (quote.terms or {}).get("reprocess_tax_paid", False),
+            "base": (quote.terms or {}).get("job_base", quote.price), "job_discount": (quote.terms or {}).get("job_discount", 0.0)}
 
 
 def _per_m3(isk: float | None, m3: float) -> float | None:
@@ -975,7 +1001,7 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
         who = customers.profile_of(db, job.live[0], allowed) if job.live else None
         r = quoting.reprice_job(db, job, s=s)
         paid = r["charged"] or None
-        out = {"key": key, "kind": "bulk", "title": job.requester, "code": job.code, "who": who,
+        out = {"key": key, "job_id": job.id, "kind": "bulk", "title": job.requester, "code": job.code, "who": who,
                "sub": f"{len(job.live)} contract{'s' if len(job.live) != 1 else ''} → {r.get('hub') or '?'}",
                "m3": sum(c.volume_m3 or 0.0 for c in job.live), "cargo": _items(db, job.live),
                "strip": _strip(r["quote"], paid) if r["quote"] else None, "error": r["error"],

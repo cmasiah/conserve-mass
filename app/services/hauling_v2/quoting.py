@@ -180,6 +180,7 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
         from app.services.hauling_v2 import freighters
         fr = freighters.plans(db, local_m3)
         quote = pricing.local_bulk_quote(local_m3, s=s)
+        pricing.one_time(quote, job.discount)
         out["pickups"] = [(hub.name, local_m3)]
         out.update(quote=quote, plan=None, freighters=fr, local=True, should=quote.price,
                    difference=out["charged"] - quote.price,
@@ -258,6 +259,7 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
                 quote.list_price += cheaper
             quote.terms["priced_apart"] = True
             out["together"]["priced_apart"] = True
+    pricing.one_time(quote, job.discount)                            # yours, on this job only
     # What each contract would cost on its own: its lane, its share of that drop-off's fuel.
     per: dict[int, dict] = {}
     hub_m3 = {b: sum(m3 for (_a, bb), m3 in remote.items() if bb == b) for b in by_hub}
@@ -301,7 +303,8 @@ def lane_costs(quote: pricing.Quote, plans: list) -> list[dict]:
         r["rate_card"] += ld["rate_card"]
         raw[k] = raw.get(k, 0.0) + ld["price"] * (1 if ld["hub"] else handling)
     t = quote.terms or {}
-    extras = (t.get("local_m3") or 0.0) * (t.get("local_rate") or 0.0) + (t.get("reprocess_isk") or 0.0) + (t.get("reprocess_tax") or 0.0)
+    extras = (((t.get("local_m3") or 0.0) * (t.get("local_rate") or 0.0) + (t.get("reprocess_isk") or 0.0))
+              * (1 - (t.get("job_discount") or 0.0)) + (t.get("reprocess_tax") or 0.0))
     total = sum(raw.values())
     for k, v in raw.items():
         rows[k]["price"] = (quote.price - extras) * v / total if total else 0.0
