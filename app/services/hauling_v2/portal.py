@@ -254,7 +254,7 @@ def quote(db: Session, who: HaulWebCustomer, form: dict, *, avoid=(), may_janice
     s = pricing.load_settings(db)
     tier, discount = tier_of(db, who)
     kind = form["kind"]
-    collateral = pricing.parse_amount(form.get("collateral", "")) or 0.0
+    collateral = pricing.parse_cargo(form.get("collateral", "")) or 0.0
     if kind == "bulk":
         pickups, bad, out["pickup_facts"] = board.resolve_pickups(db, form.get("pickups", ""), may_janice)
         out["notes"] = [f"UNREAD · {b}" for b in bad]
@@ -263,7 +263,7 @@ def quote(db: Session, who: HaulWebCustomer, form: dict, *, avoid=(), may_janice
         stuck = discord_quotes.jammed_end(db, form["to"], *(n for n, _v in pickups))
         args = {"kind": "bulk", "to": form["to"], "pickups": pickups}
     else:
-        m3 = (pricing.parse_amount(form.get("m3", "")) or 0.0) if form.get("janice") != form.get("m3") else 0.0
+        m3 = (pricing.parse_cargo(form.get("m3", "")) or 0.0) if form.get("janice") != form.get("m3") else 0.0
         if form.get("janice"):
             out["items"] = board.janice_facts(db, form["janice"], may_janice)
             if not out["items"].get("error"):

@@ -365,6 +365,21 @@ def test_a_bulk_pickup_without_m3_or_a_link_is_outlined_and_nothing_is_quoted(si
     assert re.search(r'class="hv-need" hidden', c.get("/?kind=bulk").text)            # an empty form says nothing yet
 
 
+def test_a_volume_typed_with_a_decimal_comma_is_not_ten_times_the_haul(site, monkeypatch):
+    """'825448,6' is 825,448.6 m³ however the customer writes it; the page carries what reads it back."""
+    c, db = site
+    seen = []
+    real = board.simulate
+    monkeypatch.setattr(board, "simulate", lambda db, **kw: seen.append(kw) or real(db, **kw))
+    _sign_in(c, monkeypatch)
+    for typed in ("825448,6", "825.448,6", "825,448.6", "825 448,6"):
+        page = c.get("/", params={"kind": "bulk", "to": "C-N4OD", "ps": ["A"], "pv": [typed]}).text
+        assert seen[-1]["pickups"] == [("A", pytest.approx(825_448.6))], typed
+        assert "825,449 m³" in page and "8,254,486" not in page
+    c.get("/", params={"kind": "courier", "frm": "D", "to": "C-N4OD", "m3": "200.000", "collateral": "1.500.000.000,50"})
+    assert seen[-1]["m3"] == 200_000 and seen[-1]["collateral"] == pytest.approx(1_500_000_000.5)
+
+
 def test_stages_follow_eve_for_couriers_and_the_job_for_bulk():
     from types import SimpleNamespace as NS
     st = lambda *a: (portal.stage_of(*a)["label"], portal.stage_of(*a)["done"])

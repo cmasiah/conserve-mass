@@ -20,6 +20,37 @@ def test_amounts_are_read_the_way_people_type_them(text, value):
     assert p.parse_amount(text) == pytest.approx(value)
 
 
+# How the same number is written around the world: text, as any amount, as a haul's m³ or ISK.
+SEPARATORS = [
+    ("825448,6", 825_448.6, 825_448.6), ("825.448,6", 825_448.6, 825_448.6), ("825,448.6", 825_448.6, 825_448.6),
+    ("825 448,6", 825_448.6, 825_448.6), ("825\u00a0448,6 m³", 825_448.6, 825_448.6), ("825'448.6", 825_448.6, 825_448.6),
+    ("343,702.9", 343_702.9, 343_702.9), ("343702,9", 343_702.9, 343_702.9), ("343.702,9", 343_702.9, 343_702.9),
+    ("343,702", 343_702, 343_702), ("1,500", 1_500, 1_500),            # three digits after one comma: thousands
+    ("343.702", 343.702, 343_702), ("54.400", 54.4, 54_400),           # ... after one dot: a decimal, but thousands for cargo
+    ("0,500", 0.5, 0.5), ("0.500", 0.5, 0.5), ("12,50", 12.5, 12.5), ("1234,567", 1_234.567, 1_234.567), (",5", 0.5, 0.5),
+    ("1,5b", 1.5e9, 1.5e9), ("2,125b", 2.125e9, 2.125e9), ("2.125b", 2.125e9, 2.125e9), ("340,5k", 340_500, 340_500),
+    ("1.234.567", 1_234_567, 1_234_567), ("1.234.567,89", 1_234_567.89, 1_234_567.89), ("1,234,567.89", 1_234_567.89, 1_234_567.89),
+    ("343703.7", 343_703.7, 343_703.7), ("497,203.99", 497_203.99, 497_203.99), ("8254486", 8_254_486, 8_254_486),
+    ("1.234,5.6", None, None), ("1.2.3", None, None), ("54.40.000", None, None), ("https://janice.e-351.com/a/AbC123", None, None),
+]
+
+
+@pytest.mark.parametrize("text, amount, cargo", SEPARATORS)
+def test_commas_and_dots_are_read_either_way_round(text, amount, cargo):
+    """A customer who writes 825448,6 means 825,448.6, not 8,254,486 (ten times the haul)."""
+    from app.utils import parse_cargo
+    for got, want in ((p.parse_amount(text), amount), (parse_cargo(text), cargo)):
+        assert got is None if want is None else got == pytest.approx(want), text
+
+
+def test_the_page_reads_a_typed_amount_back_by_the_same_rules():
+    """hauling-v2.js shows what a typed m³ will be read as; it follows parse_cargo (checked
+    case by case in a browser when either changes: see SEPARATORS)."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "app/web/static/hauling-v2.js").read_text()
+    assert "function readAmount" in js and "parse_cargo" in js and "hv-read" in js
+
+
 @pytest.mark.parametrize("text", ["", None, "abc", "k", "-5m", "1.2.3", "12q", "nan", "inf"])
 def test_unreadable_amounts_are_none(text):
     assert p.parse_amount(text) is None

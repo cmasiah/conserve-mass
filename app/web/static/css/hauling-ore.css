@@ -507,6 +507,10 @@
 .ore-hud .hv-rows { display: flex; flex-direction: column; gap: .3rem; }
 .ore-hud .hv-prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; gap: .3rem; align-items: center; }
 .ore-hud .hv-prow .hv-pill-btn { opacity: .7; cursor: pointer; }
+/* What a typed amount was read as (hauling-v2.js): under its box, quiet. */
+.ore-hud .hv-read { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .72rem; color: var(--bone); opacity: .75; text-align: right; font-variant-numeric: tabular-nums; }
+.ore-hud .hv-read[hidden] { display: none; }
+.ore-hud .hv-prow .hv-read { grid-column: 2 / -1; margin-top: -.1rem; }
 .ore-hud .hv-addrow { align-self: flex-start; }
 .ore-hud .hv-rowbtns { display: flex; gap: .4rem; }
 /* Paste list: a whole list of pickups at once, filled into the rows */
