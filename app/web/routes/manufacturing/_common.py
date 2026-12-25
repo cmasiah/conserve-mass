@@ -85,11 +85,38 @@ def _spawn(loop: asyncio.AbstractEventLoop, make_coro) -> None:
     loop.call_soon_threadsafe(start)
 
 
+_fetching: dict[str, set[int]] = {}        # kind of lookup -> the items a fetch under way is getting
+
+
+def _fetch_once(loop: asyncio.AbstractEventLoop, kind: str, ids: set[int], fetch) -> None:
+    """Start a background lookup for these items, less the ones a lookup already under way is
+    getting: a page drawn again while prices are on their way doesn't ask for them twice."""
+    ids = set(ids)
+    if not ids:
+        return
+
+    async def run():                             # on the event loop, so the bookkeeping needs no lock
+        busy = _fetching.setdefault(kind, set())
+        mine = ids - busy
+        if not mine:
+            return
+        busy |= mine
+        try:
+            await fetch(mine)
+        finally:
+            busy -= mine
+    _spawn(loop, run)
+
+
+def fetching() -> bool:
+    """A background lookup the page started is still under way."""
+    return any(_fetching.values())
+
+
 def _refresh_prices(loop: asyncio.AbstractEventLoop, ids: set[int]) -> None:
     """Fetch Jita prices in the background (after this request's writes are done)."""
     from app.services import prices
-    if ids:
-        _spawn(loop, lambda: prices.ensure(set(ids)))
+    _fetch_once(loop, "prices", ids, lambda mine: prices.ensure(mine))
 
 def _isk_amount(text: str) -> float | None:
     v = parse_amount(text)

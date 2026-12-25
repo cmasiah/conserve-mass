@@ -88,7 +88,18 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
     for st in res.before.steps:
         mods.setdefault(st.recipe.activity, st.modifier)
 
+    # A part met again (the same item, the same amount) is the same node: worked out once and
+    # shared, so a deep build doesn't repeat its fuel blocks under every reaction.
+    memo: dict[tuple[int, int], dict] = {}
+    cuts = [0]                                   # branches stopped short because an item contains itself
+
     def node(type_id: int, qty: int, seen: frozenset, step=None, mats=None, runs=None, njobs=None) -> dict:
+        plain = step is None and mats is None and runs is None and njobs is None
+        if plain and (type_id, qty) in memo:
+            return memo[type_id, qty]
+        cut0 = cuts[0]
+        if type_id in seen:
+            cuts[0] += 1
         step = step or steps.get(type_id)
         n = base(type_id, qty)
         kids, raw = [], {}
@@ -121,6 +132,8 @@ def _tree(db: Session, res: mfg.Result, data: dict) -> list[dict]:
                  njobs=njobs if njobs is not None else (len(step.jobs) if step else 0),
                  covered=step is None and type_id in res.plan.demand,
                  isk=0 if step is not None or type_id in res.plan.demand else qty * n["price"])
+        if plain and cuts[0] == cut0:            # whole underneath: the same wherever it is met
+            memo[type_id, qty] = n
         return n
 
     tops: dict[int, dict] = {}
@@ -172,10 +185,13 @@ def _buy_tips(det: dict, item_set: bool) -> tuple[str, str]:
 
 
 def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict] | None = None,
-            settings: dict | None = None) -> list[dict]:
+            settings: dict | None = None, blocks: list | None = None) -> list[dict]:
     """One group per final product (identical build-list rows merged): the product as a tile,
     then every part it needs, added up for the whole quantity. A tile says how many are
-    needed, how much of that is already in stock, and whether it is set to be bought."""
+    needed, how much of that is already in stock, and whether it is set to be bought.
+    `blocks` is filled with the drill-down's store: each distinct set of parts once, a tile's
+    "block" saying which one is under it."""
+    blocks = blocks if blocks is not None else []
     buy, never = set(data["buy"]), set(res.never or ())
     agg: dict[int, dict] = {}
     for r in data["rows"]:
@@ -199,25 +215,44 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
                 "imported": short.endswith("ship"), "src": short.replace("ship", "Ship"),
                 "price_tip": price_tip, "ship_tip": ship_tip, "key": key, "raw": raw, **extra}
 
-    def chain(n: dict, key: str) -> dict:
-        """A node and everything under it: made parts first, then the raw materials, each
-        keyed by its path so a click can open exactly that branch."""
-        t = tile(n["type_id"], n["qty"], n["name"], key, full=n["ok"] or (n["qty"] > 0 and n["have"] >= n["qty"]))
-        t["kids"] = [chain(c, f"{key}-{c['type_id']}") for c in n["children"]]
-        for g in n["raw"]:
-            for it in g["items"]:
-                t["kids"].append(tile(it["type_id"], it["qty"], it["name"], f"{key}-{it['type_id']}", True,
-                                      full=it["ok"] or (it["qty"] > 0 and it["have"] >= it["qty"])))
-        return t
-
     def settle(t: dict) -> dict:
         """Done only once it's in stock: a part that running jobs still have to deliver is
         "building", not ticked off."""
         if t["full"] and t["have"] < t["qty"] and t["building"]:
             t["full"] = False
             t["bpct"] = 100
-        for k in t.get("kids") or []:
-            settle(k)
+        return t
+
+    made: dict[int, dict] = {}                   # tree node -> its tile: a shared branch comes out once
+    kinds: dict[tuple, int] = {}
+
+    def block(kids: list[dict]) -> int | None:
+        """What a node needs, as the drill-down's store holds it: one block per distinct set
+        of parts, however many places in the tree need exactly that."""
+        if not kids:
+            return None
+        sig = tuple((k["type_id"], k["qty"], k["raw"], k["full"], k["building"], k.get("block")) for k in kids)
+        if sig not in kinds:
+            kinds[sig] = len(blocks)
+            blocks.append(kids)
+        return kinds[sig]
+
+    def chain(n: dict, key: str = "") -> dict:
+        """A node and everything under it: made parts first, then the raw materials. Under
+        the product's own parts a tile has no path of its own: the page works it out from
+        where it was opened."""
+        if not key and id(n) in made:
+            return made[id(n)]
+        t = settle(tile(n["type_id"], n["qty"], n["name"], key,
+                        full=n["ok"] or (n["qty"] > 0 and n["have"] >= n["qty"])))
+        t["kids"] = [chain(c) for c in n["children"]]
+        for g in n["raw"]:
+            for it in g["items"]:
+                t["kids"].append(settle(tile(it["type_id"], it["qty"], it["name"], "", True,
+                                             full=it["ok"] or (it["qty"] > 0 and it["have"] >= it["qty"]))))
+        t["block"] = block(t["kids"])
+        if not key:
+            made[id(n)] = t
         return t
 
     def progress(f: dict) -> None:
@@ -237,12 +272,14 @@ def _finals(res: mfg.Result, data: dict, names: dict, rec: dict, tree: list[dict
     for tid, a in agg.items():
         n = nodes.get(tid)
         f = chain(n, str(tid)) if n else tile(tid, a["qty"], key=str(tid))
+        # its own parts are on the page by their path, so a click opens exactly that branch
+        f["kids"] = [{**k, "key": f"{tid}-{k['type_id']}"} for k in f.get("kids") or []]
         building = min(res.plan.from_jobs.get(tid, 0), max(0, a["qty"] - f["have"]))
         f.update(qty=a["qty"], rows=a["rows"], full=a["qty"] > 0 and f["have"] >= a["qty"], building=building,
                  bpct=min(100, (f["have"] + building) * 100 // a["qty"]) if a["qty"] else 0)
         settle(f)
         progress(f)
-        f.setdefault("kids", [])
+        f.setdefault("block", None)
         f["parts"] = [k for k in f["kids"] if not k["raw"]]
         f["raw_n"] = sum(1 for k in f["kids"] if k["raw"])
         out.append(f)

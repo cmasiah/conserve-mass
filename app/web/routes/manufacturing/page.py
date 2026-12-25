@@ -19,12 +19,31 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 import asyncio
 import json
+from time import perf_counter
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _refresh_prices, _spawn
+from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetching
 from app.web.routes.manufacturing.money import _money, _money_market, _money_production, _price_ctx, _price_list, _shop_sections, _small_jobs
 from app.web.routes.manufacturing.plan import _build_order, _buy_list, _buy_rows, _finals, _job_sheet, _picks, _plan_view, _prefer, _tree, scale_check
 
 router = APIRouter()
+
+
+class _Laps:
+    """Where the time of drawing the page went, as a Server-Timing header (the browser's
+    network panel shows it per step), so a slow page says which step was slow."""
+
+    def __init__(self) -> None:
+        self.t = perf_counter()
+        self.laps: list[tuple[str, float]] = []
+
+    def __call__(self, name: str) -> None:
+        now = perf_counter()
+        self.laps.append((name, (now - self.t) * 1000))
+        self.t = now
+
+    def onto(self, response):
+        response.headers["Server-Timing"] = ", ".join(f"{n};dur={ms:.1f}" for n, ms in self.laps)
+        return response
 
 
 INDEX_ACTS = ("manufacturing", "reaction", "researching_material_efficiency",
@@ -71,6 +90,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
 
 def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Session):
     tab = tab if tab in ("build", "settings", "prices") else "build"
+    lap = _Laps()
     s = mfg.settings(db)
     st = sde.status(db)
     ctx = {"tab": tab, "s": s, "sde": st, "public": mfg.public_status(db), "now": utcnow(),
@@ -94,11 +114,17 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                         for r in h["structures"]}
         ctx["structure_families"] = {r.structure_id: mfg.families(r) for h in ctx["hub_rows"]
                                      for r in h["structures"]}
-        return render(request, "manufacturing.html", **ctx)
+        lap("data")
+        out = render(request, "manufacturing.html", **ctx)
+        lap("render")
+        return lap.onto(out)
     if tab == "prices":
         ctx.update(_price_list(db, s))
         db.commit()
-        return render(request, "manufacturing.html", **ctx)
+        lap("data")
+        out = render(request, "manufacturing.html", **ctx)
+        lap("render")
+        return lap.onto(out)
     row = mfg.draft(db)
     data = mfg.project_data(row)
     ctx["data"] = data
@@ -111,13 +137,17 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         db.flush()
     stale: set[int] = set()
     deep: set[int] = set()
+    lap("start")
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data)
         ctx["res"] = res
+        lap("compute")
         ctx["row_names"] = mfg.names(db, {r["type_id"] for r in data["rows"]})
         ctx["tree"] = _tree(db, res, data)
-        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"], s)
+        ctx["chain_blocks"] = []
+        ctx["finals"] = _finals(res, data, ctx["row_names"], mfg.recipes(db), ctx["tree"], s, ctx["chain_blocks"])
         ctx["build_order"] = _build_order(res)
+        lap("tree")
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
         ctx["sell_history"] = {t: supply.history(db, "sell", t, 8) for t in res.sell}
@@ -148,6 +178,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0)
         ctx["sale_channels"] = supply.SALE_CHANNELS
         ctx["home_name"] = supply.home_market(db, s)[1]
+        lap("money")
         from app.services import mfg_slots
         ctx["slots"] = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []),
@@ -162,6 +193,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                 {st.type_id for st in base.plan.steps if mfg.is_t2(base.types.get(st.type_id))},
                 reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(base, data, s),
                 ready=mfg_slots.ready_after(base.plan, base.jobs_running, mfg.recipes(db), utcnow()))
+        lap("slots")
         ctx["buy_list"] = _buy_list(db, res, data, ctx["slots"], s)
         ctx["handover"] = mfg_handover.plan(db, res, ctx["slots"])
         for m in ctx["handover"]["moves"]:
@@ -169,6 +201,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         _money_market(db, ctx["money"])
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
+        lap("handover")
         cmp_rows = mfg.hub_compare(db, res, data)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
@@ -203,6 +236,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                             "plan_capital": sum(r.get("plan_capital", 0) for r in where),
                             "plan_hub": next((r["plan"]["name"] for r in where if r["plan"]), None)}
         ctx["money_prod"] = _money_production(res, ctx["slots"], data)
+        lap("hubs")
         # Window build (a hub open only in a short window, e.g. L-A5XP).
         plan_hubs = [h for h in mfg.hub_systems(db) if h.name in (s.get("planning_hubs") or [])]
         win_hub = (res.window or {}).get("hub") or (plan_hubs[0].system_id if plan_hubs else None)
@@ -224,6 +258,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
             ctx["home_system"] = info.get("system", "")
             if res.react_site:
                 ctx["react_label"] = supply.site_info(db, {res.react_site})[res.react_site]["name"]
+    lap("window")
     res = ctx.get("res")
     if res is not None:
         from app.services import mfg_tasks
@@ -260,14 +295,16 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
     ctx["local_ship"] = supply.local_ship
     db.commit()
+    lap("tasks")
     _refresh_prices(loop, stale)
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
-        _spawn(loop, lambda: supply.ensure_depth(deep))
+        _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
-        ids = {r["type_id"] for r in data["rows"]}
-        _spawn(loop, lambda: market_svc.refresh_home_market(ids))
-    return render(request, "manufacturing.html", **ctx)
+        _fetch_once(loop, "home", {r["type_id"] for r in data["rows"]}, lambda mine: market_svc.refresh_home_market(mine))
+    out = render(request, "manufacturing.html", **ctx)
+    lap("render")
+    return lap.onto(out)
 
 @router.get("/scale-check")
 def scale_check_view(request: Request, db: Session = Depends(get_db)):
@@ -275,6 +312,12 @@ def scale_check_view(request: Request, db: Session = Depends(get_db)):
     from app.web.templating import templates          # not render(): it would eat a flash
     sc = scale_check(db, data) if data["rows"] else None
     return templates.TemplateResponse(request, "partials/mfg_scale.html", {"sc": sc})
+
+
+@router.get("/pricing")
+def pricing():
+    """Whether prices the page asked for are still on their way (it redraws once they are in)."""
+    return JSONResponse({"busy": fetching()})
 
 
 @router.get("/freshness")
