@@ -96,7 +96,7 @@
     const adding = document.getElementById('add-form'), addQ = document.getElementById('add-q');
     const keep = adding && addQ && addQ.value ? adding : null;
     const had = keep && keep.contains(document.activeElement) ? document.activeElement : null;
-    if (a && b) a.innerHTML = b.innerHTML;
+    if (a && b) a.replaceChildren(...b.childNodes);        // the parsed nodes themselves: no second parse
     const blank = keep && document.getElementById('add-form');
     if (blank) { blank.replaceWith(keep); if (had) had.focus({ preventScroll: true }); }
     if (window.cmassSortable) window.cmassSortable(a);
@@ -139,6 +139,7 @@
     }
     // Saved: never send it a second time, whatever happens to the refresh.
     try { await refresh(); } catch (err) { console.error(err); location.reload(); }
+    priceTries = 0; waitForPrices();              // what was just added may need prices of its own
   });
   document.addEventListener('change', e => {
     const f = e.target.form;
@@ -220,18 +221,29 @@
   });
   restoreFilters();
 
-  // ---- Jita prices being fetched in the background: swap in the priced page once
-  let priceTries = 0;
+  // ---- Prices being fetched in the background: ask (a tiny request) whether they have landed,
+  // and redraw the page once when they have. Never a redraw on a timer.
+  let priceTries = 0, priceWait = null;
   function waitForPrices() {
     const m = document.getElementById('mfg-main');
-    if (!m || !m.dataset.pricing || priceTries >= 3) return;
+    if (!m || !m.dataset.pricing || priceTries >= 3 || priceWait) return;
     priceTries += 1;
+    let asked = 0;
+    const landed = async () => {
+      try {
+        const r = await fetch('/industry/manufacturing/pricing', { credentials: 'same-origin' });
+        return !r.ok || !(await r.json()).busy;
+      } catch (e) { return false; }
+    };
     const go = async () => {
+      priceWait = null;
+      asked += 1;
+      if (asked <= 60 && !(await landed())) { priceWait = setTimeout(go, 2500); return; }   // up to ~2.5 minutes
       let done = true;
       try { done = await refresh(true); } catch (e) { console.error(e); }
-      if (done) waitForPrices(); else setTimeout(go, 2000);
+      if (done) waitForPrices(); else priceWait = setTimeout(go, 2000);                      // typing: after it
     };
-    setTimeout(go, 6000);
+    priceWait = setTimeout(go, 2500);
   }
 
   keyTree();
@@ -489,10 +501,43 @@ document.addEventListener('toggle', async e => {
 (() => {
   let trail = [];
   const q = id => document.getElementById(id);
+  // The store holds each product's tile and, once each, what a kind of part needs (a block).
+  // A path ("hull-part-composite") is walked block by block to the tile it names.
+  function find(k) {
+    const store = q('sc-store'); if (!store || !k) return null;
+    const seg = k.split('-');
+    const root = [...store.querySelectorAll('template[data-sc-root]')].find(t => t.dataset.scRoot === seg[0]);
+    if (!root) return null;
+    const block = b => (b === undefined ? null : store.querySelector(`template[data-sc-block="${b}"]`));
+    let tile = root.content.firstElementChild, under = block(root.dataset.b);
+    for (const s of seg.slice(1)) {
+      const n = under && [...under.content.querySelectorAll('.sc-node')].find(x => x.dataset.t === s);
+      if (!n) return null;
+      tile = n.firstElementChild; under = block(n.dataset.b);
+    }
+    return { tile, under };
+  }
+  // The tile with what it needs under it, every part keyed by its own path.
+  function build(k, hit) {
+    const node = document.createElement('div');
+    node.className = 'tr-node sc-node'; node.dataset.k = k;
+    node.append(hit.tile.cloneNode(true));
+    if (hit.under) {
+      const kids = document.createElement('div'); kids.className = 'tr-kids';
+      kids.append(hit.under.content.cloneNode(true));
+      kids.querySelectorAll(':scope > .tr-kid > .sc-node').forEach(n => {
+        n.dataset.k = `${k}-${n.dataset.t}`;
+        const a = n.querySelector(':scope > .fp > a.fp-main[data-chain]');
+        if (a) a.dataset.chain = n.dataset.k;
+      });
+      node.append(kids);
+    }
+    return node;
+  }
   function paint() {
     const sec = q('finals'); if (!sec) return;
     const k = trail[trail.length - 1];
-    const node = k && q('sc-store') && [...q('sc-store').querySelectorAll('.sc-node')].find(n => n.dataset.k === k);
+    const node = find(k);
     const on = !!node;
     if (!on) trail = [];
     sec.classList.toggle('in-chain', on);
@@ -502,7 +547,7 @@ document.addEventListener('toggle', async e => {
     sec.querySelector('[data-chain-top]').hidden = trail.length < 2;
     q('fp-title').textContent = on ? 'Supply chain drilldown' : 'Product Tree';
     if (on) {
-      const copy = node.cloneNode(true);
+      const copy = build(k, node);
       // The tile at the top of the view is the item being looked at: clicking it folds or unfolds
       // what is under it, at any depth. It never goes one level further down, so Back stays one step per level.
       const top = copy.querySelector(':scope > .fp > a.fp-main');
@@ -601,8 +646,15 @@ document.addEventListener('toggle', async e => {
 // the matching tab. Esc or a click outside closes it (dialog rule above).
 (() => {
   const open = tab => {
-    const dlg = document.getElementById('cost-card');
-    if (!dlg) return;
+    let dlg = document.getElementById('cost-card');
+    if (!dlg) {                                          // first time since the page was drawn: put it on the page
+      const src = document.getElementById('cost-card-src');
+      if (!src) return;
+      src.after(src.content.cloneNode(true));
+      dlg = document.getElementById('cost-card');
+      if (!dlg) return;
+      if (window.cmassSortable) window.cmassSortable(dlg);
+    }
     const r = document.getElementById(tab === 'fee' ? 'cx-t-fee' : 'cx-t-mat');
     if (r) r.checked = true;
     document.querySelectorAll('details.pop[open]').forEach(d => { d.open = false; });

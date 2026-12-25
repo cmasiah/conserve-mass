@@ -20,7 +20,7 @@ from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
 from app.services import planner_jobs as pj
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
-from app.web.routes.manufacturing._common import _int, _refresh_prices, _spawn, _units, bind_owner
+from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner
 from app.web.routes.manufacturing.money import _shop_sections
 from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _prefer
 from app.web.templating import flash, render
@@ -159,7 +159,7 @@ def _build_page(loop, request: Request, db: Session):
     db.commit()
     _refresh_prices(loop, stale)
     if deep:
-        _spawn(loop, lambda: supply.ensure_depth(deep))
+        _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     return render(request, "planner_build.html", **ctx)
 
 

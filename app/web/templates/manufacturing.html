@@ -304,11 +304,6 @@
       {% endif %}
     </div>
 {% endmacro %}
-{% macro chainnode(f, top=false) %}
-  <div class="tr-node sc-node" data-k="{{ f.key }}">{{ ftile(f, top) }}
-    {% if f.kids %}<div class="tr-kids">{% for k in (f.kids | rejectattr('raw') | list) + (f.kids | selectattr('raw') | list) %}<div class="tr-kid">{{ chainnode(k) }}</div>{% endfor %}</div>{% endif %}
-  </div>
-{%- endmacro %}
 {% if finals %}
 <section class="card" id="finals">
   <div class="sec-head"><h3 id="fp-title">Product Tree</h3><span class="small muted fp-hint">Each product with the parts it needs, added up for the whole quantity. Hover a part to build or buy it; click a part to follow it down its chain, or the top to fold the tree.</span>
@@ -331,7 +326,13 @@
     {% elif bp_open %}<a class="btn small gold" href="#blueprints" title="Blueprint copies still to get">Next → Blueprints</a>
     {% else %}<a class="btn small gold" href="#plan" title="Everything is in hand">Next → Build plan</a>{% endif %}</div>
   <div class="sc-view" id="sc-view" hidden></div>
-  <div class="sc-store" id="sc-store" hidden>{% for f in finals %}{% if f.kids %}{{ chainnode(f, true) }}{% endif %}{% endfor %}</div>
+  {#- The drill-down's store. Each product's own tile, then what each kind of part needs: written
+      once however often the tree needs it, and inert (not part of the page) until it is opened.
+      The page gives a tile its path when it shows it. -#}
+  <div class="sc-store" id="sc-store" hidden>
+    {%- for f in finals %}{% if f.kids %}<template data-sc-root="{{ f.key }}" data-b="{{ f.block }}">{{ ftile(f, true) }}</template>{% endif %}{% endfor %}
+    {%- for kids in chain_blocks %}<template data-sc-block="{{ loop.index0 }}">{% for k in kids %}<div class="tr-kid"><div class="tr-node sc-node" data-t="{{ k.type_id }}"{% if k.block is not none %} data-b="{{ k.block }}"{% endif %}>{{ ftile(k) }}</div></div>{% endfor %}</template>{% endfor -%}
+  </div>
 </section>
 {% endif %}
   <button type="button" class="mg-fold" data-fold-group="g-exec" title="Fold Production and go back to its top">▴ Collapse Production</button>
@@ -742,7 +743,8 @@
   <button type="button" class="mg-fold" data-fold-group="g-money" title="Fold Money and go back to its top">▴ Collapse Money</button>
   </div>
 </details>
-{% if cost_x %}{% include 'partials/mfg_costs.html' %}{% endif %}
+{#- The cost breakdown is a few thousand cells nobody sees until they ask: kept inert, and put on the page when it is opened. -#}
+{% if cost_x %}<template id="cost-card-src">{% include 'partials/mfg_costs.html' %}</template>{% endif %}
 {% macro avatar(c, size=22) -%}<img class="pl-av {{ 'is-home' if c.home }} {{ 'has-mats' if c.stocked }}" src="/img/characters/{{ c.id }}/portrait?size=64" width="{{ size }}" height="{{ size }}" alt="" title="{{ c.name }}{{ ' · holds the materials' if c.stocked }}{{ ' · ' ~ c.jobs ~ ' job' ~ ('s' if c.jobs != 1) if c.jobs }}">{%- endmacro %}
 <details class="mgroup" id="g-plan">
   <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">🗂</span><strong>Build Plan</strong></span><span class="mg-sum small"><b>{{ plan_view.rows | rejectattr('buy') | list | length }}</b> to make · <b>{{ p.steps | map(attribute='jobs') | map('length') | sum }}</b> jobs{% if plan_view.total %} · done in <b>{{ plan_view.total | duration }}</b>{% endif %}</span></summary>
