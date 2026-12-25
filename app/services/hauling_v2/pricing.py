@@ -139,7 +139,7 @@ def refusal_text(code: str, s: Settings = DEFAULTS) -> str:
 
 # ------------------------------------------------------------------ typed numbers
 
-from app.utils import parse_amount  # noqa: E402,F401 (one reader for the whole app; quoted from here too)
+from app.utils import parse_amount, parse_cargo  # noqa: E402,F401 (one reader for the whole app; quoted from here too)
 
 
 # ------------------------------------------------------------------ loads

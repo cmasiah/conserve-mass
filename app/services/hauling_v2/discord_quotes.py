@@ -189,13 +189,13 @@ def answer(db: Session, *, discord_user_id: int, discord_name: str = "", is_owne
         except janice.JaniceError as e:
             return Answer(ERROR, f"I couldn't use that: {e}. {NEED_JANICE}")
         volume = f"{tallied['m3']:.2f}"
-    m3 = pricing.parse_amount(volume)
+    m3 = pricing.parse_cargo(volume)
     if m3 is None or m3 <= 0:
         return Answer(ERROR, "Volume must be a number of m³, like 340,000 or 340k." if kind != "bulk"
                       else "Give the volume in m³ (340,000 · 340k · 1.2m), or a Janice link.")
     value = 0.0
     if kind == "courier":
-        value = pricing.parse_amount(collateral)
+        value = pricing.parse_cargo(collateral)
         if value is None:
             return Answer(ERROR, "Collateral must be an ISK amount, like 1.5b or 250m.")
     stuck = jammed_end(db, pickup, destination)

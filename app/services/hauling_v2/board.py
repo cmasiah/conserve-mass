@@ -1155,7 +1155,7 @@ def read_pickups(text: str) -> tuple[list[tuple[str, float]], list[str]]:
         parts = _pickup_parts(raw)
         if not parts:
             continue
-        m3 = pricing.parse_amount(parts[-1]) if len(parts) > 1 else None
+        m3 = pricing.parse_cargo(parts[-1]) if len(parts) > 1 else None
         if m3 is None or m3 <= 0:
             bad.append(raw.strip())
         else:
@@ -1219,7 +1219,7 @@ def resolve_pickups(db: Session, text: str, may_janice=None) -> tuple[list[tuple
     from app.services.hauling_v2 import janice
     out, bad, facts = [], [], []
     for name, amount in pickup_rows(text):
-        m3 = pricing.parse_amount(amount) if amount else None
+        m3 = pricing.parse_cargo(amount) if amount else None
         if m3 is not None and m3 > 0:
             out.append((name, m3))
             continue

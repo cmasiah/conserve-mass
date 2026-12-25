@@ -100,9 +100,9 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
     ctx = {"sel": sel, "form": form, "sim": None, "run": None, "mode": "quote", "bookable": False,
            "items": None, "pickup_facts": [], "notes": [], "old_jobs": [], "old_rows": None, "query": ""}
     discount = (pricing.parse_amount(form["discount"]) or 0.0) / 100
-    collateral = pricing.parse_amount(form["collateral"]) or 0.0
+    collateral = pricing.parse_cargo(form["collateral"]) or 0.0
     board.volume_or_link(form)
-    m3 = (pricing.parse_amount(form["m3"]) or 0.0) if not form["janice"] or form["janice"] != form["m3"] else 0.0
+    m3 = (pricing.parse_cargo(form["m3"]) or 0.0) if not form["janice"] or form["janice"] != form["m3"] else 0.0
     hulls, avoid = _hulls(form["hulls"]), sel["avoid"]
     tier = form["tier"] if form["tier"] in dict(TIERS) else pricing.TIER_INITIATIVE
     if kind == "old":

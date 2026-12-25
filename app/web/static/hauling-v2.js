@@ -325,6 +325,7 @@
       rows[rows.length - 1].after(row);
     }
     if (name) { sys(row).value = name; flashField(sys(row)); amt(row).focus(); } else sys(row).focus();
+    showRead(amt(row));
     return row;
   }
   // A pasted list of pickups, "System m³" a line (tabs or spaces: two spreadsheet columns work),
@@ -342,10 +343,53 @@
       if (!name) continue;
       const row = addRow(name);
       row.querySelector('[name="pv"]').value = amount;
+      showRead(row.querySelector('[name="pv"]'));
       n += 1;
     }
     return n;
   }
+  // What a typed m³ or ISK value will be read as, shown under its box as they type. Both ways of
+  // writing separators are taken (825,448.6 = 825.448,6 = 825448,6), so the customer sees which
+  // one it was before asking for a quote. The rules are parse_cargo's (app/utils.py); null when
+  // it isn't a number (a Janice link).
+  function readAmount(text) {
+    let t = String(text || '').trim().toLowerCase().replace(/(isk|m3|m³)$/, '').replace(/[\s_'’]/g, '');
+    const mult = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 }[t.slice(-1)] || 1;
+    if (mult !== 1) t = t.slice(0, -1);
+    if (!/^[\d.,]+$/.test(t) || !/\d/.test(t)) return null;
+    const commas = t.split(',').length - 1, dots = t.split('.').length - 1;
+    if (commas && dots) {                                  // both: the last one is the decimal point
+      const dec = t.lastIndexOf(',') > t.lastIndexOf('.') ? ',' : '.';
+      if ((dec === ',' ? commas : dots) > 1) return null;
+      t = t.split(dec === ',' ? '.' : ',').join('').replace(',', '.');
+    } else if (commas + dots > 1) {                        // one kind, several times: between thousands
+      if (dots && !/^\d{1,3}(\.\d{3})+$/.test(t)) return null;
+      t = t.replace(/[.,]/g, '');
+    } else if (commas + dots === 1) {                      // 343,702 is thousands; 825448,6 and 0,500 are decimals
+      const [head, tail] = t.split(/[.,]/);
+      t = mult === 1 && tail.length === 3 && /^[1-9]\d{0,2}$/.test(head) ? head + tail : head + '.' + tail;
+    }
+    const v = parseFloat(t) * mult;
+    return isFinite(v) && v >= 0 ? v : null;
+  }
+  const shortAmount = v => {                               // 825.45K, 8.25M: never more than two decimals, so no dot can be misread
+    const [per, unit] = v >= 1e9 ? [1e9, 'B'] : v >= 1e6 ? [1e6, 'M'] : v >= 1e3 ? [1e3, 'K'] : [1, ''];
+    return String(+(v / per).toFixed(2)) + unit;
+  };
+  const READ = '.hv-simform [name="pv"], .hv-simform [name="m3"], .hv-simform [name="collateral"]';
+  function showRead(input) {
+    const host = input.closest('.hv-prow, .ore-f'); if (!host) return;
+    let out = host.querySelector('.hv-read');
+    const v = readAmount(input.value);
+    if (v == null) { if (out) out.hidden = true; return; }
+    if (!out) { out = document.createElement('output'); out.className = 'hv-read'; host.appendChild(out); }
+    out.hidden = false;
+    out.textContent = '= ' + shortAmount(v) + (input.name === 'collateral' ? ' ISK' : ' m³');
+  }
+  const showReads = () => root.querySelectorAll(READ).forEach(showRead);
+  root.addEventListener('input', e => { if (e.target.matches(READ)) showRead(e.target); });
+  showReads();
+  window.hvReadAmount = readAmount;
   root.addEventListener('paste', e => {                    // a list pasted straight into a pickup box
     if (!e.target.closest('.hv-prow input')) return;
     const text = (e.clipboardData || window.clipboardData).getData('text');
@@ -637,7 +681,7 @@
     }
     if ((b = pick('[data-delrow]'))) {
       const row = b.closest('.hv-prow'), all = rowsBox().querySelectorAll('.hv-prow');
-      if (all.length > 1) row.remove(); else row.querySelectorAll('input').forEach(i => { i.value = ''; });
+      if (all.length > 1) row.remove(); else { row.querySelectorAll('input').forEach(i => { i.value = ''; }); showReads(); }
       return;
     }
     if ((b = pick('[data-card]'))) return openCard(b.dataset.card);
