@@ -150,10 +150,9 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         lap("tree")
         ctx.update(_price_ctx(db, data))
         ctx["buy_rows"] = _buy_rows(db, res)
-        ctx["sell_history"] = {t: supply.history(db, "sell", t, 8) for t in res.sell}
-        ctx["bpc_history"] = {t: supply.history(db, "bpc", t, 8)
-                              for t in {st.type_id for st in res.before.steps
-                                        if not st.bpo and st.recipe.activity == "manufacturing"}}
+        ctx["sell_history"] = supply.histories(db, "sell", res.sell, 8)
+        ctx["bpc_history"] = supply.histories(db, "bpc", {st.type_id for st in res.before.steps
+                                                          if not st.bpo and st.recipe.activity == "manufacturing"}, 8)
         skip = set(data.get("price_skip") or [])
         ctx["price_ask"] = next((r["type_id"] for r in data["rows"]
                                  if r.get("kind") == "capital" and r["type_id"] not in skip

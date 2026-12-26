@@ -62,6 +62,9 @@ DEFAULTS = {
     "alchemy_yield": 50.0,             # % reprocessing yield on unrefined reaction products
     "auto_compressed_gas": True,       # buy gas compressed wherever that's cheaper
     "auto_unrefined": False,           # make reaction products the unrefined way where cheaper
+    # Materials priced at Jita buy: add Jita's broker fee, as for a buy order you place there.
+    # Off by default: bought from corp or local producers at JBV there is no order and no fee.
+    "buy_order_fee": False,
     # Split jobs so none runs longer than this many days (0 = off): the runs are spread evenly
     # over more jobs. Needs free slots; costs a little in rounding (shown on the build).
     "reaction_split_days": 0.0,
@@ -485,9 +488,8 @@ def defaults_for(db: Session, type_id: int, project: dict | None = None) -> dict
     return out
 
 
-# Tidy steps per power of ten for base materials, and 1-2-5 for fuel blocks / datacores.
+# Tidy steps per power of ten for base materials.
 GENTLE_STEPS = (1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10)
-STEPS_125 = (1, 2, 5, 10)
 
 
 def _step_up(v: float, steps) -> int:
@@ -503,10 +505,10 @@ def _step_up(v: float, steps) -> int:
 
 
 def buffered(qty: int, pct: float, rule: str = "gentle") -> int:
-    """What to actually buy. Base materials ("gentle") get the extra % and round up to a
-    tidy step (456 -> 500, 1,150 -> 1,200, 88,550 -> 90,000); fuel blocks and datacores
-    ("125") get the extra and round up 1-2-5-10 (130 -> 200, 3,100 -> 5,000); everything
-    else ("exact") is bought as needed, no extra. Under 10 stays exact."""
+    """What to actually buy. Base materials ("gentle": minerals, moon, ice, gas, salvage,
+    planetary, fuel blocks, datacores) get the extra % and round up to a tidy step (456 ->
+    500, 1,150 -> 1,200, 88,550 -> 90,000); everything else ("exact") is bought as needed, no
+    extra. Under 10 stays exact."""
     if qty <= 0:
         return 0
     if rule == "exact":
@@ -514,7 +516,7 @@ def buffered(qty: int, pct: float, rule: str = "gentle") -> int:
     v = qty * (1 + max(0.0, pct) / 100)
     if v < 10:
         return max(qty, math.ceil(v - 1e-9))     # 5 x 1.2 must stay 6, not drift to 7
-    return max(qty, _step_up(v, STEPS_125 if rule == "125" else GENTLE_STEPS))
+    return max(qty, _step_up(v, GENTLE_STEPS))
 
 
 def even_te(te) -> int:
@@ -549,6 +551,42 @@ def new_row(db: Session, data: dict, type_id: int, units: int, me: int | None = 
     r["runs_per_job"] = row_runs(r)
     data["rows"].append(r)
     return r
+
+
+# A build far beyond anything flown is a typo, and planning it can stall the server: every
+# job is planned one by one (100,000 capital copies are 100,000 jobs).
+MAX_UNITS = 1_000_000_000          # of one item on the build list
+MAX_JOBS = 5_000                   # in one build, parts and reactions included
+
+
+def size_problem(db: Session, data: dict) -> str | None:
+    """Why this build list is too large to plan, in plain words; None when it is fine.
+    Cheap: it counts jobs with plain arithmetic and never plans the build."""
+    rec = recipes(db)
+    names_ = lambda t: names(db, {t}).get(t, str(t))
+    for r in data["rows"]:
+        if r["units"] > MAX_UNITS:
+            return (f"{r['units']:,} × {names_(r['type_id'])} is more than one build can hold "
+                    f"(the limit is {MAX_UNITS:,} of one item). Nothing was changed.")
+    s = settings(db)
+    seen = tree_types(rec, data["rows"])
+    groups = supply.groups_for(db, seen)
+    tinfo = types(db, seen)
+    always = {t for t in seen if t in rec and groups.get(t, "") in supply.ALWAYS_BUILD_GROUPS
+              and t not in set(data["buy"])}
+    never = {t for t in seen if t in rec and t not in always and supply.rule_hit(
+        s.get("never_build") or [], t, groups.get(t, ""), tinfo[t].name if t in tinfo else "")}
+    over = {int(k): calc.Settings(v.get("me", s["me"]), v.get("te", s["te"]), v.get("bpo", False),
+                                  v.get("runs_per_job")) for k, v in data["overrides"].items()}
+    rows = [{"type_id": r["type_id"], "units": r["units"], "bpo": r.get("bpo", False),
+             "runs_per_job": row_runs(r)} for r in data["rows"]]
+    total, per = calc.count_jobs(rows, rec, over, buy=(set(data["buy"]) | never) - always,
+                                 reaction_runs=s["reaction_runs"], row_buy=set(data["buy"]) - always)
+    if total <= MAX_JOBS:
+        return None
+    worst = max(per, key=per.get)
+    return (f"That build comes to about {total:,} jobs ({names_(worst)} alone is {per[worst]:,}); "
+            f"one build can hold {MAX_JOBS:,}. Nothing was changed: check the quantity.")
 
 
 def parse_bulk(db: Session, text: str) -> tuple[list[tuple[int, int, int | None, int | None]], list[str]]:
@@ -913,6 +951,7 @@ class Result:
     window: dict = None                # the window build, if one is set (see window_of)
     split_cmp: dict = None             # splitting jobs vs not (see split_compare)
     bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
+    unpriced: list = None              # products on the list with no sale price (type ids)
     home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
@@ -920,13 +959,21 @@ class Result:
         return self.material_cost + self.job_cost + self.bpc_cost
 
     @property
+    def highsec_reactions(self) -> list[str]:
+        """Systems where this build plans reactions in high security space. The game does not
+        allow reactions there, so those jobs cannot be installed."""
+        return sorted({st.facility.system or st.facility.name for st in self.before.steps
+                       if st.recipe.activity == "reaction" and st.facility.band == "high"})
+
+    @property
     def total_before(self) -> float:
         return self.material_cost_before + self.job_cost_before + self.bpc_cost_before
 
     @property
     def profit(self) -> float | None:
-        """Net sales less the full cost (stock counted at market value)."""
-        return self.sell_net - self.total_before if self.sell_net else None
+        """Net sales less the full cost (stock counted at market value). None while any
+        product has no sale price: its sale would count as nothing and the figure would be wrong."""
+        return self.sell_net - self.total_before if self.sell_net and not self.unpriced else None
 
 
 def build_costs(plan: calc.Plan, price: dict[int, float], which: set[int]) -> dict[int, float]:
@@ -1400,6 +1447,7 @@ def _compute(db: Session, data: dict) -> Result:
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
         bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each,
         home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
+        unpriced=[t for t in units if not sell[t]["gross"]],
         hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,

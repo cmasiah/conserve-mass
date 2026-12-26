@@ -1,0 +1,117 @@
+/* Industry › Planner › Plan on the shared ORE look: the verdict, the folded build list, the
+   stock line and the tree you work from. Every rule lives under .ore-hud. */
+.ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .95rem; color: var(--steel); }
+.ore-hud.plan .pn-verdict .k-v { font-size: 2.1rem; }
+.ore-hud.plan .pn-start { max-width: 60rem; }
+
+/* A folded panel: one line that opens */
+.ore-hud .pn-fold { padding: 0; }
+.ore-hud .pn-fold > summary { display: flex; align-items: center; gap: .7rem; padding: .7rem 1.1rem; cursor: pointer; list-style: none; }
+.ore-hud .pn-fold > summary::-webkit-details-marker { display: none; }
+.ore-hud .pn-fold > summary b { font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); white-space: nowrap; }
+.ore-hud .pn-fold > summary:hover .pn-hint { color: var(--amber); }
+.ore-hud .pn-chips { display: flex; flex-wrap: wrap; gap: .3rem; min-width: 0; }
+.ore-hud .pn-hint { margin-left: auto; color: var(--steel); font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.ore-hud .pn-hint::after { content: " ▸"; }
+.ore-hud .pn-fold[open] .pn-hint::after { content: " ▾"; }
+.ore-hud .pn-fold-b { padding: .2rem 1.1rem 1rem; border-top: 1px solid var(--line); }
+.ore-hud .pn-fold-b .pl-add { margin-top: .8rem; }
+.ore-hud .pn-fold-b .pl-list { margin: .9rem 0 0; padding: 0; border: 0; background: none; overflow-x: auto; }
+
+/* Stock line and its pop-up */
+.ore-hud .pn-stock { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; padding: .6rem 1.1rem; }
+.ore-hud .pn-stock > b { font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
+.ore-hud .pn-stock-now { display: flex; flex-wrap: wrap; gap: .3rem; }
+.ore-hud .pn-pop { position: relative; margin-left: auto; }
+.ore-hud .pn-pop > summary { list-style: none; cursor: pointer; }
+.ore-hud .pn-pop > summary::-webkit-details-marker { display: none; }
+.ore-hud .pn-pop-b { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; display: flex; flex-direction: column; gap: .45rem; width: 19rem; margin: 0; padding: .8rem .9rem;
+  background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
+.ore-hud .pn-pop-l { margin-top: .3rem; color: var(--steel); font: 600 .74rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .pn-pop-l:first-of-type { margin-top: 0; }
+.ore-hud .pn-pop-b .ore-check { text-transform: none; letter-spacing: 0; font: 400 .9rem inherit; color: var(--bone); overflow-wrap: anywhere; }
+
+/* Tree head */
+.ore-hud .pn-legend { display: flex; align-items: center; gap: .35rem; margin-left: auto; color: var(--steel); font-size: .8rem; white-space: nowrap; }
+.ore-hud .pn-k { display: inline-block; width: .6rem; height: .6rem; margin-left: .6rem; border-radius: 1px; background: #3a3e47; }
+.ore-hud .pn-k.s-stock { background: var(--green); }
+.ore-hud .pn-k.s-jobs { background: #60a5fa; }
+.ore-hud .pn-k.s-buy { background: var(--amber); }
+.ore-hud .pn-k.s-set { width: .45rem; height: .45rem; border-radius: 50%; background: var(--amber); }
+.ore-hud .pn-foot { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .85rem; }
+.ore-hud .pn-foot .ore-preset { margin-left: auto; text-decoration: none; }
+
+/* Everything together: one column a product, then what they share */
+.ore-hud .pn-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; align-items: start; }
+.ore-hud .pn-col { min-width: 0; padding: .8rem; border: 1px solid var(--line); border-radius: 2px; background: rgba(255, 255, 255, .015); }
+.ore-hud .pn-top { display: flex; justify-content: center; }
+.ore-hud .pn-bus { width: 1px; height: .9rem; margin: 0 auto; background: var(--line); }
+.ore-hud .pn-band { margin-top: 1rem; padding: .8rem; border: 1px solid var(--line); border-radius: 2px; background: rgba(255, 255, 255, .015); }
+.ore-hud .pn-band > h3, .ore-hud .pn-col > h3 { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .6rem; font-size: .9rem; color: var(--steel); }
+.ore-hud .pn-band > h3 span { color: var(--steel); font: 400 .8rem "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; }
+.ore-hud .pn-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ore-hud .pn-col > .pn-row { justify-content: center; border-top: 1px solid var(--line); padding-top: .8rem; }
+.ore-hud .pn-none { display: block; padding-top: .8rem; border-top: 1px solid var(--line); text-align: center; color: var(--steel); font-size: .85rem; }
+
+/* A tile: one fixed size, long names cut (the whole name is on hover) */
+.ore-hud .pn-tile { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: .5rem; align-items: center;
+  width: 12.5rem; height: 3.6rem; padding: .4rem 1.5rem .55rem .5rem; overflow: hidden; cursor: pointer; user-select: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 2px; transition: border-color .12s, background-color .12s; }
+.ore-hud .pn-tile:hover, .ore-hud .pn-tile:focus-visible { border-color: #4b5160; outline: none; }
+.ore-hud .pn-tile.is-open { border-color: var(--amber); background: #17191e; }
+.ore-hud .pn-tile.k-final { width: 15rem; height: 4rem; border-color: #4b5160; }
+.ore-hud .pn-tile.is-whole { cursor: default; }
+.ore-hud .pn-tile img { grid-row: 1 / 3; width: 32px; height: 32px; }
+.ore-hud .pn-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; color: var(--bone); }
+.ore-hud .pn-l { display: flex; align-items: baseline; gap: .45rem; min-width: 0; font-size: .78rem; white-space: nowrap; }
+.ore-hud .pn-l b { font-weight: 700; color: var(--bone); }
+.ore-hud .pn-s { overflow: hidden; text-overflow: ellipsis; color: var(--steel); }
+.ore-hud .pn-tile.s-stock .pn-s { color: var(--green); }
+.ore-hud .pn-tile.s-jobs .pn-s { color: #60a5fa; }
+.ore-hud .pn-tile.s-buy .pn-s { color: var(--amber); }
+/* how far it is covered: stock, then what running jobs will add */
+.ore-hud .pn-m { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; background: #20232a; }
+.ore-hud .pn-m i { display: block; height: 100%; }
+.ore-hud .pn-m .m-stock { background: var(--green); }
+.ore-hud .pn-m .m-jobs { background: #60a5fa; animation: pn-breathe 3.2s ease-in-out infinite; }
+@keyframes pn-breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+/* set by you */
+.ore-hud .pn-tile.is-set::after { content: ""; position: absolute; top: .4rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--amber); }
+.ore-hud .pn-dots { position: absolute; right: 0; bottom: 3px; width: 1.5rem; height: 1.6rem; padding: 0; border: 0 !important; border-radius: 0 !important; background: none !important;
+  color: var(--steel); font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.ore-hud .pn-tile:hover .pn-dots, .ore-hud .pn-tile:focus-within .pn-dots, .ore-hud .pn-tile.is-menu .pn-dots { opacity: 1; }
+.ore-hud .pn-dots:hover { color: var(--amber); }
+.ore-hud .pn-tile.is-saving { opacity: .55; }
+
+/* What an open tile takes: a panel under its row */
+.ore-hud .pn-sub { flex: 0 0 100%; display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows .18s ease, opacity .18s ease; }
+.ore-hud .pn-sub.is-in { grid-template-rows: 0fr; opacity: 0; }
+.ore-hud .pn-sub-i { min-height: 0; overflow: hidden; }
+.ore-hud .pn-sub-b { margin: .1rem 0 .3rem; padding: .7rem .8rem .8rem; border: 1px solid var(--line); border-left: 2px solid var(--amber); border-radius: 2px; background: #0f1114; }
+.ore-hud .pn-sub-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem 1rem; margin-bottom: .6rem; }
+.ore-hud .pn-sub-h > b { font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--bone); }
+.ore-hud .pn-sub-h .pn-facts { grid-column: 1 / 3; }
+.ore-hud .pn-facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--steel); font-size: .8rem; }
+.ore-hud .pn-facts span b { color: var(--bone); font-weight: 400; font-family: "JetBrains Mono", monospace; }
+.ore-hud .pn-sub-x { grid-column: 2; grid-row: 1; }
+
+/* The change menu */
+.ore-hud .pn-menu { position: absolute; z-index: 60; width: 17.5rem; max-height: 70vh; overflow: auto; padding: .35rem 0;
+  background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 12px 32px rgba(0, 0, 0, .6); }
+.ore-hud .pn-menu-h { padding: .35rem .8rem .5rem; border-bottom: 1px solid var(--line); }
+.ore-hud .pn-menu-h b { display: block; overflow-wrap: anywhere; color: var(--bone); font-size: .9rem; }
+.ore-hud .pn-menu-h span { color: var(--steel); font-size: .78rem; }
+.ore-hud .pn-menu-l { padding: .55rem .8rem .2rem; color: var(--steel); font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .pn-menu button.pn-opt { display: flex; align-items: baseline; gap: .5rem; width: 100%; padding: .34rem .8rem .34rem 1.9rem; position: relative; text-align: left;
+  background: none !important; border: 0 !important; border-radius: 0 !important; color: var(--bone); font: inherit; font-size: .86rem; cursor: pointer; }
+.ore-hud .pn-menu button.pn-opt:hover, .ore-hud .pn-menu button.pn-opt:focus-visible { background: rgba(245, 158, 11, .12) !important; color: var(--amber); outline: none; }
+.ore-hud .pn-menu button.pn-opt[aria-checked="true"]::before { content: "✓"; position: absolute; left: .8rem; color: var(--amber); }
+.ore-hud .pn-menu button.pn-opt small { margin-left: auto; color: var(--steel); font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; }
+.ore-hud .pn-menu button.pn-opt small.pos { color: var(--green); }
+.ore-hud .pn-menu button.pn-opt:disabled { color: var(--steel); cursor: default; }
+.ore-hud .pn-menu-n { padding: .3rem .8rem; color: var(--steel); font-size: .8rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ore-hud .pn-sub { transition: none; }
+  .ore-hud .pn-m .m-jobs { animation: none; opacity: .8; }
+}

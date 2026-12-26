@@ -57,7 +57,7 @@ async def page(request: Request, bp: int = 0, view: str = "", db: Session = Depe
 @router.get("/calc")
 async def calc(request: Request, bp: int = 0, target: int = 0, char: int = 0, dec: str = "",
                sci1: str | None = None, sci2: str | None = None, enc: str | None = None,
-               fee: str | None = None, t1: str | None = None, basis: str = "jita",
+               t1: str | None = None, basis: str = "jita",
                db: Session = Depends(get_db)):
     rt = adv.route(db, bp) if bp else None
     if rt:
@@ -68,7 +68,7 @@ async def calc(request: Request, bp: int = 0, target: int = 0, char: int = 0, de
             ids |= {t.item_id} | (set(rec[t.item_id].materials) if t.item_id in rec else set())
         await adv.ensure_prices(ids)
     ev = adv.evaluate(db, bp, target or None, char or None, int(dec) if dec.isdigit() else None, _manual(sci1, sci2, enc),
-                      _num(fee, 0, 100), _num(t1, 0, 1e12), basis if basis in adv.BASES else "jita") if bp else None
+                      _num(t1, 0, 1e12), basis if basis in adv.BASES else "jita") if bp else None
     return render(request, "partials/invention_calc.html", ev=ev, kpi=_kpi(db), now=utcnow(),
                   bp=bp)
 

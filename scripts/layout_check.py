@@ -16,7 +16,8 @@ CONTAINERS = (".dock-card", ".dock-head", ".proj-item", ".kpi", ".kpi-pl", ".car
               ".ore-kpi", ".ore-head", ".hv-pilot", ".hv-card", ".hv-quote", ".hv-steps li", ".hv-map-bar", ".hv-run-head",
               ".hv-book", ".hv-simform", ".hv-top", ".hv-facts", ".hv-cust", ".hv-row", ".hv-grid",
               # ORE pages (Planner)
-              ".pl-tile", ".pl-st", ".pl-g", ".pl-lr", ".pl-th", ".pl-person", ".ore-form")
+              ".pl-tile", ".pl-st", ".pl-g", ".pl-lr", ".pl-th", ".pl-person", ".ore-form",
+              ".pn-tile", ".pn-stock", ".pn-fold > summary", ".pn-sub-h", ".pn-pop-b", ".pn-menu", ".pn-col", ".pn-band")
 
 JS = """(sel) => {
   const out = [];

@@ -239,18 +239,6 @@ def breakpoints(materials: dict[int, int], runs: int, per_job: int | None, modif
                       f"so each unit is {(now - per) / now * 100:.2f}% cheaper.")
 
 
-def exact_runs(materials: dict[int, int], modifier: float, limit: int = 200) -> int | None:
-    """Smallest run count where no material is rounded up at all (or None)."""
-    for r in range(1, limit + 1):
-        if all(_whole(round(r * b * modifier, 2)) for b in materials.values()):
-            return r
-    return None
-
-
-def _whole(x: float) -> bool:
-    return abs(x - round(x)) < 1e-9
-
-
 # ------------------------------------------------------------------ build tree
 
 @dataclass
@@ -421,6 +409,45 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
         if rest > 0:
             out.buy[tid] = rest
     return out
+
+
+def count_jobs(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Settings],
+               buy: set[int] = frozenset(), reaction_runs: int = 250,
+               row_buy: set[int] | None = None) -> tuple[int, dict[int, int]]:
+    """How many jobs this build list comes to, without planning it: (total, {item: jobs}).
+    The same walk as plan() with plain arithmetic (no stock, no per-job rounding, no split
+    over days), so it costs next to nothing however large the quantities are. Used to refuse
+    a build far too large to plan before it is planned."""
+    jobs: dict[int, int] = {}
+    demand: dict[int, int] = {}
+
+    def make(type_id: int, recipe: Recipe, units: int, s: Settings | None) -> None:
+        runs = math.ceil(units / recipe.units_per_run) if units > 0 else 0
+        if recipe.activity == "reaction":
+            per_job = (s.runs_per_job if s else None) or reaction_runs
+        elif s is not None and s.bpo:
+            per_job = s.runs_per_job
+        else:
+            per_job = (s.runs_per_job if s else None) or recipe.max_runs
+        n = math.ceil(runs / per_job) if per_job and per_job > 0 else (1 if runs else 0)
+        jobs[type_id] = jobs.get(type_id, 0) + n
+        for tid, base in recipe.materials.items():
+            if tid in recipes and tid not in buy:
+                demand[tid] = demand.get(tid, 0) + base * runs
+
+    for r in rows:
+        recipe = recipes.get(r["type_id"])
+        if recipe is None or r["type_id"] in (buy if row_buy is None else row_buy):
+            continue
+        make(r["type_id"], recipe, r["units"], Settings(r.get("me", 0), r.get("te", 0), r.get("bpo", False),
+                                                        r.get("runs_per_job")))
+    done: set[int] = set()
+    for tid in _topological(recipes, set(demand), buy):
+        if tid in done or tid not in demand:
+            continue
+        done.add(tid)
+        make(tid, recipes[tid], demand[tid], settings.get(tid))
+    return sum(jobs.values()), jobs
 
 
 def _topological(recipes: dict[int, Recipe], start: set[int], buy) -> list[int]:

@@ -1,7 +1,7 @@
 """Industry arithmetic against numbers read off the game."""
 import pytest
 
-from app.services.mfg_calc import (Facility, Recipe, Settings, breakpoints, exact_runs, job_fee,
+from app.services.mfg_calc import (Facility, Recipe, Settings, breakpoints, job_fee,
                                    job_materials, job_quantity, job_time, material_modifier, plan,
                                    security_band, skill_multiplier, split_runs)
 
@@ -61,7 +61,6 @@ def test_breakpoint_finds_a_cheaper_run_count():
     mats = {34: 105}
     bp = breakpoints(mats, 19, None, 0.01, {34: 100.0})
     assert bp is not None and bp.better == 20 and bp.per_unit_better < bp.per_unit_now
-    assert exact_runs(mats, 0.01) == 20
     assert breakpoints({34: 100}, 10, None, 0.01, {34: 1.0}) is None    # no rounding: nothing to gain
 
 

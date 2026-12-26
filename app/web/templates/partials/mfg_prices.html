@@ -48,5 +48,7 @@
     title="Buy gas compressed wherever that's cheaper (after the decompression loss). You can still pick raw for a gas.">{{ '✓' if s.auto_compressed_gas else '○' }} Use compressed gas when cheaper</button>
   <button name="auto_unrefined" value="{{ '0' if s.auto_unrefined else '1' }}" class="toggle {{ 'on' if s.auto_unrefined }}" aria-pressed="{{ 'true' if s.auto_unrefined else 'false' }}"
     title="Make reaction products the unrefined way wherever that's cheaper. You can still pick the normal route for one.">{{ '✓' if s.auto_unrefined else '○' }} Use unrefined reactions when cheaper</button>
+  <button name="buy_order_fee" value="{{ '0' if s.buy_order_fee else '1' }}" class="toggle {{ 'on' if s.buy_order_fee }}" aria-pressed="{{ 'true' if s.buy_order_fee else 'false' }}"
+    title="Materials priced at JBV: add Jita's broker fee, as for a buy order you place yourself. Leave off when you buy from corp or local producers at JBV.">{{ '✓' if s.buy_order_fee else '○' }} Add broker fee to JBV buys</button>
 </div>
 {%- endmacro %}

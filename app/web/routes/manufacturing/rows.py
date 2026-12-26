@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BASE, _back, _int, _units
+from app.web.routes.manufacturing._common import BASE, _back, _int, _units, too_big
 from app.web.routes.manufacturing.plan import _count_buys
 
 router = APIRouter()
@@ -45,6 +45,8 @@ async def add(request: Request, db: Session = Depends(get_db)):
     fresh = not data.get("rows")
     mfg.new_row(db, data, type_id, _units(form.get("units")) or 1, _int(form.get("me")),
                 _int(form.get("te")), _int(form.get("max_runs")), form.get("bpo") == "1")
+    if too_big(request, db, data):
+        return _back(request, anchor="list")
     mfg.save_project_data(row, data)
     db.commit()
     if fresh:                       # first item of a new build: top of the page, groups folded
@@ -81,6 +83,8 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
         if r.get("kind") == "capital":
             data["capital_me"], data["capital_te"] = r["me"], r["te"]
         r["runs_per_job"] = mfg.row_runs(r)
+    if too_big(request, db, data):
+        return _back(request, anchor="list")
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="list")
@@ -96,6 +100,8 @@ async def bulk_add(request: Request, db: Session = Depends(get_db)):
     data = mfg.project_data(row)
     for tid, units, me, te in rows:
         mfg.new_row(db, data, tid, units, me, te)
+    if too_big(request, db, data):
+        return _back(request, anchor="list")
     mfg.save_project_data(row, data)
     db.commit()
     msg = f"Added {len(rows)} item{'s' if len(rows) != 1 else ''} to the build." if rows else ""
@@ -132,6 +138,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _cycle(db, data, type_id)
     if form.get("price"):
         _cycle(db, data, type_id, price_only=True)
+    if str(form.get("source", "")) in supply.ITEM_CYCLE:
+        _set_source(db, data, type_id, str(form.get("source")))
     if "buy" in form:
         buy = set(data["buy"])
         if form.get("buy") == "1" and type_id not in buy:
@@ -150,9 +158,30 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         ov["bpo"] = form.get("bpo") == "1"
     if ov:
         data["overrides"][str(type_id)] = ov
+    if "runs_per_job" in form and too_big(request, db, data):
+        return _back(request, anchor="plan")
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="plan")
+
+
+def _set_source(db: Session, data: dict, type_id: int, src: str) -> None:
+    """Price one item a set way (JBV, market depth, depth + shipping) in one go, where the
+    per-item button steps through them. A made item is switched to buy; the price choice is
+    kept for the item (every build), build-or-buy is this build's."""
+    s = mfg.settings(db)
+    srcs = dict(s.get("item_sources") or {})
+    srcs[str(type_id)] = src
+    if type_id in mfg.recipes(db):
+        group = supply.groups_for(db, {type_id}).get(type_id, "")
+        never = supply.rule_hit(s.get("never_build") or [], type_id, group,
+                                mfg.names(db, {type_id}).get(type_id, ""))
+        buy = set(data["buy"])
+        if not never and type_id not in buy:
+            _count_buys(db, [type_id])
+            buy.add(type_id)
+            data["buy"] = sorted(buy)
+    mfg.save_settings(db, {"item_sources": srcs})
 
 
 def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> None:

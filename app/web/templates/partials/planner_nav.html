@@ -1,6 +1,7 @@
 {#- The Planner's own tabs: one joined control, the page you are on filled. -#}
 {% macro planner_nav(tab) -%}
 <nav class="ore-seg pl-tabs" aria-label="Planner">
+  <a class="ore-seg-b" href="/industry/planner/plan" aria-pressed="{{ 'true' if tab == 'plan' else 'false' }}">Plan</a>
   <a class="ore-seg-b" href="/industry/planner" aria-pressed="{{ 'true' if tab == 'build' else 'false' }}">Build</a>
   <a class="ore-seg-b" href="/industry/planner/reactions" aria-pressed="{{ 'true' if tab == 'reactions' else 'false' }}">Reactions</a>
   <a class="ore-seg-b" href="/industry/planner/window" aria-pressed="{{ 'true' if tab == 'window' else 'false' }}">Window</a>

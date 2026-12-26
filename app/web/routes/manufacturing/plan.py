@@ -318,6 +318,35 @@ def _build_order(res: mfg.Result) -> list[list[dict]]:
     return out
 
 
+def _job_spans(sp) -> dict[int, dict]:
+    """Per item, from the slot plan: when its first job starts and its last one ends (seconds
+    from now), and how many of its jobs found a slot."""
+    out: dict[int, dict] = {}
+    for b in (sp.builders if sp else []):
+        for j in b.jobs:
+            e = out.setdefault(j["type_id"], {"start": j["start"], "end": j["end"], "jobs": 0})
+            e["start"], e["end"], e["jobs"] = min(e["start"], j["start"]), max(e["end"], j["end"]), e["jobs"] + 1
+    return out
+
+
+def _timed(items: list[dict], spans: dict[int, dict]) -> tuple[list[dict], float]:
+    """A wave's items and the wave itself, timed by the slot plan: an item takes from its
+    first job starting to its last ending across everyone's slots, and the wave from the
+    first of those to the last. An item the slot plan could not place in full keeps its jobs
+    run one after another (what `seconds` held before: one slot for the item)."""
+    out, lo, hi, rest = [], None, None, 0.0
+    for it in items:
+        sp = spans.get(it["type_id"])
+        if sp and sp["jobs"] >= it["jobs"]:
+            out.append({**it, "seconds": sp["end"] - sp["start"], "one_slot": it["seconds"]})
+            lo = sp["start"] if lo is None else min(lo, sp["start"])
+            hi = sp["end"] if hi is None else max(hi, sp["end"])
+        else:
+            out.append({**it, "one_slot": it["seconds"]})
+            rest = max(rest, it["seconds"])
+    return out, max((hi - lo) if lo is not None else 0.0, rest)
+
+
 def _picks(data: dict, s: dict) -> dict[str, int]:
     """Who you chose for each item: the choices kept from earlier builds, then this build's."""
     return {**(s.get("builder_picks") or {}), **(data.get("assign") or {})}
@@ -375,8 +404,10 @@ def _plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec:
                          "top": False, "buy": True, "where": "", "activity": "manufacturing", "qty": qty, "wave": 99,
                          "chars": [], "hub": None, "never": tid in (res.never or set())}
     waves = []
+    spans = _job_spans(sp)
     for n, items in enumerate(order, 1):
-        waves.append({"n": n, "seconds": max((it["seconds"] for it in items), default=0),
+        items, seconds = _timed(items, spans)
+        waves.append({"n": n, "seconds": seconds,
                       "jobs": sum(it["jobs"] for it in items),
                       "items": [{**it, "chars": rows[it["type_id"]]["chars"]} for it in items]})
     cards = []

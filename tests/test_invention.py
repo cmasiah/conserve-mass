@@ -224,3 +224,35 @@ def test_find_by_what_you_make_and_decryptors_without_their_table(client, seeded
     opts = adv.options(base=.3, sk=adv.Skills(4, 4, 4, "default"), runs0=1, datacore_cost=0, fee=0, t1_cost=0,
                        dec_rows=decs, dec_price={}, unit_net=1e8, units_per_run=1)
     assert not opts[1].priced and opts[0].best
+
+
+def test_invention_fee_follows_the_game_formula_at_the_pinned_structure(client, seeded):
+    """2% of the item's value x (invention index, less the rig's cost bonus, + facility tax
+    + the 4% SCC surcharge): not a flat 2% of the value."""
+    from app.db import utcnow
+    from app.models import CostIndex, MapSystem
+    from app.models.manufacturing import MfgStructure
+    from app.services import invention_advisor as adv, mfg
+    _seed_research(seeded)                                   # EIV 10 000 (1000 x 10)
+    seeded.merge(MapSystem(system_id=30000142, name="Jita", constellation_id=1, region_id=1, region_name="The Forge",
+                           security=0.9, x=0, y=0, z=0, sx=0, sy=0))
+    seeded.add(CostIndex(system_id=30000142, activity="invention", cost_index=0.0285, updated_at=utcnow()))
+    mfg.save_settings(seeded, {"hubs": ["Jita"], "build_hub": "Jita"})
+    seeded.commit()
+    mfg.clear_caches()
+    ev = adv.evaluate(seeded, T1BP)
+    assert ev["fee"] == pytest.approx(10_000 * 0.02 * (0.0285 + 0.04))            # 13.70, where a flat 2% said 200
+    assert "fee_pct" not in ev and "fee_pct" not in adv.DEFAULTS
+    assert ev["options"][0].attempt == pytest.approx(ev["datacore_cost"] + ev["options"][0].price + ev["fee"])
+    # the structure pinned for research: its tax is added, its rig takes its cost bonus off the index
+    seeded.add(MfgStructure(structure_id=1, name="Lab Raitaru", system_id=30000142, tax=1.0, research_rig="t2",
+                            pinned_research=True))
+    seeded.commit()
+    mfg.clear_caches()
+    ev = adv.evaluate(seeded, T1BP)
+    assert ev["fee"] == pytest.approx(10_000 * 0.02 * (0.0285 * (1 - 0.12) + 0.01 + 0.04))
+    assert ev["fee_at"]["structure"] == "Lab Raitaru" and ev["fee_at"]["tax"] == 1.0
+    page = client.get("/industry/invention").text
+    assert "Fee % of value" not in page and 'name="fee"' not in page
+    calc = client.get(f"/industry/invention/calc?bp={T1BP}&fee=50").text         # an old link's fee is ignored
+    assert "at Lab Raitaru" in calc and "index 2.85%" in calc
