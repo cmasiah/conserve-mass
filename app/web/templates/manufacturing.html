@@ -477,7 +477,10 @@
     <span class="tip" tabindex="0"><span class="info-i" aria-label="Price info">ⓘ</span><span class="tip-body tip-text"><span class="tip-head">Prices</span>{% if pricing %}Fetching Jita prices…{% elif res.prices_at %}Jita prices {{ res.prices_at | delta(now) }}.{% else %}No Jita prices yet.{% endif %} They refresh by themselves every hour.{% if res.home_at %} Fountain prices {{ res.home_at | delta(now) }}.{% endif %}</span></span>
     <form method="post" action="/industry/manufacturing/prices/refresh" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Fetch Jita prices now">↻</button></form>
   </div>
-  {% if res.fountain_cheaper %}<div class="haul-left small"><span class="ok-text">◆ Cheaper in the Fountain market:</span>
+  {% if res.fountain_bought %}<div class="haul-left small"><span class="ok-text">◆ Bought in the Fountain market ({{ res.fountain_bought | sum(attribute='saves') | isk }} saved):</span>
+    {% for f in res.fountain_bought[:12] %}<span class="pill ok" title="{{ '{:,}'.format(f.units) }} there at {{ f.avg | isk }} each{% if f.rest %}, {{ '{:,}'.format(f.rest) }} the usual way{% endif %}. Saves {{ f.saves | isk }}.">{{ f.name }}</span>{% endfor %}
+    {% if res.fountain_bought | length > 12 %}<span class="muted">+{{ res.fountain_bought | length - 12 }} more</span>{% endif %}</div>{% endif %}
+  {% if res.fountain_cheaper %}<div class="haul-left small"><span class="muted">◆ Partly cheaper in the Fountain market:</span>
     {% for f in res.fountain_cheaper[:10] %}<form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="low">
       <button class="btn small" title="{{ '{:,}'.format(f.units) }} of the {{ '{:,}'.format(f.qty) }} you buy are listed there at {{ f.avg | isk }} each, against {{ f.usual | isk }} ({{ f.source }}). Click to buy those there and the rest as now.">{{ f.name }} · saves {{ f.saves | isk }}</button></form>{% endfor %}
     {% if res.fountain_cheaper | length > 10 %}<span class="muted">+{{ res.fountain_cheaper | length - 10 }} more</span>{% endif %}</div>{% endif %}

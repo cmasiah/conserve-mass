@@ -9,7 +9,7 @@ the write released before the next ESI call.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import json
 import logging
@@ -389,6 +389,76 @@ HOME_DEPTH_LEVELS = 40      # sell orders kept per item, cheapest first
 HOME_RETRY = timedelta(minutes=10)   # after a failed read of the structure's market, wait this long
 _home_retry_at: dict[int, datetime] = {}
 
+# Home market orders are read by the scheduler, never by a page. A page only says which
+# items it prices (queue_home_depth: in memory, no ESI call, no database write); the job
+# (refresh_home_depth_due, every few minutes) reads the structure's market ONCE for
+# every item kept, when new items were asked for or the orders are an hour old, and only
+# while someone has been on the manufacturing pages lately.
+HOME_NEW_EVERY = timedelta(minutes=10)    # newly asked items: one read at most this often
+HOME_IDLE_AFTER = timedelta(hours=2)      # nobody on the manufacturing pages this long: stop reading
+_home_queue: set[int] = set()             # items a page asked for that are not kept yet
+_home_kept: dict[int, set[int]] = {}      # {home market: items kept}, a mirror of the table's keys
+_home_asked_at: datetime | None = None    # a page last asked
+_home_read_at: dict[int, datetime] = {}   # {home market: last read tried}
+
+
+def queue_home_depth(db: Session, type_ids, s: dict) -> int:
+    """A page prices these items: have their home market orders kept from now on. Costs
+    nothing on a page load: one database read the first time after a restart, then only
+    set arithmetic in memory. Returns how many were newly asked for."""
+    global _home_asked_at
+    from app.models import HomeDepth
+    from app.services import mfg_supply
+    loc, _name = mfg_supply.home_market(db, s)
+    if not loc or loc < 100_000_000:
+        return 0
+    _home_asked_at = utcnow()
+    kept = _home_kept.get(loc)
+    if kept is None:
+        kept = _home_kept[loc] = set(db.scalars(select(HomeDepth.type_id).where(HomeDepth.location_id == loc)))
+    new = set(type_ids) - kept - _home_queue
+    _home_queue.update(new)
+    return len(new)
+
+
+async def refresh_home_depth_due() -> int:
+    """The scheduler's job: read the home market's sell orders when it is time to.
+      * items newly asked for: at once, but no more often than HOME_NEW_EVERY;
+      * otherwise when the kept orders are an hour old;
+      * never while nobody has opened a manufacturing page for HOME_IDLE_AFTER.
+    One read of the structure's market covers every item kept. Returns items read."""
+    from sqlalchemy import func
+
+    from app.models import HomeDepth
+    from app.services import mfg, mfg_supply
+    now = utcnow()
+    if _home_asked_at is None or now - _home_asked_at > HOME_IDLE_AFTER:
+        return 0
+    with session_scope() as db:
+        loc, _name = mfg_supply.home_market(db, mfg.settings(db))
+        if not loc or loc < 100_000_000:
+            return 0
+        kept = set(db.scalars(select(HomeDepth.type_id).where(HomeDepth.location_id == loc)))
+        oldest = db.scalar(select(func.min(HomeDepth.updated_at)).where(HomeDepth.location_id == loc))
+    _home_kept[loc] = kept
+    new = _home_queue - kept
+    last = _home_read_at.get(loc)
+    stale = bool(kept) and oldest is not None and now - _aware(oldest) >= timedelta(minutes=HOME_STALE_MIN)
+    if not ((new and (last is None or now - last >= HOME_NEW_EVERY)) or stale):
+        return 0
+    if _home_retry_at.get(loc, now) > now:              # the last read failed: wait it out
+        return 0
+    _home_read_at[loc] = now
+    n = await refresh_home_depth(kept | new, force=True)
+    if n:
+        _home_kept[loc] = kept | new
+        _home_queue.difference_update(new)
+    return n
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=utcnow().tzinfo)
+
 
 def sell_levels(orders: list[dict], location_id: int, type_ids: set[int]) -> dict[int, list]:
     """{type: [[price, volume], ...]} cheapest first: the sell orders at one location, orders
@@ -403,12 +473,11 @@ def sell_levels(orders: list[dict], location_id: int, type_ids: set[int]) -> dic
 
 
 async def refresh_home_depth(type_ids: set[int], force: bool = False) -> int:
-    """The home market's sell orders for these items (a build's materials), with the volume
-    at each price, when missing or older than an hour. One read of the structure's market
+    """The home market's sell orders for these items (a build's materials and products), with
+    the volume at each price, when missing or older than an hour. One read of the structure's market
     covers them all. Needs a character with the structure-markets scope that can dock
     there; an NPC station is not read. Returns how many items were looked up."""
     import json as _json
-    from datetime import timedelta
 
     from app.models import HomeDepth
     from app.services import mfg, mfg_supply
@@ -437,10 +506,15 @@ async def refresh_home_depth(type_ids: set[int], force: bool = False) -> int:
         return 0
     _home_retry_at.pop(loc, None)
     got = sell_levels(orders, loc, want)
+    best = best_from_orders(orders, loc, want)
     now = utcnow()
     with session_scope() as db:
         for t in want:                       # no order there is an answer too: an empty list
             db.merge(HomeDepth(location_id=loc, type_id=t, levels=_json.dumps(got.get(t, [])), updated_at=now))
+            # the same read gives the best prices (what a product sells for there)
+            b = best.get(t) or {"best_sell": None, "best_buy": None, "sell_ids": []}
+            db.merge(MarketBest(location_id=loc, type_id=t, best_sell=b["best_sell"], best_buy=b["best_buy"],
+                                sell_ids=",".join(str(i) for i in b["sell_ids"]), updated_at=now))
         db.commit()
     return len(want)
 

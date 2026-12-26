@@ -120,11 +120,15 @@ def _fetch_once(loop: asyncio.AbstractEventLoop, kind: str, ids: set[int], fetch
 
 
 def fetch_home_orders(loop: asyncio.AbstractEventLoop, db: Session, res, s: dict) -> None:
-    """Look up the home market's sell orders for what this build buys (in the background),
-    so every bought item can be checked against the Fountain market."""
+    """Have the home (Fountain) market's sell orders kept for what this build buys. Nothing
+    is fetched here: the scheduler reads them in the background (market.refresh_home_depth_due),
+    so a page load never waits on ESI or calls it."""
     from app.services import market as market_svc
-    want = supply.home_wanted(db, set(res.before.need) | set(res.plan.buy), s)
-    _fetch_once(loop, "homedepth", want, lambda mine: market_svc.refresh_home_depth(mine))
+    ids = set(res.before.need) | set(res.plan.buy) | set(res.sell or {})
+    if market_svc.queue_home_depth(db, ids, s):
+        # something new on the list: let the job look now and not at its next turn. It
+        # still reads at most once in ten minutes, however many pages ask.
+        _spawn(loop, market_svc.refresh_home_depth_due)
 
 
 def fetching() -> bool:

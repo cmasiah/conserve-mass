@@ -211,6 +211,8 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
             "share": {str(k): v for k, v in t["share"].items()},
             "price": t["price"], "src": t["src"], "fixed": bool(det.get("fixed")),
             "source": side + ("+ship" if ship else ""),
+            "own": str(tid) in (s.get("item_sources") or {}),      # you set its price source yourself
+            "home_auto": bool(det.get("home_auto")),               # bought in Fountain by itself: cheaper for all of it
             # the home (Fountain) market for this item: cheapest order, units listed, and what
             # its orders under your price would save on the amount you buy
             "fountain": ({"top": det["fountain"]["top"], "listed": det["fountain"]["listed"],
@@ -256,7 +258,7 @@ def _plan_page(loop, request: Request, db: Session):
         for r in data["rows"]:
             units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
         ctx.update(res=res, ladder=planner.ladder(res, data), sell=res.sell, slots=slots, units=units,
-                   fountain_saves=sum(f["saves"] for f in res.fountain_cheaper or []),
+                   fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
                    model=_plan_model(db, s, res, data, rec, view, hub_cmp),
                    jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
         from datetime import timedelta

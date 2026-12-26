@@ -69,6 +69,9 @@ DEFAULTS = {
     # Materials priced at Jita buy: add Jita's broker fee, as for a buy order you place there.
     # Off by default: bought from corp or local producers at JBV there is no order and no fee.
     "buy_order_fee": False,
+    # Buy an item in the home (Fountain) market by itself when that market covers the whole
+    # amount for less than the usual price, the way gas is bought compressed where cheaper.
+    "auto_fountain": True,
     # Split jobs so none runs longer than this many days (0 = off): the runs are spread evenly
     # over more jobs. Needs free slots; costs a little in rounding (shown on the build).
     "reaction_split_days": 0.0,
@@ -959,7 +962,8 @@ class Result:
     unpriced: list = None              # products on the list with no sale price (type ids)
     jobs_elsewhere: int = 0            # running jobs for this build's items outside your hubs (not counted)
     no_haul: list = None               # stock left where it is and bought instead: [{type_id, name, site_id, label, system, qty}]
-    fountain_cheaper: list = None      # bought items the home market sells for less: [{type_id, name, qty, usual, top, units, avg, saves, listed}]
+    fountain_cheaper: list = None      # partly cheaper in the home market, not taken: [{type_id, name, qty, usual, top, units, avg, saves, listed}]
+    fountain_bought: list = None       # bought in the home market: [{type_id, name, units, avg, rest, saves, auto}]
     home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
@@ -1548,6 +1552,7 @@ def _compute(db: Session, data: dict) -> Result:
         item_site=item_site, window=win if win and win["hub"] in hub_by_id else None,
         no_haul=_left_there(db, left_there, no_haul, tinfo),
         fountain_cheaper=_fountain_cheaper(db, s, p.buy, price, detail, tinfo),
+        fountain_bought=_fountain_bought(p.buy, detail, tinfo),
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
@@ -1561,13 +1566,15 @@ def _compute(db: Session, data: dict) -> Result:
 
 
 def _fountain_cheaper(db: Session, s: dict, buy: dict[int, int], price: dict, detail: dict, tinfo: dict) -> list[dict]:
-    """What the home market (Fountain) sells for less than this build pays, for the amounts
-    it buys: the orders under each item's price, and what taking them would save. Items
-    already set to the home market, and fixed-price items, are left out. Biggest saving first."""
+    """What the home market (Fountain) sells for less than this build pays, where it was
+    NOT taken by itself: its cheaper orders cover only part of the amount (taking them means
+    buying in two places, which is yours to decide). Items bought there already, items you
+    set a price source for yourself and fixed-price items are left out. Biggest saving first."""
+    own = s.get("item_sources") or {}
     out = []
     for t, (levels, _at, listed) in supply.home_levels(db, s, set(buy)).items():
         d = detail.get(t) or {}
-        if not buy.get(t) or d.get("home_mode") or d.get("fixed") or not price.get(t):
+        if not buy.get(t) or d.get("home_mode") or d.get("fixed") or not price.get(t) or str(t) in own:
             continue
         got = supply.take_home(levels, buy[t], price[t], only_cheaper=True)
         saves = got["units"] * price[t] - got["cost"]
@@ -1576,6 +1583,20 @@ def _fountain_cheaper(db: Session, s: dict, buy: dict[int, int], price: dict, de
                         "source": d.get("short", ""), "top": levels[0][0], "units": got["units"], "avg": got["avg"],
                         "saves": saves, "listed": listed})
     return sorted(out, key=lambda r: -r["saves"])
+
+
+def _fountain_bought(buy: dict[int, int], detail: dict, tinfo: dict) -> list[dict]:
+    """What this build buys in the home market (Fountain): by itself where that covers the
+    whole amount for less, or because the item or its category is set to it."""
+    out = []
+    for t, n in buy.items():
+        sp = (detail.get(t) or {}).get("split")
+        if not n or not sp:
+            continue
+        out.append({"type_id": t, "name": tinfo[t].name if t in tinfo else str(t), "units": min(sp["units"], n),
+                    "avg": sp["avg"], "rest": sp["rest"], "saves": sp["units"] * (sp["rest_price"] - sp["avg"]),
+                    "auto": bool(detail[t].get("home_auto"))})
+    return sorted(out, key=lambda r: r["name"])
 
 
 def _left_there(db: Session, left: dict[tuple[int, int], int], chosen: dict[int, set[int]], tinfo: dict) -> list[dict]:

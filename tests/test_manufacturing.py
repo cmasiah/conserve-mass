@@ -2367,12 +2367,23 @@ def test_buying_off_home_market_orders():
     assert market.sell_levels(orders, LOC, {1}) == {1: [[4.0, 10], [5.0, 10]]}   # this place, sell side, same price added up
 
 
-def test_home_market_orders_are_read_once_for_all_items_and_failures_back_off(client, seeded, monkeypatch):
+def test_home_market_orders_are_read_by_the_scheduler_never_by_a_page(client, seeded, monkeypatch):
+    """A page only says which items it prices (in memory). The job reads the structure's
+    market once for everything kept: when new items were asked for (at most every ten
+    minutes), when the orders are an hour old, and not at all while nobody is on the pages."""
+    from datetime import timedelta
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+    from app import db as dbm
+    from app.db import utcnow
     from app.esi import client as esi
     from app.models import HomeDepth
     from app.services import market, mfg
-    from app.services import mfg_supply as supply
     LOC = 1_000_000_000_123
+    for store in (market._home_queue, market._home_kept, market._home_read_at, market._home_retry_at):
+        store.clear()
+    monkeypatch.setattr(market, "_home_asked_at", None)
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
     _fountain(seeded, {})
     calls = []
 
@@ -2381,37 +2392,71 @@ def test_home_market_orders_are_read_once_for_all_items_and_failures_back_off(cl
 
     async def pages(path, tok):
         calls.append(path)
-        return [{"location_id": LOC, "type_id": TRIT, "price": 4.2, "volume_remain": 1_000, "is_buy_order": False},
-                {"location_id": LOC, "type_id": TRIT, "price": 4.0, "volume_remain": 500, "is_buy_order": False}]
+        return [{"location_id": LOC, "type_id": TRIT, "price": 4.2, "volume_remain": 1_000, "is_buy_order": False, "order_id": 1},
+                {"location_id": LOC, "type_id": TRIT, "price": 4.0, "volume_remain": 500, "is_buy_order": False, "order_id": 2}]
     monkeypatch.setattr(esi, "access_token", token)
     monkeypatch.setattr(market, "_all_pages", pages)
-    monkeypatch.setattr(market, "has_scope", lambda db, scope: [])
-    assert asyncio.run(market.refresh_home_depth({TRIT, GAS})) == 0 and not calls      # nobody may read the structure
     monkeypatch.setattr(market, "has_scope", lambda db, scope: [1])
-    assert supply.home_wanted(seeded, {TRIT, GAS}, mfg.settings(seeded)) == {TRIT, GAS}
-    assert asyncio.run(market.refresh_home_depth({TRIT, GAS})) == 2 and calls == [f"/markets/structures/{LOC}"]
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and not calls            # nobody asked yet
+    # A page that prices something new lets the job look at once: ONE read of the structure
+    # for everything asked for. The pages after it ask for nothing new: no call, no write.
+    assert client.get("/industry/manufacturing").status_code == 200
+    assert calls == [f"/markets/structures/{LOC}"] and not market._home_queue
+    asked = len(market._home_kept[LOC])
+    assert {TRIT, GAS, HULL} <= market._home_kept[LOC]                                # materials, and what is sold
+    writes = []
+    note = lambda conn, cur, stmt, *a: writes.append(stmt) if dbm._is_write(stmt) and ("home_depth" in stmt or "market_best" in stmt) else None
+    event.listen(Engine, "after_cursor_execute", note)
+    try:
+        for url in ("/industry/manufacturing", "/industry/planner", "/industry/planner/plan", "/industry/manufacturing"):
+            assert client.get(url).status_code == 200
+    finally:
+        event.remove(Engine, "after_cursor_execute", note)
+    assert len(calls) == 1 and not writes
     seeded.expire_all()
     assert json.loads(seeded.get(HomeDepth, (LOC, TRIT)).levels) == [[4.0, 500], [4.2, 1_000]]
-    assert json.loads(seeded.get(HomeDepth, (LOC, GAS)).levels) == []                  # looked: none for sale
-    assert supply.home_wanted(seeded, {TRIT, GAS}, mfg.settings(seeded)) == set()
-    assert asyncio.run(market.refresh_home_depth({TRIT, GAS})) == 0 and len(calls) == 1  # fresh: not read again
+    assert json.loads(seeded.get(HomeDepth, (LOC, GAS)).levels) == [] and not market._home_queue   # looked: none for sale
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 1      # fresh: nothing to do
+    client.get("/industry/planner/plan")
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 1      # the same items again: still nothing
+    # a new item is asked for: read, but not more often than every ten minutes
+    market.queue_home_depth(seeded, {999_001}, mfg.settings(seeded))
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 1
+    market._home_read_at[LOC] = utcnow() - market.HOME_NEW_EVERY
+    assert asyncio.run(market.refresh_home_depth_due()) == asked + 1 and len(calls) == 2
+    # an hour on, everything kept is read again in one go; with nobody on the pages, not at all
+    for row in seeded.query(HomeDepth).all():
+        row.updated_at = utcnow() - timedelta(minutes=market.HOME_STALE_MIN + 1)
+    seeded.commit()
+    monkeypatch.setattr(market, "_home_asked_at", utcnow() - market.HOME_IDLE_AFTER - timedelta(minutes=1))
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 2
+    monkeypatch.setattr(market, "_home_asked_at", utcnow())
+    assert asyncio.run(market.refresh_home_depth_due()) == asked + 1 and len(calls) == 3
 
+    # a failed read keeps what we had and is not tried again for ten minutes
     async def down(path, tok):
         calls.append("failed")
         raise esi.EsiError(403, "no docking access")
     monkeypatch.setattr(market, "_all_pages", down)
-    assert asyncio.run(market.refresh_home_depth({TRIT}, force=False)) == 0
-    assert asyncio.run(market.refresh_home_depth({PART})) == 0 and calls.count("failed") == 1
-    assert asyncio.run(market.refresh_home_depth({PART})) == 0 and calls.count("failed") == 1   # backs off, no hammering
+    for row in seeded.query(HomeDepth).all():
+        row.updated_at = utcnow() - timedelta(minutes=market.HOME_STALE_MIN + 1)
+    seeded.commit()
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and calls.count("failed") == 1
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and calls.count("failed") == 1
     seeded.expire_all()
-    assert json.loads(seeded.get(HomeDepth, (LOC, TRIT)).levels) == [[4.0, 500], [4.2, 1_000]]   # what we had is kept
+    assert json.loads(seeded.get(HomeDepth, (LOC, TRIT)).levels) == [[4.0, 500], [4.2, 1_000]]
+    monkeypatch.setattr(market, "has_scope", lambda db, scope: [])                    # nobody may read the structure
     market._home_retry_at.clear()
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and calls.count("failed") == 1
+    for store in (market._home_queue, market._home_kept, market._home_read_at, market._home_retry_at):
+        store.clear()
+    assert csrf
 
 
-def test_the_fountain_market_is_checked_for_every_bought_item(client, seeded, monkeypatch):
-    """Every bought item is priced against the home market's sell orders. Where some are
-    cheaper the build says so; set to it, the item buys those orders there and the rest as
-    before."""
+def test_the_fountain_market_is_bought_from_by_itself_when_it_covers_all_of_it_for_less(client, seeded, monkeypatch):
+    """Every bought item is priced against the home market's sell orders. Where they cover
+    the whole amount for less than the usual price the build buys there by itself (as gas is
+    bought compressed where cheaper). Where only part is cheaper nothing changes by itself."""
     from datetime import timedelta
     from app.services import mfg
     from app.services import mfg_supply as supply
@@ -2423,52 +2468,67 @@ def test_the_fountain_market_is_checked_for_every_bought_item(client, seeded, mo
         return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     res = now()
     need = res.plan.buy[TRIT]
-    assert res.price[TRIT] == pytest.approx(4.5) and "fountain" not in res.price_detail[TRIT] and res.fountain_cheaper == []
+    assert res.price[TRIT] == pytest.approx(4.5) and "fountain" not in res.price_detail[TRIT]
+    assert res.fountain_cheaper == [] and res.fountain_bought == []
     cost0 = res.material_cost
-    # 1,000 Tritanium listed under JBV (4.50), the rest above it; the gas only dearer
+    # only part of the Tritanium is listed under JBV (4.50): shown, never taken by itself
     _fountain(seeded, {TRIT: [[4.0, 400], [4.4, 600], [5.0, 100_000]], GAS: [[9_999_999.0, 50]]})
     res = now()
     f = res.price_detail[TRIT]["fountain"]
     assert f["top"] == 4.0 and f["listed"] == 101_000 and f["units"] == 1_000 and f["saves"] == pytest.approx(400 * .5 + 600 * .1)
-    assert res.price[TRIT] == pytest.approx(4.5) and res.material_cost == pytest.approx(cost0)     # shown, not used
+    assert res.price[TRIT] == pytest.approx(4.5) and res.material_cost == pytest.approx(cost0) and res.fountain_bought == []
     assert [(r["type_id"], r["units"], r["qty"]) for r in res.fountain_cheaper] == [(TRIT, 1_000, need)]
-    assert res.fountain_cheaper[0]["saves"] == pytest.approx(260.0) and res.fountain_cheaper[0]["source"] == "JBV"
-    assert res.price_detail[GAS]["fountain"]["saves"] == 0
-    # pages: the review line on both, with a way to take it
-    page = client.get("/industry/manufacturing").text
-    assert "Cheaper in the Fountain market" in page and 'name="source" value="low"' in page and "Tritanium · saves" in page
-    page = client.get("/industry/planner").text
-    assert "1 item cheaper there" in page and "Buy there" in page
-    T = _plan_model(client)["tiles"]
-    assert T[str(TRIT)]["fountain"]["saves"] == pytest.approx(260.0) and T[str(TRIT)]["source"] == "buy"
-    assert "Fountain saves" in client.get("/industry/planner/plan").text
-    # take it: the cheaper orders there, the rest at JBV
-    r = client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "low"}, headers={"X-Requested-With": "fetch"})
-    assert r.json() == {"ok": True} and mfg.settings(seeded)["item_sources"][str(TRIT)] == "low"
+    assert "partly cheaper there" in client.get("/industry/planner").text
+    # taking the cheaper part is a choice: those orders there, the rest at JBV
+    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "low"})
     res = now()
     d = res.price_detail[TRIT]
     assert d["split"]["units"] == 1_000 and d["split"]["rest"] == need - 1_000 and d["split"]["rest_price"] == pytest.approx(4.5)
-    assert res.price[TRIT] == pytest.approx((400 * 4.0 + 600 * 4.4 + (need - 1_000) * 4.5) / need)
-    assert res.material_cost == pytest.approx(cost0 - 260.0) and d["short"] == "Fountain / JBV" and res.fountain_cheaper == []
-    assert _plan_model(client)["tiles"][str(TRIT)]["source"] == "low"
-    # "Fountain market": everything listed there, dearer orders too
-    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "fountain"})
-    res = now()
-    assert res.price_detail[TRIT]["split"]["units"] == need and res.price_detail[TRIT]["split"]["rest"] == 0
-    assert res.price[TRIT] > 4.5
-    # a whole category, and back to JBV for the item
-    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "buy"})
+    assert res.material_cost == pytest.approx(cost0 - 260.0) and res.fountain_cheaper == []
+    assert [(b["type_id"], b["units"], b["auto"]) for b in res.fountain_bought] == [(TRIT, 1_000, False)]
+    # back to automatic: the item has no price source of its own any more
+    r = client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "auto"}, headers={"X-Requested-With": "fetch"})
+    assert r.json() == {"ok": True} and str(TRIT) not in mfg.settings(seeded)["item_sources"]
     assert now().price[TRIT] == pytest.approx(4.5)
-    s = mfg.settings(seeded)
-    mfg.save_settings(seeded, {"item_sources": {}, "cat_sources": {"minerals": "low"}})
+    # all of it listed for less: bought there, with nothing to click
+    _fountain(seeded, {TRIT: [[4.0, 400], [4.4, need]], GAS: [[9_999_999.0, 50]]})
+    res = now()
+    d = res.price_detail[TRIT]
+    assert d["home_auto"] and d["short"] == "Fountain" and d["split"]["units"] == need and d["split"]["rest"] == 0
+    assert res.price[TRIT] == pytest.approx((400 * 4.0 + (need - 400) * 4.4) / need)
+    assert res.material_cost < cost0 and res.fountain_cheaper == []
+    assert [(b["type_id"], b["units"], b["auto"]) for b in res.fountain_bought] == [(TRIT, need, True)]
+    T = _plan_model(client)["tiles"][str(TRIT)]
+    assert T["home_auto"] and not T["own"] and T["src"] == "Fountain"
+    page = client.get("/industry/planner").text
+    assert "1 item bought there" in page and "Not there" in page
+    page = client.get("/industry/manufacturing").text
+    assert "Bought in the Fountain market" in page and "📋 Fountain market" in page          # its own shopping section
+    assert "Fountain saves" in client.get("/industry/planner/plan").text
+    # dearer for the whole amount (the cheap orders run out): not taken
+    _fountain(seeded, {TRIT: [[4.0, 400], [5.2, need]]})
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and not res.price_detail[TRIT].get("home_auto")
+    # your own choice for the item wins, and so does the switch in Settings
+    _fountain(seeded, {TRIT: [[4.0, need]]})
+    assert now().price[TRIT] == pytest.approx(4.0)
+    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "buy"})       # "Not there"
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and res.fountain_bought == [] and res.fountain_cheaper == []
+    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "auto"})
+    assert now().price[TRIT] == pytest.approx(4.0)
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_fountain": "0"})
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and [r["type_id"] for r in res.fountain_cheaper] == [TRIT]
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_fountain": "1"})
+    # a whole category can be set to it as well
+    mfg.save_settings(seeded, {"cat_sources": {"minerals": "low"}})
     seeded.commit()
     assert supply.usual_for(mfg.settings(seeded), "minerals", TRIT) == ("buy", False, "low")
-    assert now().price_detail[TRIT]["split"]["units"] == 1_000
-    # orders too old to trust are not priced from; orders never read wait for the lookup
+    # orders too old to trust are not priced from
     _fountain(seeded, {TRIT: [[1.0, 10**9]]}, age=timedelta(hours=supply.HOME_BOOK_MAX_AGE_H + 1))
     res = now()
     assert res.price[TRIT] == pytest.approx(4.5) and res.price_detail[TRIT].get("home_pending") and "split" not in res.price_detail[TRIT]
-    assert s is not None
 
 
 def _plan_model(client):

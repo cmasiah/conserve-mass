@@ -46,10 +46,7 @@
     for (const ch of b) if (ch === a[i]) i++;
     return i === a.length ? 2 : 0;
   };
-  const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping'], ['low', 'Fountain, where cheaper']];
-  // beside the Fountain choice: its cheapest order, and what it saves on what you buy
-  const fountainNote = t => !t.fountain ? ['not read yet', ''] : !t.fountain.top ? ['none for sale', '']
-    : t.fountain.saves >= 1 ? [isk(t.fountain.top) + ' · saves ' + isk(t.fountain.saves), 'pos'] : [isk(t.fountain.top) + ' · not cheaper', ''];
+  const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
 
   const st = { view: mem.get('pn-view', 'all'), which: mem.get('pn-which', finals[0]), open: new Set(mem.get('pn-open', [])) };
@@ -66,7 +63,7 @@
     const text = whole ? verb[0].toUpperCase() + verb.slice(1) + ' ' + n(t.short) : 'To ' + verb;
     return [verb === 'buy' ? 'buy' : 'todo', text];
   };
-  const isSet = t => !!(t.set_buy || t.picked || t.moved);
+  const isSet = t => !!(t.set_buy || t.picked || t.moved || (t.own && !t.fixed));
 
   function tile(key, path, qty) {
     const t = T[key], [cls, text] = state(t, qty === t.qty);
@@ -226,10 +223,13 @@
       const buying = t.kind === 'buy';
       if (t.made && !t.never) {
         h += '<div class="pn-menu-l">Build or buy</div>' + opt(t.act === 'reaction' ? 'React it' : 'Build it', !buying, [step, { buy: '0' }]);
-        for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && (t.source === v || (v === 'low' && t.source === 'fountain')) && !t.fixed, [step, { source: v }], ...(v === 'low' ? fountainNote(t) : []));
+        for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && t.source === v && !t.fixed, [step, { source: v }]);
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
-        for (const [v, label] of SOURCES) h += opt(label, (t.source === v || (v === 'low' && t.source === 'fountain')) && !t.fixed, [step, { source: v }], ...(v === 'low' ? fountainNote(t) : []));
+        // Automatic: its category's price, and the Fountain market by itself when that
+        // covers all of it for less. The rest pin the item to one price.
+        h += opt('Automatic', !t.own && !t.fixed, [step, { source: 'auto' }], t.own ? '' : t.src, t.home_auto ? 'pos' : '');
+        for (const [v, label] of SOURCES) h += opt(label, t.own && t.source === v && !t.fixed, [step, { source: v }]);
       }
       if (t.fixed) h += `<div class="pn-menu-n">Fixed buy price ${isk(t.price)} is used. Change it under Prices.</div>`;
       else if (t.never) h += '<div class="pn-menu-n">On your Never build list.</div>';

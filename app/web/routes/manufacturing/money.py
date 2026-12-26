@@ -121,13 +121,16 @@ def _money_production(res: mfg.Result, sp, data: dict) -> dict:
         used = [b for b in sp.builders if b.jobs]
         out["seconds"] = sp.total_seconds
         out["chars"] = len(used)
+        def at_once(jobs: list[dict]) -> int:      # the most of these jobs running at the same moment
+            marks = sorted([(j["start"], 1) for j in jobs] + [(j["end"], -1) for j in jobs], key=lambda m: (m[0], m[1]))
+            n = top = 0
+            for _at, step in marks:
+                n += step
+                top = max(top, n)
+            return top
         for b in used:                     # most slots each builder runs at once, by kind
-            per: dict[tuple[int, str], int] = {}
-            for j in b.jobs:
-                k = (j["stage"], "rx" if j["activity"] == "reaction" else "mfg")
-                per[k] = per.get(k, 0) + 1
-            out["mfg_slots"] += min(b.slots.get("manufacturing", 0), max((v for (st, a), v in per.items() if a == "mfg"), default=0))
-            out["rx_slots"] += min(b.slots.get("reactions", 0), max((v for (st, a), v in per.items() if a == "rx"), default=0))
+            out["mfg_slots"] += min(b.slots.get("manufacturing", 0), at_once([j for j in b.jobs if j["activity"] != "reaction"]))
+            out["rx_slots"] += min(b.slots.get("reactions", 0), at_once([j for j in b.jobs if j["activity"] == "reaction"]))
     return out
 
 
@@ -169,19 +172,35 @@ def _price_list(db: Session, s: dict) -> dict:
 
 def _shop_sections(res: mfg.Result, buffered: dict[int, int], cat_of: dict[int, str | None]) -> list[dict]:
     """The shopping list split by material category (Minerals, Datacores, ...), each
-    section its own 'Name Quantity' block for multibuy / Janice."""
+    section its own 'Name Quantity' block for multibuy / Janice. What is bought in the
+    home (Fountain) market comes first as its own section, since it is bought somewhere
+    else: all of an item it covers (as far as it is listed), or the cheaper part of one."""
     order = {k: i for i, (k, _l) in enumerate(supply.CATEGORIES)}
     labels = dict(supply.CATEGORIES)
     groups: dict[str, list[int]] = {}
+    there: dict[int, int] = {}                           # units bought in the home market
     for t, n in res.plan.buy.items():
-        if n > 0:
+        if n <= 0:
+            continue
+        d = res.price_detail.get(t) or {}
+        sp = d.get("split")
+        if sp:
+            listed = (d.get("fountain") or {}).get("listed", sp["units"])
+            there[t] = min(buffered[t], listed) if not sp["rest"] else min(sp["units"], buffered[t])
+        if buffered[t] - there.get(t, 0) > 0:
             groups.setdefault(cat_of.get(t) or "other", []).append(t)
     out = []
+    if there:
+        ids = sorted(there, key=lambda t: res.names.get(t, ""))
+        out.append({"key": "fountain", "label": "Fountain market", "n": len(ids),
+                    "isk": sum(there[t] * res.price_detail[t]["split"]["avg"] for t in ids),
+                    "text": "\n".join(f"{res.names.get(t, t)} {there[t]}" for t in ids)})
     for cat in sorted(groups, key=lambda c: order.get(c, 99)):
         ids = sorted(groups[cat], key=lambda t: res.names.get(t, ""))
+        rest = {t: buffered[t] - there.get(t, 0) for t in ids}
         out.append({"key": cat, "label": labels.get(cat, "Everything else"), "n": len(ids),
-                    "isk": sum(buffered[t] * res.price.get(t, 0) for t in ids),
-                    "text": "\n".join(f"{res.names.get(t, t)} {buffered[t]}" for t in ids)})
+                    "isk": sum(rest[t] * (res.price_detail.get(t, {}).get("split", {}).get("rest_price") or res.price.get(t, 0)) for t in ids),
+                    "text": "\n".join(f"{res.names.get(t, t)} {rest[t]}" for t in ids)})
     return out
 
 

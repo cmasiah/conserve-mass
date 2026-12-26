@@ -300,7 +300,6 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
-        _fetch_once(loop, "home", {r["type_id"] for r in data["rows"]}, lambda mine: market_svc.refresh_home_market(mine))
         fetch_home_orders(loop, db, ctx["res"], s)
     out = render(request, "manufacturing.html", **ctx)
     lap("render")

@@ -252,21 +252,6 @@ def home_levels(db: Session, s: dict, ids) -> dict[int, tuple[list, object, int]
     return out
 
 
-def home_wanted(db: Session, ids, s: dict) -> set[int]:
-    """Bought items whose home market orders are missing or older than an hour."""
-    from datetime import timedelta
-    from app.db import utcnow
-    from app.models import HomeDepth
-    ids = set(ids)
-    loc, _name = home_market(db, s)
-    if not loc or loc < 100_000_000 or not ids:
-        return set()
-    fresh = set(db.scalars(select(HomeDepth.type_id).where(
-        HomeDepth.location_id == loc, HomeDepth.type_id.in_(ids),
-        HomeDepth.updated_at >= utcnow() - timedelta(minutes=60))))
-    return ids - fresh
-
-
 def depth_levels(db: Session, ids) -> dict[int, tuple[list, object, int]]:
     """{type: (levels, fetched at, units listed)}."""
     import json as _json
@@ -318,8 +303,11 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
     for `qty` (Jita sell until the order book or the quantity is known).
 
     The home market (Fountain) is checked for every item: detail["fountain"] says what is
-    listed there and what buying its cheaper orders would save. An item or category set to
-    the home market is priced from those orders, and the rest the usual way (detail["split"])."""
+    listed there and what buying its cheaper orders would save. With "auto_fountain" on, an
+    item is bought there by itself when its orders cover the whole quantity for less than
+    the usual price (never an item you set a price source for yourself, or a fixed price).
+    An item or category set to the home market is priced from those orders, and the rest
+    the usual way (detail["split"])."""
     ids = set(ids)
     qty = qty or {}
     depth = depth_levels(db, [t for t in ids if qty.get(t)])
@@ -333,6 +321,8 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
     # A buy order in Jita pays the broker fee on top of its price (optional: see buy_order_fee).
     jita = next((m for m in (s.get("markets") or DEFAULT_MARKETS) if m["name"].lower() == "jita"), None) or {}
     buy_fee = float(jita.get("broker") or 0) / 100 if s.get("buy_order_fee") else 0.0
+    auto_home = bool(s.get("auto_fountain", True))
+    own = s.get("item_sources") or {}                   # items you set a price source for yourself
     for tid in ids:
         t = tinfo.get(tid)
         fx = fixed_price(s, tid, grp.get(tid, ""))
@@ -382,6 +372,11 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
                        "updated": row.updated_at if row is not None else None, **extra}
         d = detail[tid]
         _home_offer(d, home.get(tid), qty.get(tid, 0), price[tid])
+        if not mode and auto_home and qty.get(tid) and str(tid) not in own and home.get(tid):
+            # all of it is listed there for less: buy it there, nobody has to click
+            whole = take_home(home[tid][0], qty[tid], price[tid], only_cheaper=False)
+            if not whole["rest"] and whole["cost"] < qty[tid] * price[tid]:
+                mode, d["home_auto"] = "fountain", True
         if not mode:
             continue
         # Set to the home market: its orders first (all of them, or only the cheaper ones),

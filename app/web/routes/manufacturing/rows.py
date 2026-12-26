@@ -138,7 +138,7 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _cycle(db, data, type_id)
     if form.get("price"):
         _cycle(db, data, type_id, price_only=True)
-    if str(form.get("source", "")) in supply.ITEM_SOURCES:
+    if str(form.get("source", "")) in supply.ITEM_SOURCES + ("auto",):
         _set_source(db, data, type_id, str(form.get("source")))
     if "buy" in form:
         buy = set(data["buy"])
@@ -171,6 +171,10 @@ def _set_source(db: Session, data: dict, type_id: int, src: str) -> None:
     kept for the item (every build), build-or-buy is this build's."""
     s = mfg.settings(db)
     srcs = dict(s.get("item_sources") or {})
+    if src == "auto":                   # back to its category's price, and Fountain when that is cheaper
+        srcs.pop(str(type_id), None)
+        mfg.save_settings(db, {"item_sources": srcs})
+        return
     srcs[str(type_id)] = src
     if type_id in mfg.recipes(db):
         group = supply.groups_for(db, {type_id}).get(type_id, "")

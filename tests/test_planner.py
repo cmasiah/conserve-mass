@@ -538,3 +538,52 @@ def test_plan_tiles_say_where_an_item_is_built_and_what_each_hub_costs(client, s
     for url in ("/industry/planner", "/industry/planner/plan"):
         head = client.get(url).text.split('<header class="ore-head">')[1].split("</header>")[0]
         assert head.index('href="/industry/manufacturing"') < head.index('class="ore-seg pl-tabs"')
+
+
+def test_a_job_starts_when_its_own_inputs_are_ready_not_when_the_whole_level_is(client, seeded, monkeypatch):
+    """A hull takes a plate (which waits for a long reaction) and a frame (which takes only
+    minerals). The frame used to wait for the reaction too, because it sits on the plate's
+    level. Now it starts at once, and only the plate waits."""
+    from app.models import Character
+    from app.services import mfg_calc as calc, mfg_slots
+    from tests.test_db_locking import CHARS
+    from tests.test_manufacturing import _skills
+    _setup(seeded, monkeypatch)
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+        _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 4, "Reactions": 5})
+    seeded.commit()
+    H, PLATE, FRAME, GELX, ORE = 910_001, 910_002, 910_003, 910_004, 910_005
+    DAY = 86_400
+    rec = {H: calc.Recipe(920_001, "manufacturing", 1, {PLATE: 1, FRAME: 1}, time=2 * DAY, max_runs=1),
+           PLATE: calc.Recipe(920_002, "manufacturing", 1, {GELX: 1}, time=1 * DAY, max_runs=10),
+           FRAME: calc.Recipe(920_003, "manufacturing", 1, {ORE: 10}, time=3 * DAY, max_runs=10),
+           GELX: calc.Recipe(920_004, "reaction", 1, {ORE: 5}, time=4 * DAY, max_runs=100)}
+    plain = calc.Settings(0, 0, False, None)
+    fac = calc.Facility(structure="NPC", me_rig="", te_rig="", rigged=False)
+    plan = calc.plan([{"type_id": H, "units": 1, "me": 0, "te": 0, "bpo": False, "runs_per_job": 1}], rec, {},
+                     lambda r: fac, {}, {}, default=plain, reaction_runs=100)
+    depth = {st.type_id: st.depth for st in plan.steps}
+    assert depth[PLATE] == depth[FRAME] == 1 and depth[GELX] == 2
+    names = {H: "Hull", PLATE: "Plate", FRAME: "Frame", GELX: "Gel"}
+    sp = mfg_slots.plan_slots(seeded, plan, names, reserve=False)
+    assert not sp.unassigned
+    at = {j["type_id"]: j for b in sp.builders for j in b.jobs}
+    gel, plate, frame, hull = at[GELX], at[PLATE], at[FRAME], at[H]
+    assert gel["start"] == 0 and frame["start"] == 0                      # the frame does not wait for the reaction
+    assert plate["start"] == pytest.approx(gel["end"])                    # the plate does: it takes the gel
+    assert hull["start"] == pytest.approx(max(plate["end"], frame["end"]))
+    assert sp.total_seconds == pytest.approx(hull["end"])
+    # level by level it was reaction, then the longer of plate and frame, then the hull
+    by_level = gel["seconds"] + max(plate["seconds"], frame["seconds"]) + hull["seconds"]
+    assert sp.total_seconds == pytest.approx(gel["seconds"] + plate["seconds"] + hull["seconds"]) and sp.total_seconds < by_level
+    # the levels overlap now; each says its own span
+    lv = {s["depth"]: s for s in sp.stages}
+    assert lv[1]["start"] == 0 and lv[1]["end"] == pytest.approx(plate["end"]) and lv[2]["end"] == pytest.approx(gel["end"])
+    # nothing runs in a slot that is still taken
+    for b in sp.builders:
+        for kind in ("manufacturing", "reaction"):
+            js = sorted((j for j in b.jobs if (j["activity"] == "reaction") == (kind == "reaction")), key=lambda j: j["start"])
+            cap = b.slots.get("reactions" if kind == "reaction" else "manufacturing", 0)
+            for j in js:
+                assert sum(1 for o in js if o["start"] < j["end"] and o["end"] > j["start"]) <= cap
