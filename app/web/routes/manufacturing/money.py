@@ -159,10 +159,11 @@ def _price_list(db: Session, s: dict) -> dict:
     for kind in ("sell", "bpc"):
         notes = supply.latest_notes(db, kind)
         names = mfg.names(db, set(notes))
+        hist = supply.histories(db, kind, {t for t, n in notes.items() if n.value > 0}, 6)
         for t, n in notes.items():
             if n.value > 0:
                 out["hand"].append({"kind": kind, "type_id": t, "name": names.get(t, str(t)), "note": n,
-                                    "history": supply.history(db, kind, t, 6)})
+                                    "history": hist[t]})
     out["hand"].sort(key=lambda r: (r["kind"], r["name"]))
     return out
 

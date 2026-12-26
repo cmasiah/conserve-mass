@@ -21,9 +21,9 @@ from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
 from app.services import planner_jobs as pj
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
-from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner
+from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, too_big
 from app.web.routes.manufacturing.money import _shop_sections
-from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _picks, _plan_view, _prefer
+from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _job_spans, _picks, _plan_view, _prefer, _timed
 from app.web.templating import flash, render
 
 BASE = "/industry/planner"
@@ -69,14 +69,18 @@ def _slot_use(res: mfg.Result, db: Session) -> dict:
             "short": max(0, need["manufacturing"] - free["manufacturing"]) + max(0, need["reaction"] - free["reactions"])}
 
 
-def _waves(res: mfg.Result, order: list[list[dict]]) -> list[dict]:
-    """The build order as waves, each job with exactly what the game will take for it."""
+def _waves(res: mfg.Result, order: list[list[dict]], slots=None) -> list[dict]:
+    """The build order as waves, each job with exactly what the game will take for it. How
+    long an item and a wave take comes from the slot plan (jobs spread over everyone's
+    slots), the same plan the finish date comes from."""
+    spans = _job_spans(slots)
     steps: dict[int, list] = {}
     for st in res.plan.steps:
         steps.setdefault(st.type_id, []).append(st)
     out = []
     for n, items in enumerate(order, 1):
         rows = []
+        items, seconds = _timed(items, spans)
         for it in items:
             sts = steps.get(it["type_id"]) or []
             sizes = sorted({r for st in sts for r in st.jobs}, reverse=True)
@@ -91,7 +95,7 @@ def _waves(res: mfg.Result, order: list[list[dict]]) -> list[dict]:
             rows.append({**it, "sizes": jobs_text, "takes": takes, "big": sizes[0] if sizes else 0,
                          "made": sum(st.runs * st.recipe.units_per_run for st in sts),
                          "fee": sum(st.fee.total for st in sts if st.fee)})
-        out.append({"n": n, "rows": rows, "seconds": max((r["seconds"] for r in rows), default=0),
+        out.append({"n": n, "rows": rows, "seconds": seconds,
                     "jobs": sum(r["jobs"] for r in rows)})
     return out
 
@@ -137,7 +141,7 @@ def _build_page(loop, request: Request, db: Session):
             ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
         ctx["slots"] = slots
         ctx["slot_use"] = _slot_use(res, db)
-        ctx["waves"] = _waves(res, _build_order(res))
+        ctx["waves"] = _waves(res, _build_order(res), slots)
         ctx["job_sheet"] = _job_sheet(res, slots)
         pct = float(s.get("buy_buffer_pct", 15) or 0)
         grp = supply.groups_for(db, set(res.plan.buy))
@@ -291,6 +295,8 @@ async def add(request: Request, db: Session = Depends(get_db)):
     units = n * rec.units_per_run if rec.activity == "reaction" else n
     mfg.new_row(db, data, type_id, units, _int(form.get("me")), _int(form.get("te")), None,
                 form.get("bpo") == "1")
+    if too_big(request, db, data):
+        return _back(request=request)
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request=request)
@@ -320,6 +326,8 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
         if r.get("kind") == "capital":
             data["capital_me"], data["capital_te"] = r["me"], r["te"]
         r["runs_per_job"] = mfg.row_runs(r) if not r.get("bpo") else None
+    if too_big(request, db, data):
+        return _back(request=request)
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request=request)

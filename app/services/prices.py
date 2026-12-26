@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 JITA_STATION = 60003760
 FUZZWORK_URL = "https://market.fuzzwork.co.uk/aggregates/"
 MAX_AGE = timedelta(hours=1)
+RETRY = timedelta(minutes=10)      # how soon Jita is asked again after CCP's average stood in
 CHUNK = 200
 
 
@@ -145,10 +146,24 @@ async def ensure(type_ids: set[int], force: bool = False) -> None:
             return
     now = utcnow()
     with session_scope() as db:
-        for tid in need:
-            buy, sell = got.get(tid, (None, None))
-            db.merge(MarketPrice(type_id=tid, jita_buy=buy, jita_sell=sell, source=source,
-                                 updated_at=now))
+        if source == "esi":
+            # CCP's average is not a Jita price. It never replaces one (the last real price,
+            # however old, is the better figure), and where it stands in for an item with no
+            # price at all it is marked "esi" and counts as stale, so Jita is asked again soon.
+            real = set(db.scalars(select(MarketPrice.type_id).where(
+                MarketPrice.type_id.in_(need), MarketPrice.source != "esi",
+                (MarketPrice.jita_buy.is_not(None)) | (MarketPrice.jita_sell.is_not(None)))))
+            again = now - MAX_AGE + RETRY
+            for tid in real:
+                db.get(MarketPrice, tid).updated_at = again      # keep it; do not ask again for a while
+            for tid in set(need) - real:
+                buy, sell = got.get(tid, (None, None))
+                db.merge(MarketPrice(type_id=tid, jita_buy=buy, jita_sell=sell, source=source, updated_at=again))
+        else:
+            for tid in need:
+                buy, sell = got.get(tid, (None, None))
+                db.merge(MarketPrice(type_id=tid, jita_buy=buy, jita_sell=sell, source=source,
+                                     updated_at=now))
         db.commit()
 
 

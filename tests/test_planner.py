@@ -41,7 +41,9 @@ def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
 
 def test_build_page_shows_the_same_build_and_money_as_manufacturing(client, seeded, monkeypatch):
     from app.services import mfg, planner
-    _naglfar_x2(client, seeded, monkeypatch)
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
+    seeded.expire_all()
     page = client.get("/industry/planner").text
     assert 'class="ore-hud pl"' in page and "planner-ore.css" in page and "/static/css/ore.css" in page
     for label in ("Profit", "Materials to buy", "Slots"):
@@ -319,7 +321,12 @@ def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, see
     from app.services import mfg, planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "10", "te": "20"})
+    # a hull sold on contract has no price until you set one: no profit, and the page names it
     page = client.get("/industry/planner/plan").text
+    assert "Naglfar has no sale price" in page and 'k-v dim">—' in page
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
+    page = client.get("/industry/planner/plan").text
+    assert "has no sale price" not in page
     assert 'class="ore-hud pl plan"' in page and "plan-ore.css" in page and "/static/plan.js" in page
     assert 'href="/industry/planner/plan" aria-pressed="true"' in page
     for label in ("Profit", "Sells for", "Costs", "Still to buy"):
@@ -329,7 +336,7 @@ def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, see
     res = mfg.compute(seeded, data)
     lad = planner.ladder(res, data)
     from app.web.templating import templates
-    assert templates.env.filters["isk"](lad["profit"]) in page
+    assert lad["profit"] is not None and templates.env.filters["isk"](lad["profit"]) in page
     m = _model(page)
     T = m["tiles"]
     # both products, each with what it takes itself: the hulls take 20 plates, the plates their own gel
@@ -394,3 +401,41 @@ def test_changes_made_on_the_plan_tab_come_back_to_it(client, seeded, monkeypatc
     assert r.headers["location"] == "/industry/planner/plan"
     r = client.post("/industry/planner/row/1", data={"csrf": csrf, "delete": "1"}, follow_redirects=False)
     assert r.headers["location"] == "/industry/planner"
+
+
+def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seeded, monkeypatch):
+    """Ten hull copies are ten jobs. Run one after another they take ten times one job; with
+    slots to spread them over they take far less, and the wave says what the slot plan says."""
+    from app.services import mfg, mfg_slots
+    from app.web.routes.manufacturing.plan import _build_order, _job_spans, _timed
+    from app.web.routes.planner import _waves
+    from tests.test_db_locking import CHARS
+    from tests.test_manufacturing import _skills
+    from app.models import Character
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "10"})
+    for cid in CHARS:                                     # two builders, five manufacturing slots each
+        seeded.get(Character, cid).track_slots = True
+        _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 4, "Reactions": 5,
+                              "Capital Ship Construction": 3})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data, compare_split=False)
+    slots = mfg_slots.plan_slots(seeded, res.plan, res.names, reserve=False)
+    order = _build_order(res)
+    hull = next(it for items in order for it in items if it["type_id"] == HULL)
+    one_job = hull["seconds"] / 10
+    spans = _job_spans(slots)
+    assert spans[HULL]["jobs"] == 10                                    # every job found a slot
+    waves = _waves(res, order, slots)
+    top = next(w for w in waves if any(r["type_id"] == HULL for r in w["rows"]))
+    row = next(r for r in top["rows"] if r["type_id"] == HULL)
+    assert row["one_slot"] == pytest.approx(hull["seconds"])            # what the wave used to say
+    assert row["seconds"] == pytest.approx(spans[HULL]["end"] - spans[HULL]["start"])
+    assert one_job * 0.5 < row["seconds"] < hull["seconds"] * 0.75      # spread over slots, never under one job
+    assert top["seconds"] == pytest.approx(row["seconds"])
+    # the waves end when the slot plan ends
+    assert max(s["end"] for s in spans.values()) == pytest.approx(slots.total_seconds)
+    # an item the slot plan could not place keeps the one-slot time
+    items, secs = _timed([hull], {})
+    assert secs == hull["seconds"] and items[0]["seconds"] == hull["seconds"]

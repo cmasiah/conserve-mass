@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from app.db import utcnow
 from app.models import MfgTask
 
-AUTO = ("shop", "bp")
 UNSAVED = "Unsaved build"
 KEEP_DONE_DAYS = 30
 

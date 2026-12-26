@@ -4,6 +4,7 @@ from app.services import mfg
 from app.services import mfg_supply as supply
 from app.services import owner
 from app.utils import parse_amount
+from app.web.templating import flash
 from datetime import timedelta
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -71,6 +72,16 @@ def _units(v) -> int | None:
     """'10', '1,000', '2.5k', '1m' -> a whole number."""
     n = parse_amount(v)
     return None if n is None else int(n)
+
+
+def too_big(request: Request, db: Session, data: dict) -> bool:
+    """True (with the reason shown to the user) when the build list as changed is far too
+    large to plan. The caller then leaves the build as it was."""
+    msg = mfg.size_problem(db, data)
+    if msg:
+        flash(request, msg, "error")
+        db.rollback()
+    return bool(msg)
 
 
 PRICE_MAX_AGE = timedelta(hours=1)

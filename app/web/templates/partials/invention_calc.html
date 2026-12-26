@@ -35,7 +35,7 @@
     <p class="ore-foot num">
       <span data-tip="Net sale price of one T2 item">Sells {{ ev.net | isk }}</span>
       <span data-tip="Skills used: {{ sk.names[0] }}, {{ sk.names[1] }}, {{ sk.names[2] }}">Skills {{ sk.sci1 }}/{{ sk.sci2 }}/{{ sk.enc }} · {{ sk.source }}</span>
-      <span data-tip="Invention job fee estimate">Fee {{ ev.fee | isk }}</span>
+      {% set fa = ev.fee_at %}<span data-tip="2% of {{ fa.value | isk }} value × (index {{ '%.2f' | format(fa.index * 100) }}%{% if fa.rig %} less {{ '%.1f' | format(fa.rig) }}% rig{% endif %} + tax {{ '%g' | format(fa.tax) }}% + SCC {{ '%g' | format(fa.scc) }}%){% if fa.structure %} at {{ fa.structure }}{% elif fa.hub %} in {{ fa.hub }}{% endif %}">Fee {{ ev.fee | isk }}</span>
       {% if not ev.complete %}<span class="warn" data-tip="Some prices are missing, so costs are understated">{{ ev.unpriced }} unpriced</span>{% endif %}
     </p>
   </section>

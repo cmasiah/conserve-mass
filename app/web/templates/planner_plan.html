@@ -26,7 +26,7 @@
   <div class="ore-kpi pn-verdict" {{ tc('Profit', [['Sale', L.sale | isk, ''], ['All costs', L.cost | isk, ''], ['Margin', ('%.1f' | format(L.margin) ~ '%') if L.margin is not none else '—', 'over cost'], ['Each', L.each | isk if L.each is not none else '—', '']]) }}>
     <span class="k-l">Profit</span>
     <span class="k-v {{ 'neg' if L.profit is not none and L.profit < 0 else ('dim' if L.profit is none else 'pos') }}">{{ L.profit | isk if L.profit is not none else '—' }}{% if L.margin is not none %}<small>{{ '%.1f' | format(L.margin) }}%</small>{% endif %}</span>
-    <span class="k-m">{% if L.unpriced %}<i class="hv-pill hv-pill-front">{{ L.unpriced | length }} without a sale price</i>{% endif %}</span>
+    <span class="k-m">{% if L.unpriced | length == 1 %}<i class="hv-pill hv-pill-front">{{ names.get(L.unpriced[0], 'One item') }} has no sale price</i>{% elif L.unpriced %}<i class="hv-pill hv-pill-front">{{ L.unpriced | length }} without a sale price</i>{% endif %}</span>
   </div>
   <div class="ore-kpi" {{ tc('Sells for', [['Whole build', L.sale | isk, L.units ~ ' to sell']]) }}>
     <span class="k-l">Sells for</span><span class="k-v">{{ L.sale | isk if L.sale else '—' }}</span><span class="k-m"></span></div>
@@ -35,7 +35,7 @@
     <span class="k-l">Costs</span><span class="k-v">{{ L.cost | isk }}</span><span class="k-m"></span></div>
   <div class="ore-kpi" {{ tc('Still to buy', [['Materials', res.material_cost | isk, res.plan.buy | length ~ ' items'], ['From stock', (res.material_cost_before - res.material_cost) | isk, 'already yours'], ['Job fees', res.job_cost | isk, 'still to pay'], ['Cash needed', L.to_spend | isk, '']]) }}>
     <span class="k-l">Still to buy</span><span class="k-v">{{ res.material_cost | isk }}</span>
-    <span class="k-m"><i class="hv-pill">{{ made_n }} to make</i><i class="hv-pill">{{ jobs_n }} jobs</i></span></div>
+    <span class="k-m"><i class="hv-pill">{{ made_n }} to make</i><i class="hv-pill">{{ jobs_n }} jobs</i>{% if res.highsec_reactions %}<i class="hv-pill hv-pill-front" data-tip="Reactions can't run in high security space: {{ res.highsec_reactions | join(', ') }}">Highsec reactions</i>{% endif %}</span></div>
 </div>
 
 {#- The build list: folded away once there is a plan, one click to change it. -#}

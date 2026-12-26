@@ -18,7 +18,7 @@ from app.models.manufacturing import (SdeActivity, SdeDecryptor, SdeMaterial, Sd
 from app.services import mfg, mfg_calc as calc, mfg_supply as supply, prices
 
 BASE_ME, BASE_TE = 2, 4
-DEFAULTS = {"science": 4, "encryption": 4, "fee_pct": 2.0, "t1_bpc_cost": 0.0, "basis": "jita"}
+DEFAULTS = {"science": 4, "encryption": 4, "t1_bpc_cost": 0.0, "basis": "jita"}
 BASES = ("jita", "staging")
 
 
@@ -220,6 +220,20 @@ def _est_value(db: Session, item_id: int, adjusted: dict[int, float]) -> float:
     return calc.eiv(rec.materials, 1, adjusted) if rec else 0.0
 
 
+def job_fee(db: Session, item_id: int, adjusted: dict[int, float], hub: str | None = None) -> dict:
+    """What one invention job costs to install, the way the game charges it: 2% of the
+    item's estimated value, times (the system's invention index, less the structure's rig
+    cost bonus, plus the facility tax and the SCC surcharge). The structure is the one
+    pinned for research in the hub."""
+    from app.services import research_cost
+    fac = research_cost.facility(db, hub)
+    index, src = mfg.cost_index(db, fac["system_id"], "invention") if fac["system_id"] else (0.0, "missing")
+    value = _est_value(db, item_id, adjusted)
+    rate = index * (1 - fac["cost"] / 100) + (fac["tax"] + calc.SCC_SURCHARGE) / 100
+    return {"fee": value * 0.02 * rate, "value": value, "index": index, "index_src": src, "tax": fac["tax"],
+            "scc": calc.SCC_SURCHARGE, "rig": fac["cost"], "structure": fac["structure"], "hub": fac["hub"]}
+
+
 @dataclass
 class Option:
     id: int | None
@@ -271,8 +285,8 @@ def options(*, base: float, sk: Skills, runs0: int, datacore_cost: float, fee: f
 
 
 def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int | None = None,
-             dec_id: int | None = None, manual: dict | None = None, fee_pct: float | None = None,
-             t1_cost: float | None = None, basis: str = "jita") -> dict | None:
+             dec_id: int | None = None, manual: dict | None = None,
+             t1_cost: float | None = None, basis: str = "jita", hub: str | None = None) -> dict | None:
     """The whole advisor view for one Tech I blueprint: options table, the chosen option
     and the step list."""
     rt = route(db, t1_bp)
@@ -281,7 +295,6 @@ def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int
     tgt = next((t for t in rt.targets if t.blueprint_id == target_bp), rt.targets[0])
     sk = skills_for(db, rt, char_id, manual)
     decs = decryptors(db)
-    fee_pct = DEFAULTS["fee_pct"] if fee_pct is None else fee_pct
     t1_cost = DEFAULTS["t1_bpc_cost"] if t1_cost is None else t1_cost
     rec = mfg.recipes(db).get(tgt.item_id)
     ids = set(rt.datacores) | {d.type_id for d in decs} | set(rec.materials if rec else ())
@@ -290,7 +303,8 @@ def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int
     sell = supply.sell_prices(db, {tgt.item_id}, s).get(tgt.item_id) or {}
     net = float(sell.get("net") or 0.0)
     adjusted = mfg.adjusted_prices(db, set(rec.materials) if rec else set())
-    fee = _est_value(db, tgt.item_id, adjusted) * fee_pct / 100
+    fee_at = job_fee(db, tgt.item_id, adjusted, hub)
+    fee = fee_at["fee"]
     dcost = sum(n * price.get(t, 0.0) for t, n in rt.datacores.items())
     cost_by_me: dict[int, float] = {}
     priced = True
@@ -318,7 +332,7 @@ def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int
     return {"route": rt, "target": tgt, "skills": sk, "options": opts, "chosen": chosen, "steps": steps,
             "net": net, "fee": fee, "datacore_cost": dcost, "t1_cost": t1_cost, "basis": basis,
             "complete": priced and bool(net) and not [t for t in rt.datacores if not price.get(t)],
-            "unpriced": len(unpriced), "owned": owned, "fee_pct": fee_pct}
+            "unpriced": len(unpriced), "owned": owned, "fee_at": fee_at}
 
 
 def _owned(db: Session, t1_bp: int) -> str:

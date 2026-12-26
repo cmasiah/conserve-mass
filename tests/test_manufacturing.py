@@ -613,10 +613,14 @@ def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
     assert res.price[TRIT] == pytest.approx(4.5)                 # minerals: Jita buy
     assert res.price[GAS] == pytest.approx(66.0)                 # moon materials: Jita sell
     assert res.price_detail[GAS]["short"] == "JSV" and res.price_detail[TRIT]["short"] == "JBV"
-    # A dreadnought goes on a private contract: your price as it is, Jita's until you set one.
+    # A dreadnought goes on a private contract at your price. Until you set one it has no
+    # price at all (Jita's feed means nothing for a hull), and the build shows no profit.
     sv = res.sell[HULL]
-    assert sv["channel"] == "contract" and sv["gross"] == pytest.approx(3.3e9) and sv["net"] == sv["gross"]
+    assert sv["channel"] == "contract" and sv["gross"] is None and sv["net"] is None
     assert sv["export"] == 0 and sv["fee_pct"] == 0 and "set your contract price" in sv["source"]
+    assert res.unpriced == [HULL] and res.profit is None and res.sell_net == 0
+    page = client.get("/industry/manufacturing").text
+    assert "Naglfar has no sale price" in page and "kpi-pl gain" not in page and "kpi-pl loss" not in page
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.6b"})
     seeded.expire_all()
@@ -1006,7 +1010,8 @@ def test_top_products_have_no_build_buy_and_progress_is_gone(client, seeded, mon
 
 def test_build_tab_freshness_indices_and_kpi_actions(client, seeded, monkeypatch):
     from app.web.routes.manufacturing import _ring
-    _naglfar_x2(client, seeded, monkeypatch)
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
     page = client.get("/industry/manufacturing").text
     assert "Build data" in page and "System cost indices" in page and 'data-copy="' in page
     for target in ("buy", "plan", "money"):
@@ -1149,13 +1154,13 @@ def test_original_runs_all_hulls_in_one_job_and_saves_materials(client, seeded, 
 def test_shopping_list_buys_extra_rounded_up(client, seeded, monkeypatch):
     from app.services import mfg
     from app.services import mfg_supply as sup
-    # Base materials: extra, then a tidy step up; fuel / datacores 1-2-5; the rest exact.
+    # Base materials (fuel blocks and datacores among them): extra, then a tidy step up; the rest exact.
     assert mfg.buffered(77_000, 15) == 90_000 and mfg.buffered(400, 14) == 500
     assert mfg.buffered(1_000, 15) == 1_200 and mfg.buffered(10, 15) == 12 and mfg.buffered(5, 0) == 5
-    assert mfg.buffered(100, 30, "125") == 200 and mfg.buffered(2_700, 15, "125") == 5_000
+    assert mfg.buffered(98_765, 15) == 120_000                    # was 200,000 for fuel blocks on 1-2-5 steps
     assert mfg.buffered(1_234, 15, "exact") == 1_234
     assert sup.round_rule("pi", "Specialized Commodities") == "gentle"
-    assert sup.round_rule("other", "Fuel Block") == "125" and sup.round_rule("datacores", "Datacores") == "125"
+    assert sup.round_rule("other", "Fuel Block") == "gentle" and sup.round_rule("datacores", "Datacores") == "gentle"
     assert sup.round_rule("other", "Intermediate Materials") == "exact"
     assert sup.category_of("Datacores", "Commodity") == "datacores"
     assert mfg.even_te(15) == 14 and mfg.even_te(17) == 16 and mfg.even_te(25) == 20 and mfg.even_te(-3) == 0
@@ -2011,3 +2016,137 @@ def test_the_page_refresh_gives_way_to_typing():
     js = Path("app/web/static/manufacturing.js").read_text()
     assert "refresh(true)" in js and js.count("if (quiet && busy()) return false;") == 2      # before and after the fetch
     assert "blank.replaceWith(keep)" in js                                                      # a half-added item survives an edit
+
+
+def test_a_build_far_too_large_is_refused_and_left_as_it_was(client, seeded, monkeypatch):
+    """A typo in the quantity (100,000 capital copies are 100,000 jobs) used to stall the
+    server. The count is done with plain arithmetic, before anything is planned."""
+    from app.services import mfg
+    from app.services import mfg_calc as calc
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+
+    def rows():
+        seeded.expire_all()
+        return [(r["type_id"], r["units"]) for r in mfg.project_data(mfg.draft(seeded))["rows"]]
+    data = mfg.project_data(mfg.draft(seeded))
+    assert mfg.size_problem(seeded, data) is None
+    # the cheap count agrees with the planned build on the jobs it makes
+    res = mfg.compute(seeded, data)
+    total, per = calc.count_jobs([{"type_id": HULL, "units": 2, "runs_per_job": 1}], mfg.recipes(seeded), {})
+    assert per[HULL] == 2 == len(next(st for st in res.before.steps if st.type_id == HULL).jobs)
+    assert total >= sum(len(st.jobs) for st in res.before.steps)
+    # the quantity on a row, on both pages
+    r = client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "100,000"}, follow_redirects=True)
+    assert "Naglfar alone is 100,000" in r.text and "Nothing was changed" in r.text and rows() == [(HULL, 2)]
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "units": "100000"})
+    assert rows() == [(HULL, 2)]
+    # adding, and pasting a list
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "90000"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "90000"})
+    client.post("/industry/manufacturing/bulk-add", data={"csrf": csrf, "lines": "Naglfar | 90000 | 0"})
+    assert rows() == [(HULL, 2)]
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "3e12"})
+    assert rows() == [(HULL, 2)]
+    # a large but real build still goes through
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "400"})
+    assert rows() == [(HULL, 400)]
+
+
+def test_ccp_average_never_passes_for_a_fresh_jita_price(client, seeded, monkeypatch):
+    """When Fuzzwork can't be reached, CCP's universe-wide average used to be stored as
+    "Jita buy" and count as fresh for an hour. Now it never replaces a real Jita price, it is
+    labelled where it stands in for a missing one, and Jita is asked again within minutes."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import MarketPrice
+    from app.services import mfg, prices
+    real_ensure = prices.ensure                           # the setup swaps it for one that never fetches
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    NEW = 777001
+    old = utcnow() - timedelta(hours=3)
+    seeded.get(MarketPrice, TRIT).updated_at = old
+    seeded.commit()
+
+    async def down(ids):
+        raise RuntimeError("fuzzwork is down")
+
+    async def averages():
+        return {TRIT: (9.99, None), NEW: (123.0, None)}
+    monkeypatch.setattr(prices, "ensure", real_ensure)
+    monkeypatch.setattr(prices, "_fuzzwork", down)
+    monkeypatch.setattr(prices, "_esi_average", averages)
+    asyncio.run(prices.ensure({TRIT, NEW}))
+    seeded.expire_all()
+    trit, new = seeded.get(MarketPrice, TRIT), seeded.get(MarketPrice, NEW)
+    assert trit.jita_buy == pytest.approx(4.5) and trit.source == "fuzzwork"       # the real price is kept
+    assert new.jita_buy == pytest.approx(123.0) and new.source == "esi"
+    for row in (trit, new):                               # neither counts as fresh: asked again in ten minutes
+        age = utcnow() - row.updated_at.replace(tzinfo=utcnow().tzinfo)
+        assert prices.MAX_AGE - prices.RETRY - timedelta(seconds=5) < age < prices.MAX_AGE
+    # a material priced from the average says so
+    seeded.merge(MarketPrice(type_id=TRIT, jita_buy=9.99, jita_sell=None, source="esi", updated_at=utcnow()))
+    seeded.commit()
+    mfg.clear_caches()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    d = res.price_detail[TRIT]
+    assert d["short"] == "CCP avg" and d["ccp_avg"] and "CCP average" in d["source"] and res.price[TRIT] == pytest.approx(9.99)
+    assert res.price_detail[GAS]["short"] != "CCP avg"
+
+
+def test_price_histories_come_in_one_read_and_match_the_single_lookup(client, seeded, monkeypatch):
+    from sqlalchemy import event
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for tid, vals in ((HULL, ("3.1b", "3.2b", "3.3b")), (PART, ("11m", "12m"))):
+        for v in vals:
+            client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": tid, "value": v})
+    seeded.expire_all()
+    seen = []
+    engine = seeded.get_bind()
+    count = lambda conn, cur, stmt, *a: seen.append(stmt) if "mfg_price_notes" in stmt else None
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        got = supply.histories(seeded, "sell", {HULL, PART, TRIT}, 2)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert len(seen) == 1                                                  # one read, however many items
+    assert [n.value for n in got[HULL]] == [3.3e9, 3.2e9] and got[TRIT] == []
+    for tid in (HULL, PART):
+        assert [n.id for n in got[tid]] == [n.id for n in supply.history(seeded, "sell", tid, 2)]
+    page = client.get("/industry/manufacturing?tab=prices").text
+    assert "3,300,000,000" in page
+
+
+def test_highsec_reactions_are_flagged_and_the_buy_order_fee_is_optional(client, seeded, monkeypatch):
+    from app.models import MapSystem
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+
+    def now():
+        seeded.expire_all()
+        mfg.clear_caches()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    res = now()
+    assert res.highsec_reactions == [] and "can't run in high security" not in client.get("/industry/manufacturing").text
+    assert any(st.recipe.activity == "reaction" for st in res.before.steps)
+    # the same hub in high security space: the reactions there cannot be installed
+    seeded.get(MapSystem, 30000001).security = 0.6
+    seeded.commit()
+    res = now()
+    assert res.highsec_reactions == ["AC2E-3"]
+    assert "Reactions can't run in high security space: AC2E-3" in client.get("/industry/manufacturing").text
+    assert "Highsec reactions" in client.get("/industry/planner").text and "Highsec reactions" in client.get("/industry/planner/plan").text
+    seeded.get(MapSystem, 30000001).security = -0.38
+    seeded.commit()
+    # Materials at Jita buy carry no broker fee unless you say they are your own buy orders.
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and not res.price_detail[TRIT]["broker"]
+    cost = res.material_cost_before
+    r = client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "1"})
+    assert mfg.settings(seeded)["buy_order_fee"] is True
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5 * 1.015) and res.price_detail[TRIT]["broker"] == pytest.approx(4.5 * 0.015)
+    assert res.material_cost_before > cost
+    assert "Add broker fee to JBV buys" in client.get("/industry/manufacturing?tab=settings").text
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "0"})
+    assert now().price[TRIT] == pytest.approx(4.5)

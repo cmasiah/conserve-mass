@@ -84,7 +84,7 @@
   <a class="ore-kpi" href="#pl-waves" {{ tc('Slots', [['Build jobs', su.mfg, su.mfg_free ~ ' free'], ['Reaction jobs', su.rx, su.rx_free ~ ' free'], ['Waves', waves | length, ''], ['Done in', slots.total_seconds | duration if slots else '—', '']]) }}>
     <span class="k-l">Slots</span>
     <span class="k-v {{ 'warn' if su.short }}">{{ su.jobs }}<small>/ {{ su.free }} free</small></span>
-    <span class="k-m">{% if su.short %}<i class="hv-pill hv-pill-front">{{ su.short }} short</i>{% else %}<i class="hv-pill hv-pill-ok">Fits</i>{% endif %}<i class="hv-pill">{{ waves | length }} wave{{ 's' if waves | length != 1 }}</i></span></a>
+    <span class="k-m">{% if su.short %}<i class="hv-pill hv-pill-front">{{ su.short }} short</i>{% else %}<i class="hv-pill hv-pill-ok">Fits</i>{% endif %}{% if res.highsec_reactions %}<i class="hv-pill hv-pill-front" data-tip="Reactions can't run in high security space: {{ res.highsec_reactions | join(', ') }}">Highsec reactions</i>{% endif %}<i class="hv-pill">{{ waves | length }} wave{{ 's' if waves | length != 1 }}</i></span></a>
 </div>
 
 <div class="pl-cols">
@@ -175,7 +175,7 @@
         <td class="num" data-v="{{ r.sizes }}">{{ r.sizes }}</td>
         <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) }}</td>
         <td class="dim" data-v="{{ r.where }}">{{ r.where }}</td>
-        <td class="num" data-v="{{ r.seconds }}">{{ r.seconds | duration }}</td>
+        <td class="num" data-v="{{ r.seconds }}" {{ tc('Time', [['With your slots', r.seconds | duration, 'first job to last'], ['In one slot', r.one_slot | duration, 'one after another']]) }}>{{ r.seconds | duration }}</td>
         <td class="num" data-v="{{ r.fee }}">{{ r.fee | isk }}</td></tr>{% endfor %}
     </tbody></table>
   {% endfor %}

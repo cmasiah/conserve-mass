@@ -52,18 +52,17 @@ ALWAYS_BUILD_GROUPS = {"Capital Construction Components", "Advanced Capital Cons
                        "Hybrid Tech Components"}
 
 # Shopping-list extra and rounding apply to base materials only:
-#   gentle: minerals, moon, ice, gas, salvage, planetary -> a tidy step (456 -> 500,
-#           1,150 -> 1,200, 88,550 -> 90,000)
-#   125:    fuel blocks and datacores -> 1-2-5-10 steps (130 -> 200, 3,100 -> 5,000)
+#   gentle: minerals, moon, ice, gas, salvage, planetary, fuel blocks and datacores -> a
+#           tidy step (456 -> 500, 1,150 -> 1,200, 88,550 -> 90,000)
 #   exact:  everything else (reaction intermediates, trade goods...) -> what's needed
-ROUND_GENTLE = {"minerals", "moon", "ice", "gas", "salvage", "pi"}
-ROUND_125_GROUPS = {"Fuel Block", "Datacores"}
+# Fuel blocks and datacores used to jump 1-2-5-10 (98,765 with 15% extra -> 200,000), which
+# tied up ISK for nothing; they round like the rest now.
+ROUND_GENTLE = {"minerals", "moon", "ice", "gas", "salvage", "pi", "datacores"}
+ROUND_GENTLE_GROUPS = {"Fuel Block", "Datacores"}
 
 
 def round_rule(cat: str | None, group: str | None) -> str:
-    if (group or "") in ROUND_125_GROUPS or cat == "datacores":
-        return "125"
-    if cat in ROUND_GENTLE:
+    if cat in ROUND_GENTLE or (group or "") in ROUND_GENTLE_GROUPS:
         return "gentle"
     return "exact"
 SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping"}
@@ -254,6 +253,9 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
     cats = categories_for(db, ids)
     grp = groups_for(db, ids)
     price, detail = {}, {}
+    # A buy order in Jita pays the broker fee on top of its price (optional: see buy_order_fee).
+    jita = next((m for m in (s.get("markets") or DEFAULT_MARKETS) if m["name"].lower() == "jita"), None) or {}
+    buy_fee = float(jita.get("broker") or 0) / 100 if s.get("buy_order_fee") else 0.0
     for tid in ids:
         t = tinfo.get(tid)
         fx = fixed_price(s, tid, grp.get(tid, ""))
@@ -282,17 +284,22 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
             base = first
             if not base and other:
                 base, label = other, PRICE_SOURCES["sell" if side == "buy" else "buy"] + " (no " + PRICE_SOURCES[side].split()[1] + " orders)"
+            if base and row.source == "esi":
+                # Jita could not be read: this is CCP's universe-wide average, not a Jita price
+                label, extra = "CCP average (Jita prices unavailable)", {**extra, "ccp_avg": True}
         if not base and adjusted.get(tid):
             base, label = adjusted[tid], "CCP average (no Jita price yet)"
         if not base:
             continue
         vol = (t.packaged_volume or t.volume or 0) if t else 0
         ship_isk = ship_cost(rate, vol, base) if ship else 0.0
-        price[tid] = base + ship_isk
-        detail[tid] = {"base": base, "source": label, "ship": ship_isk, "volume": vol,
+        # only a real Jita buy price is a buy order: not the sell side, depth or CCP's average
+        broker = base * buy_fee if (want_side == "buy" and label == PRICE_SOURCES["buy"]) else 0.0
+        price[tid] = base + ship_isk + broker
+        detail[tid] = {"base": base, "source": label, "ship": ship_isk, "volume": vol, "broker": broker,
                        "ship_m3": float(rate.get("isk_m3") or 0) * (1 - float(rate.get("discount_pct") or 0) / 100) if ship else 0,
                        "ship_coll": float(rate.get("collateral_pct") or 0) if ship else 0,
-                       "short": SOURCE_SHORT.get(want_side, "JBV") + (" + ship" if ship else ""),
+                       "short": ("CCP avg" if extra.get("ccp_avg") else SOURCE_SHORT.get(want_side, "JBV")) + (" + ship" if ship else ""),
                        "category": cats.get(tid, "other"),
                        "updated": row.updated_at if row is not None else None, **extra}
     return price, detail
@@ -352,6 +359,19 @@ def history(db: Session, kind: str, type_id: int, limit: int = 20) -> list[MfgPr
     return list(db.scalars(select(MfgPriceNote).where(
         MfgPriceNote.kind == kind, MfgPriceNote.type_id == type_id)
         .order_by(MfgPriceNote.set_at.desc(), MfgPriceNote.id.desc()).limit(limit)))
+
+
+def histories(db: Session, kind: str, ids, limit: int = 20) -> dict[int, list[MfgPriceNote]]:
+    """history() for many items in one read: {item: its notes, newest first, at most limit}.
+    Every item asked for is in the answer (an empty list when it has no notes)."""
+    out: dict[int, list[MfgPriceNote]] = {t: [] for t in set(ids)}
+    if not out:
+        return out
+    for n in db.scalars(select(MfgPriceNote).where(MfgPriceNote.kind == kind, MfgPriceNote.type_id.in_(set(out)))
+                        .order_by(MfgPriceNote.set_at.desc(), MfgPriceNote.id.desc())):
+        if len(out[n.type_id]) < limit:
+            out[n.type_id].append(n)
+    return out
 
 
 def add_note(db: Session, kind: str, type_id: int, value: float, note: str = "") -> MfgPriceNote:
@@ -452,8 +472,8 @@ def market_fee(s: dict, name: str) -> float:
 def sell_prices(db: Session, ids, s: dict, units: dict[int, int] | None = None) -> dict[int, dict]:
     """{product: {gross, net, source, note, channel, options, ...}} per unit.
 
-    contract: your flat price as it is (no fees, no shipping); the Jita price stands in
-    until you set one. jbv: sold to corp members on a contract at Jita buy value, nothing off. fountain: one tick under the cheapest sell order in your home
+    contract: your flat price as it is (no fees, no shipping); with none set there is no
+    price (the Jita feed means nothing for a hull sold on contract). jbv: sold to corp members on a contract at Jita buy value, nothing off. fountain: one tick under the cheapest sell order in your home
     market structure (Jita's when it has none), less your Fountain fees. jita: one tick
     under Jita's cheapest sell, less your Jita fees and the shipping there. best: the one
     of those two that brings more. A price you set is used as the listing price.
@@ -493,12 +513,12 @@ def sell_prices(db: Session, ids, s: dict, units: dict[int, int] | None = None) 
         home_at = h.updated_at if h is not None else None
         channel = channel_for(s, tid, groups.get(tid, ""))
         if channel == "contract":
-            gross = n.value if n is not None else jita_sell
-            src = "your contract price" if n is not None else "Jita sell (set your contract price)"
+            gross = n.value if n is not None else None
+            src = "your contract price"
             out[tid] = {"gross": gross, "net": gross, "source": src, "note": n, "market": jita_sell,
                         "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {},
                         "home": home_sell, "home_name": home_name} if gross else \
-                {"gross": None, "net": None, "source": "no price", "note": None, "market": jita_sell,
+                {"gross": None, "net": None, "source": "set your contract price", "note": None, "market": jita_sell,
                  "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {}, "home": home_sell,
                  "home_name": home_name}
             continue
@@ -534,6 +554,16 @@ def sell_prices(db: Session, ids, s: dict, units: dict[int, int] | None = None) 
                     "channel": channel, "sold_in": pick, "options": opts,
                     "home": home_sell, "home_name": home_name, "home_at": home_at if home_sell else None,
                     "jita_low": jita_low, "jita_book": tid in books}
+    # Jita could not be read and CCP's universe-wide average stood in: say so on every sale
+    # price that rests on it (not on your own price, a Fountain order or Jita's order book).
+    for tid, v in out.items():
+        j = jita.get(tid)
+        if j is None or j.source != "esi" or v.get("note") is not None or not v.get("gross"):
+            continue
+        fed = v["channel"] == "jbv" or (tid not in books and (v.get("sold_in") == "jita" or not v.get("home")))
+        if fed and v["channel"] != "contract":
+            v["ccp_avg"] = True
+            v["source"] = "CCP average (Jita prices unavailable)"
     return out
 
 

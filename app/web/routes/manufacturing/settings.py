@@ -148,7 +148,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
         v = _float(form.get(k))
         if v is not None:
             vals[k] = max(lo, min(v, hi))
-    for k in ("auto_compressed_gas", "auto_unrefined"):        # on / off buttons
+    for k in ("auto_compressed_gas", "auto_unrefined", "buy_order_fee"):        # on / off buttons
         if k in form:
             vals[k] = str(form.get(k)) == "1"
     if "reaction_runs" in form and _int(form.get("reaction_runs")):

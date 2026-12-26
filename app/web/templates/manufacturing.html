@@ -192,8 +192,8 @@
             <summary class="{{ 'set' if sv.note else '' }}" title="{{ sv.source }}{% if sv.note %} · set by you{% endif %}: click to change">{% if sv.gross %}<span class="isk-sym">💰</span>{{ sv.gross | isk }}{% else %}<span class="muted">set a price</span>{% endif %}</summary>
             <form method="post" action="/industry/manufacturing/note" class="auto price-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
               <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
-              <label class="small">Sells for <input name="value" value="{{ '{:,.0f}'.format(sv.note.value) if sv.note else '' }}" placeholder="{{ sv.market | isk if sv.market else 'e.g. 2.3b' }}"></label>
-              <span class="small muted">{{ 'Market: ' ~ (sv.market | isk) if sv.market else 'No market price' }} · empty = market</span>
+              <label class="small">Sells for <input name="value" value="{{ '{:,.0f}'.format(sv.note.value) if sv.note else '' }}" placeholder="{{ sv.market | isk if sv.market and sv.channel != 'contract' else 'e.g. 2.3b' }}"></label>
+              <span class="small muted">{% if sv.channel == 'contract' %}Sold on contract at your price · empty = no price{% else %}{{ 'Market: ' ~ (sv.market | isk) if sv.market else 'No market price' }} · empty = market{% endif %}</span>
               <a class="small" href="?tab=prices#price-hand">All set prices · undo or purge →</a>
               <button class="small primary">Save</button></form>
           </details>{% endif %}</td>
@@ -220,8 +220,8 @@
   <form method="post" action="/industry/manufacturing/note">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ a.type_id }}">
     <h3>{{ icon(a.type_id) }} What will a {{ row_names.get(a.type_id, a.type_id) }} sell for?</h3>
-    <p class="small muted">Capital hulls trade thinly, so the market number is often wrong. {% if sv.market %}Jita shows {{ sv.market | isk }}.{% else %}There's no market price at all.{% endif %}</p>
-    <label class="add-f">Your price<input name="value" placeholder="e.g. 2.4b" autofocus value="{{ '%.0f' | format(sv.market) if sv.market else '' }}"></label>
+    <p class="small muted">{% if sv.channel == 'contract' %}It sells on contract at your price. Until you set one, the build shows no profit.{% else %}Capital hulls trade thinly, so the market number is often wrong. {% if sv.market %}Jita shows {{ sv.market | isk }}.{% else %}There's no market price at all.{% endif %}{% endif %}</p>
+    <label class="add-f">Your price<input name="value" placeholder="e.g. 2.4b" autofocus value="{{ '%.0f' | format(sv.market) if sv.market and sv.channel != 'contract' else '' }}"></label>
     <input type="hidden" name="note" value="set when added to the build">
     <div class="toolbar"><span class="spacer"></span>
       <button class="btn" formaction="/industry/manufacturing/price-skip/{{ a.type_id }}" formnovalidate>Input later</button>
@@ -247,13 +247,13 @@
     <span class="kpi-s">{% if has_stock %}full cost {{ res.total_before | isk }}{% else %}materials + fees + copies{% endif %}</span></div>
   <div class="kpi kpi-link kpi-profit" data-go="money" tabindex="0" role="link" title="Cost breakdown, and selling">
     <span class="kpi-v">{{ res.sell_net | isk if res.sell_net else '—' }}</span>
-    <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ 'total sales, after costs/fees' if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
+    <span class="kpi-l" title="{% if res.sell_gross and res.sell_gross != res.sell_net %}{{ res.sell_gross | isk }} gross, less fees{{ ' and shipping' if export_total }}{% endif %}">{{ ('priced items only, after costs/fees' if res.unpriced else 'total sales, after costs/fees') if res.sell_net else 'set a sale price' }}{{ ' & shipping' if res.sell_net and export_total }}</span>
     {% if res.profit is not none %}{% set gain = res.profit >= 0 %}
     <span class="kpi-pl {{ 'gain' if gain else 'loss' }}">
       <span class="kpi-pl-lab">{{ 'Profit' if gain else 'Loss' }}</span>
       <strong class="kpi-pl-v">{{ '+' if gain else '' }}{{ res.profit | isk }}</strong>
       {% if res.total_before %}<span class="kpi-pl-pct">{{ '%.1f' | format(res.profit / res.total_before * 100) }}% on build cost</span>{% endif %}</span>
-    {% else %}<span class="kpi-pl none"><span class="kpi-pl-lab">Profit</span><span class="kpi-pl-pct">set a sale price</span></span>{% endif %}</div>
+    {% else %}<span class="kpi-pl none"><span class="kpi-pl-lab">Profit</span><span class="kpi-pl-pct">{% if res.unpriced | length == 1 %}{{ res.names.get(res.unpriced[0], 'One item') }} has no sale price{% elif res.unpriced %}{{ res.unpriced | length }} items have no sale price{% else %}set a sale price{% endif %}</span></span>{% endif %}</div>
   <div class="kpi kpi-link kpi-jobs" data-go="plan" tabindex="0" role="link" title="Jobs to run: see the build plan">
     <div class="kj-split">
       <div class="kj-col"><span class="kpi-v">{{ mfg_steps | map(attribute='jobs') | map('length') | sum }}</span><span class="kpi-l">Manufacturing</span></div>
@@ -273,6 +273,7 @@
     <span class="muted">({{ st.breakpoint.per_unit_now | isk }} → {{ st.breakpoint.per_unit_better | isk }} materials per run)</span></div>{% endfor %}
 </div>
 {% endif %}
+{% if res.highsec_reactions %}<p class="small bad-text">Reactions can't run in high security space: {{ res.highsec_reactions | join(', ') }}. Pick a low or null security hub for them under Settings.</p>{% endif %}
 {% if res.missing_adjusted %}<p class="small warn-text">No CCP adjusted price yet for {{ res.missing_adjusted | length }} material{{ 's' if res.missing_adjusted | length != 1 }}: job fees count them as 0 until the hourly refresh.</p>{% endif %}
 {% macro ftile(f, top=false) %}
     <div class="fp {{ 'is-top' if top }} {{ 'is-buy' if f.buy and not f.building }} {{ 'is-full' if f.full }} {{ 'is-building' if f.building and not f.full }}" style="--fill: {{ f.pct }}%; --build: {{ f.bpct | default(f.pct) }}%">
@@ -499,6 +500,7 @@
             <span class="tip-body tip-left"><span class="tip-head">{% if d.built %}Build cost{% elif d.fixed %}Your fixed price{% elif d.depth %}Jita sell orders · {{ d.depth.orders }} deep{% else %}{{ d.source }}{% endif %}</span>
               <span class="kv"><span>Price each</span><b>{{ d.base | isk }}</b>
               {% if d.depth %}<span>Orders used</span><b>{{ d.depth.top | isk }} – {{ d.depth.worst | isk }}</b>{% endif %}
+              {% if d.broker %}<span>Broker fee</span><b>+ {{ d.broker | isk }}</b>{% endif %}
               {% if d.ship %}<span>Shipping</span><b>+ {{ d.ship | isk }}</b>
                 <span class="kv-sub">{{ '%.2f' | format(d.volume) }} m³ × {{ '{:,.0f}'.format(d.ship_m3 or 0) }} ISK{% if d.ship_coll %} + {{ '%g' | format(d.ship_coll) }}% collateral{% endif %}</span>
                 <span class="kv-tot">Total each</span><b class="kv-tot">{{ r.price | isk }}</b>{% endif %}</span>
@@ -614,7 +616,7 @@
   </div>
 </details>
 <details class="mgroup" id="g-money">
-  <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">💰</span><strong>Money</strong></span><span class="mg-sum small">{% if res.profit is not none %}<b class="{{ 'ok-text' if res.profit > 0 else 'bad-text' }}">{{ res.profit | isk }}</b> {{ 'profit' if res.profit >= 0 else 'loss' }} · {% endif %}<b>{{ res.total_before | isk }}</b> full cost · <b>{{ res.sell_net | isk if res.sell_net else 'no price' }}</b> sales</span></summary>
+  <summary class="mgroup-head"><span class="mg-title"><span class="mg-chev" aria-hidden="true"></span><span class="mg-ico">💰</span><strong>Money</strong></span><span class="mg-sum small">{% if res.profit is not none %}<b class="{{ 'ok-text' if res.profit > 0 else 'bad-text' }}">{{ res.profit | isk }}</b> {{ 'profit' if res.profit >= 0 else 'loss' }} · {% endif %}<b>{{ res.total_before | isk }}</b> full cost · <b>{{ res.sell_net | isk if res.sell_net else 'no price' }}</b> sales{% if res.unpriced and res.sell_net %} · <b class="warn-text">{{ res.unpriced | length }} unpriced</b>{% endif %}</span></summary>
   <div class="mgroup-body">
 <section class="card" id="money">
   {% set m = money %}{% set mp = money_prod or {} %}
@@ -762,7 +764,7 @@
       <div class="wave-head"><span class="wave-n">Wave {{ w.n }}</span>
         <span class="wave-when {{ 'now' if loop.first }}">{{ '▶ Start now' if loop.first else '⏳ After wave ' ~ (w.n - 1) }}</span>
         <span class="wave-stat"><b>{{ w.jobs }}</b> job{{ 's' if w.jobs != 1 }}</span>
-        {% if w.seconds %}<span class="wave-stat" title="The longest job in this wave">⏱ up to <b>{{ w.seconds | duration }}</b></span>{% endif %}</div>
+        {% if w.seconds %}<span class="wave-stat" title="From this wave's first job starting to its last one ending, across your slots">⏱ <b>{{ w.seconds | duration }}</b></span>{% endif %}</div>
       <div class="wave-items">{% for it in w['items'] %}
         <div class="wave-item {{ 'react' if it.activity == 'reaction' else 'build' }} {{ 'top' if it.top }}" title="{{ it.where }}">{{ icon(it.type_id, 22) }}
           <span class="wi-main"><strong>{{ it.name }}</strong>

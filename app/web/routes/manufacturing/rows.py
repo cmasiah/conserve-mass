@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BASE, _back, _int, _units
+from app.web.routes.manufacturing._common import BASE, _back, _int, _units, too_big
 from app.web.routes.manufacturing.plan import _count_buys
 
 router = APIRouter()
@@ -45,6 +45,8 @@ async def add(request: Request, db: Session = Depends(get_db)):
     fresh = not data.get("rows")
     mfg.new_row(db, data, type_id, _units(form.get("units")) or 1, _int(form.get("me")),
                 _int(form.get("te")), _int(form.get("max_runs")), form.get("bpo") == "1")
+    if too_big(request, db, data):
+        return _back(request, anchor="list")
     mfg.save_project_data(row, data)
     db.commit()
     if fresh:                       # first item of a new build: top of the page, groups folded
@@ -81,6 +83,8 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
         if r.get("kind") == "capital":
             data["capital_me"], data["capital_te"] = r["me"], r["te"]
         r["runs_per_job"] = mfg.row_runs(r)
+    if too_big(request, db, data):
+        return _back(request, anchor="list")
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="list")
@@ -96,6 +100,8 @@ async def bulk_add(request: Request, db: Session = Depends(get_db)):
     data = mfg.project_data(row)
     for tid, units, me, te in rows:
         mfg.new_row(db, data, tid, units, me, te)
+    if too_big(request, db, data):
+        return _back(request, anchor="list")
     mfg.save_project_data(row, data)
     db.commit()
     msg = f"Added {len(rows)} item{'s' if len(rows) != 1 else ''} to the build." if rows else ""
@@ -152,6 +158,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         ov["bpo"] = form.get("bpo") == "1"
     if ov:
         data["overrides"][str(type_id)] = ov
+    if "runs_per_job" in form and too_big(request, db, data):
+        return _back(request, anchor="plan")
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="plan")
