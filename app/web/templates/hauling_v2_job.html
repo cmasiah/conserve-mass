@@ -40,7 +40,7 @@
     <div class="ore-kpi"><span class="k-l">Delivered</span><span class="k-v {{ 'pos' if at >= 0.999 }}">{{ (100 * at) | round(0) | int }}%<small>{% if acct and acct.short %}{{ acct.short }} item type{{ 's' if acct.short != 1 }} short{% elif s.awaiting %}{{ s.awaiting }} contract{{ 's' if s.awaiting != 1 }} to go{% else %}nothing short{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Contracted back</span><span class="k-v {{ 'pos' if back >= 0.999 }}">{{ (100 * back) | round(0) | int }}%<small>{{ s.returns }} return{{ 's' if s.returns != 1 }}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Value</span><span class="k-v">{{ s.value | isk }}<small>Jita sell</small></span></div>
-    <div class="ore-kpi"><span class="k-l">Delivering to</span><span class="k-v">{{ drops | join(' · ') or '?' }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Delivering to</span><span class="k-v">{{ drops | join(' · ') or '?' }}{% if dest_why %}<small class="{{ 'warn' if dest_why == 'nearest hub' }}">{{ dest_why }}</small>{% endif %}</span></div>
   </section>
 
   {% if card and card.strip %}{% set q = card.strip %}

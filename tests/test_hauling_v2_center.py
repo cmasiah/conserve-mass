@@ -981,3 +981,47 @@ def test_the_job_page_costs_each_leg_and_counts_against_the_whole_job(center, cl
     kpi = re.search(r'Delivered</span>.*?</small>', page, re.S).group(0)
     assert "17%" in kpi and "2 contracts to go" in kpi and "nothing short" not in kpi         # 200,000 of 1,200,000
     assert "Hauled · contract it back" not in page
+
+
+def test_an_untitled_job_goes_where_its_sender_asked_a_quote_to(center, client):  # noqa: F811
+    """An item exchange has no destination in game. With nothing in the title, the job goes
+    where the sender's own quote for that pickup went (also one asked by their main), not to
+    whichever hub is nearest; and the job says which of those decided it."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import HaulPriceSnapshot
+    from app.services import bulk, hauls
+    db, _job = center
+    k = _contract(db, 60, issuer=9010, name="Drezel Alt", corp=5010, kind="item_exchange", frm=105, volume=825_449)
+    customers.trust_sender(db, k)
+    job = hauls.take_in(db, k, None)
+    db.commit()
+    assert job.dest_system_id == 4 and bulk.destination_why(db, job) == bulk.DEST_NEAREST      # D is next to C-N4OD
+    assert "NEAREST HUB" in board._job_card(db, job)[1]["pills"]
+
+    def asked(by, to, hours=2, pickup="D"):
+        db.add(HaulPriceSnapshot(kind="bulk", source="quote", label=f"{pickup} → {to}", price=1.0, character_id=by,
+                                 pickup=pickup, dest=to, m3=825_449, created_at=utcnow() - timedelta(hours=hours)))
+        db.commit()
+        hauls.read_titles(db, job)
+        db.commit()
+    asked(9011, "AC2E-3")                                    # somebody else's quote: not theirs
+    assert job.dest_system_id == 4
+    group = customers.group_of(db, "character", 9010, 5010)
+    customers.link(db, group, "character", 9011, "Drezel Main")         # the main, in the same customer record
+    asked(9011, "AC2E-3", pickup="B")                        # another pickup: not this haul
+    assert job.dest_system_id == 1 and bulk.destination_why(db, job) == bulk.DEST_QUOTE
+    lane, card = board._job_card(db, job)
+    assert "NEAREST HUB" not in card["pills"] and card["sub"] == "1 pickup → AC2E-3"
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "from their quote" in page
+    asked(9010, "AC2E-3", hours=24 * 8)                      # too old, and one made after the contract: neither counts
+    asked(9010, "C-N4OD", hours=0)
+    assert job.dest_system_id == 1
+    asked(9010, "C-N4OD")                                    # they asked for both: back to the nearest hub
+    assert job.dest_system_id == 4 and bulk.destination_why(db, job) == bulk.DEST_NEAREST
+    k.title = "AC2 please"                                   # the title always wins
+    hauls.read_titles(db, job)
+    assert job.dest_system_id == 1 and bulk.destination_why(db, job) == bulk.DEST_TITLE
+    job.dest_system_id, job.dest_override = 4, True
+    assert bulk.destination_why(db, job) == bulk.DEST_YOU

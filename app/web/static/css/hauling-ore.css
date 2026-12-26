@@ -208,6 +208,7 @@
 @media (min-width: 1101px) { .ore-hud .hv-kpis-5 { grid-template-columns: repeat(5, 1fr); } }
 .ore-hud .hv-kpis-6 { grid-template-columns: repeat(6, 1fr); }
 .ore-hud .hv-kpis-6 .k-v small { display: block; margin: .1rem 0 0; }
+.ore-hud .hv-kpis .k-v small.warn { color: var(--amber); }
 .ore-hud .hv-src { font-style: normal; color: var(--steel); font-size: .7rem; margin-left: .25rem; }
 .ore-hud .hv-row { display: flex; flex-wrap: wrap; gap: .5rem .7rem; align-items: flex-end; margin: 0 0 .6rem; }
 .ore-hud .hv-row .ore-f { min-width: 8rem; flex: 0 1 11rem; }

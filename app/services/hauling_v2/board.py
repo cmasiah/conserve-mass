@@ -100,6 +100,8 @@ def _job_card(db: Session, job: BulkJob) -> tuple[str, dict]:
     lane = ("ready" if stage == "waiting" or (stage == "collecting" and (s["awaiting"] or not moving))
             else "flight" if stage == "collecting" else "back" if stage == "hauled" else "delivered")
     pills = []
+    if lane == "ready" and bulk_svc.destination_why(db, job) == bulk_svc.DEST_NEAREST:
+        pills.append("NEAREST HUB")           # nobody said where: the app's guess, worth a look before you fly it
     if job.price_mode == "upfront":
         pills.append(triage.PILL_UPFRONT)
     if s["incursion"] or s["dest_incursion"]:
