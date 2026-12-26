@@ -353,7 +353,8 @@ DEST_YOU, DEST_TITLE, DEST_QUOTE, DEST_NEAREST = "set by you", "named in title",
 def quoted_destination(db: Session, job: BulkJob) -> MapSystem | None:
     """Where the sender asked a price to, for a job whose contracts don't say: the destination of
     their bulk quotes (site or Discord) for these pickups, asked in the week before the contracts
-    and since their last job. An item exchange has no destination in game, so the quote is the
+    and since their last job. Theirs: asked by the sender, or by anyone in the same customer
+    record (a main quotes on the site, an alt in their approved alt corp sends the contract). An item exchange has no destination in game, so the quote is the
     only place they said it. None when they asked for none, or for several places."""
     from app.models import HaulDiscordUser, HaulPriceSnapshot, HaulWebCustomer
     from app.services.hauling_v2 import customers
@@ -366,7 +367,12 @@ def quoted_destination(db: Session, job: BulkJob) -> MapSystem | None:
         BulkJob.issuer_id == job.issuer_id, BulkJob.id != job.id, BulkJob.first_issued_at < job.first_issued_at))
     if before is not None and before > since:
         since = before                               # a quote before their last job was for that job
-    mine = customers.group_of(db, "character", job.issuer_id, job.corporation_id)
+    # The sender's customer record: their own, or the one their corporation is in (an approved
+    # alt corp covers every character in it; nobody has to be added to the record for this).
+    sent = min(job.live, key=lambda c: c.date_issued)
+    kind, entity_id, _name = customers.sender_of(sent)
+    mine = customers.group_of(db, kind, entity_id,
+                              sent.issuer_corp_id or (sent.customer.corporation_id if sent.customer else None))
     same: dict[int, bool] = {job.issuer_id: True}
 
     def theirs(character_id: int) -> bool:

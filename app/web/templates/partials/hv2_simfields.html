@@ -1,7 +1,7 @@
 {#- The Courier and Bulk fields of a quote form: one set for the Command Center and the customer site. -#}
 {% if form.kind == 'courier' %}
-<label class="ore-f"><span>From</span><input name="frm" id="hv-frm" value="{{ form.frm }}" list="hv-systems" autocomplete="off" required></label>
-<label class="ore-f"><span>To</span><input name="to" id="hv-to" value="{{ form.to }}" list="hv-systems" autocomplete="off" required></label>
+<label class="ore-f"><span>From</span><input name="frm" id="hv-frm" value="{{ form.frm }}" list="hv-systems" data-ac autocomplete="off" required></label>
+<label class="ore-f"><span>To</span><input name="to" id="hv-to" value="{{ form.to }}" list="hv-systems" data-ac autocomplete="off" required></label>
 <label class="ore-f"><span>Volume <i class="hv-req">m³ or Janice link</i></span><input name="m3" value="{{ form.m3 }}" placeholder="250k, or paste a Janice link" autocomplete="off" required></label>
 {% if collateral_required %}
 <label class="ore-f"><span>Collateral <i class="hv-must">required</i></span><input name="collateral" value="{{ form.collateral }}" placeholder="ISK value of the cargo" autocomplete="off" required></label>
@@ -11,7 +11,7 @@
 {% elif form.kind == 'bulk' %}
 <div class="ore-f ore-f-wide hv-rows" id="hv-rows"><span>Pickups · m³ or Janice link</span>
   {% for name, amount in (pickup_rows or []) + [('', '')] %}
-  <div class="hv-prow {{ 'is-missing' if missing and loop.index0 in missing }}"><input name="ps" value="{{ name }}" list="hv-systems" placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="m³ or link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
+  <div class="hv-prow {{ 'is-missing' if missing and loop.index0 in missing }}"><input name="ps" value="{{ name }}" list="hv-systems" data-ac placeholder="System" autocomplete="off" aria-label="Pickup system"><input name="pv" value="{{ amount }}" placeholder="m³ or link" autocomplete="off" aria-label="Volume or Janice link"><button type="button" class="hv-pill hv-pill-btn" data-delrow aria-label="Remove pickup">✕</button></div>
   {% endfor %}
   <div class="hv-rowbtns"><button type="button" class="ore-chip" data-addrow>+ Pickup</button><button type="button" class="ore-chip" data-pasterows aria-expanded="false">Paste list</button></div>
   {#- A whole list at once: "System m³" a line (or two spreadsheet columns). Pasting such a list
@@ -24,7 +24,7 @@
 {% if dest_other %}
 {#- The customer site: a hub from the list, or Other and any system typed. -#}
 <label class="ore-f"><span>Destination</span><select name="to" id="hv-to" data-dest>{% for h in settings.hubs %}<option {{ 'selected' if form.to == h and not form.to_other }}>{{ h }}</option>{% endfor %}<option value="__other__" {{ 'selected' if form.to_other }}>Other</option></select></label>
-<label class="ore-f" data-dest-other {{ '' if form.to_other else 'hidden' }}><span>System</span><input name="to_other" value="{{ form.to if form.to_other else '' }}" list="hv-systems" placeholder="Type a system" autocomplete="off"></label>
+<label class="ore-f" data-dest-other {{ '' if form.to_other else 'hidden' }}><span>System</span><input name="to_other" value="{{ form.to if form.to_other else '' }}" list="hv-systems" data-ac placeholder="Type a system" autocomplete="off"></label>
 {% else %}
 <label class="ore-f"><span>Hub</span><select name="to" id="hv-to">{% for h in settings.hubs %}<option {{ 'selected' if form.to == h }}>{{ h }}</option>{% endfor %}</select></label>
 {% endif %}

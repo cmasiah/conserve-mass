@@ -985,17 +985,22 @@ def test_the_job_page_costs_each_leg_and_counts_against_the_whole_job(center, cl
 
 def test_an_untitled_job_goes_where_its_sender_asked_a_quote_to(center, client):  # noqa: F811
     """An item exchange has no destination in game. With nothing in the title, the job goes
-    where the sender's own quote for that pickup went (also one asked by their main), not to
-    whichever hub is nearest; and the job says which of those decided it."""
+    where the sender's own quote for that pickup went, not to whichever hub is nearest; and the
+    job says which of those decided it. The quote may be asked by their main on the site while
+    an alt in their approved alt corp sends the contract: the corp ties them, nobody is added."""
     from datetime import timedelta
     from app.db import utcnow
-    from app.models import HaulPriceSnapshot
+    from app.models import HaulPriceSnapshot, HaulWebCustomer
     from app.services import bulk, hauls
     db, _job = center
+    record = customers.create_group(db, name="Drezel Main", trusted=True)
+    customers.link(db, record, "character", 9011, "Drezel Main", head=True)        # the main, signed in on the site
+    customers.link(db, record, "corporation", 5010, "Alt Corp")                     # their approved alt corp
+    db.add(HaulWebCustomer(character_id=9011, character_name="Drezel Main", corporation_id=5099))
     k = _contract(db, 60, issuer=9010, name="Drezel Alt", corp=5010, kind="item_exchange", frm=105, volume=825_449)
-    customers.trust_sender(db, k)
     job = hauls.take_in(db, k, None)
     db.commit()
+    assert customers.profile_of(db, k).trusted and job.corporation_id == HOME      # trusted through the corp
     assert job.dest_system_id == 4 and bulk.destination_why(db, job) == bulk.DEST_NEAREST      # D is next to C-N4OD
     assert "NEAREST HUB" in board._job_card(db, job)[1]["pills"]
 
@@ -1005,16 +1010,15 @@ def test_an_untitled_job_goes_where_its_sender_asked_a_quote_to(center, client):
         db.commit()
         hauls.read_titles(db, job)
         db.commit()
-    asked(9011, "AC2E-3")                                    # somebody else's quote: not theirs
+    asked(9001, "AC2E-3")                                    # somebody else's quote: not theirs
+    asked(9011, "AC2E-3", pickup="B")                        # theirs, for another pickup: not this haul
     assert job.dest_system_id == 4
-    group = customers.group_of(db, "character", 9010, 5010)
-    customers.link(db, group, "character", 9011, "Drezel Main")         # the main, in the same customer record
-    asked(9011, "AC2E-3", pickup="B")                        # another pickup: not this haul
+    asked(9011, "AC2E-3")                                    # the main's quote for this pickup
     assert job.dest_system_id == 1 and bulk.destination_why(db, job) == bulk.DEST_QUOTE
+    assert [(m.kind, m.entity_id) for m in record.members] == [("character", 9011), ("corporation", 5010)]   # no longer a list
     lane, card = board._job_card(db, job)
     assert "NEAREST HUB" not in card["pills"] and card["sub"] == "1 pickup → AC2E-3"
-    page = client.get(f"/contracts/bulk/{job.id}").text
-    assert "from their quote" in page
+    assert "from their quote" in client.get(f"/contracts/bulk/{job.id}").text
     asked(9010, "AC2E-3", hours=24 * 8)                      # too old, and one made after the contract: neither counts
     asked(9010, "C-N4OD", hours=0)
     assert job.dest_system_id == 1

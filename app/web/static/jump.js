@@ -1,5 +1,5 @@
-/* Jump Planner: who can fly the picked ship, system autocomplete (fuzzy, from /jump/systems)
-   and busy buttons. The map and manifest are the Command Center's (hauling-v2.js). */
+/* Jump Planner: who can fly the picked ship and busy buttons. System autocomplete is the
+   app's shared one (system-ac.js). The map and manifest are the Command Center's (hauling-v2.js). */
 (() => {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const pf = document.getElementById('plan-form');
@@ -39,52 +39,7 @@
   });
   drawCrew();
 
-  // ---------------------------------------------------------------- system autocomplete
-  const mark = (name, q) => {
-    const i = name.toLowerCase().indexOf(q.toLowerCase());
-    return i < 0 || !q ? esc(name) : esc(name.slice(0, i)) + '<b>' + esc(name.slice(i, i + q.length)) + '</b>' + esc(name.slice(i + q.length));
-  };
-  document.querySelectorAll('input[data-ac]').forEach((input) => {
-    const box = document.createElement('div');
-    box.className = 'ac-list'; box.hidden = true; box.setAttribute('role', 'listbox');
-    input.parentElement.appendChild(box);
-    let items = [], active = -1, timer = null, seq = 0;
-    const close = () => { box.hidden = true; active = -1; input.parentElement.classList.remove('ac-open'); };
-    const pick = (i) => { if (items[i]) { input.value = items[i].name; close(); input.dispatchEvent(new Event('change')); } };
-    const draw = () => {
-      const q = input.value.trim();
-      if (!items.length) { box.innerHTML = '<div class="ac-empty">No system matches “' + esc(q) + '”</div>'; box.hidden = !q; return; }
-      box.innerHTML = items.map((s, i) => {
-        const cls = s.sec >= 0.45 ? 'hs' : (s.sec > 0 ? 'ls' : 'ns');
-        return `<div class="ac-item${i === active ? ' on' : ''}" data-i="${i}" role="option">` +
-          `<span class="sec ${cls}">${s.sec.toFixed(1)}</span><span class="ac-name">${mark(s.name, q)}</span>` +
-          `<span class="ac-region">${esc(s.region)}</span>${s.cyno ? '' : '<span class="ac-nocyno">NO CYNO</span>'}</div>`;
-      }).join('') + '<div class="ac-foot">↑↓ choose · Enter pick · Esc close</div>';
-      box.hidden = false; input.parentElement.classList.add('ac-open');
-      const on = box.querySelector('.ac-item.on'); if (on) on.scrollIntoView({ block: 'nearest' });
-    };
-    const load = async () => {
-      const q = input.value.trim(); const mine = ++seq;
-      if (!q) { items = []; close(); return; }
-      try {
-        const r = await fetch('/jump/systems?q=' + encodeURIComponent(q));
-        if (mine !== seq) return;
-        items = r.ok ? await r.json() : []; active = items.length ? 0 : -1; draw();
-      } catch (_) { /* offline: leave the box closed */ }
-    };
-    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 120); });
-    input.addEventListener('focus', () => { input.select(); if (input.value.trim()) load(); });
-    input.addEventListener('keydown', (e) => {
-      if (box.hidden) return;
-      if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); draw(); e.preventDefault(); }
-      else if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); draw(); e.preventDefault(); }
-      else if ((e.key === 'Enter' || e.key === 'Tab') && active >= 0) { pick(active); if (e.key === 'Enter') e.preventDefault(); }
-      else if (e.key === 'Escape') close();
-    });
-    box.addEventListener('mousedown', (e) => { const el = e.target.closest('.ac-item'); if (el) { pick(+el.dataset.i); e.preventDefault(); } });
-    box.addEventListener('mousemove', (e) => { const el = e.target.closest('.ac-item'); if (el && +el.dataset.i !== active) { active = +el.dataset.i; box.querySelectorAll('.ac-item').forEach((x) => x.classList.toggle('on', x === el)); } });
-    input.addEventListener('blur', () => setTimeout(close, 150));
-  });
+  // System autocomplete: the shared static/system-ac.js (every input[data-ac] in the app).
 
   // ---------------------------------------------------------------- the form
   // From and To are both needed: mark the empty one instead of showing an error.
