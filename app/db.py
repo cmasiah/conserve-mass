@@ -20,6 +20,7 @@ The rule: never hold a write transaction across a network wait.
 """
 import asyncio
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -30,6 +31,7 @@ from datetime import datetime, timezone
 from typing import TypeVar
 
 from sqlalchemy import DateTime, TypeDecorator, create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -167,6 +169,71 @@ def with_retry(fn: Callable[[], T], *, attempts: int = 3, delay: float = 0.5,
             log.warning("Database busy during %s; retrying (%d/%d)", what, attempt, attempts - 1)
             time.sleep(delay * attempt)
     raise AssertionError("unreachable")
+
+
+# ---- A count of committed writes ---------------------------------------------------
+# Results worked out from the database (a costed build) can be kept between requests as
+# long as nothing was written since. Every commit that wrote something moves this number
+# on, in any session or thread, ORM or plain SQL: the app is one process, so a kept result
+# is good exactly while the number stands. (Other processes do not write this database.)
+_write_gen = 0
+_READS = ("SELECT", "PRAGMA", "EXPLAIN", "BEGIN", "SAVEPOINT", "RELEASE", "ROLLBACK", "COMMIT")
+_WROTE = "cm_wrote"
+# Tables that only record what the app worked out or did, which nothing kept between
+# requests is worked out from. Writing them leaves the count alone. Keep this short: a
+# table wrongly listed here means stale numbers, one wrongly left out only costs a recount.
+#   mfg_tasks: the to-do list made from a costed build; the build page tidies it on every view.
+_NOT_COUNTED = ("mfg_tasks",)
+_TARGET = re.compile(r'^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`\[]?(\w+)', re.I)
+
+
+def write_generation() -> int:
+    """How many commits have written to the database since the app started."""
+    return _write_gen
+
+
+def _is_write(statement: str) -> bool:
+    head = statement.lstrip()[:12].upper()
+    if head.startswith("WITH"):             # a CTE: a write only if it carries one
+        up = statement.upper()
+        return any(w in up for w in ("INSERT ", "UPDATE ", "DELETE ", "REPLACE "))
+    return not head.startswith(_READS)
+
+
+@event.listens_for(Engine, "after_cursor_execute")
+def _note_write(conn, cursor, statement, _params, _context, _many) -> None:
+    if not _is_write(statement):
+        return
+    # An UPDATE or DELETE that hit no row changed nothing. (Not asked of anything else: an
+    # INSERT ... RETURNING reports no rows until they are read.)
+    head = statement.lstrip()[:6].upper()
+    if head in ("UPDATE", "DELETE") and cursor.rowcount == 0 and "RETURNING" not in statement.upper():
+        return
+    m = _TARGET.match(statement)
+    if m and m.group(1).lower() in _NOT_COUNTED:
+        return
+    conn.info[_WROTE] = True
+
+
+@event.listens_for(Engine, "commit")
+def _count_write(conn) -> None:
+    global _write_gen
+    if conn.info.pop(_WROTE, False):
+        _write_gen += 1
+
+
+@event.listens_for(Engine, "rollback")
+def _forget_write(conn) -> None:
+    conn.info.pop(_WROTE, None)
+
+
+def has_unsaved_writes(db: Session) -> bool:
+    """True while this session holds changes nobody else can see yet: objects not flushed,
+    or statements written but not committed. What it reads then differs from what the
+    database holds for everyone else."""
+    if db.new or db.dirty or db.deleted:
+        return True
+    return bool(db.in_transaction() and db.connection().info.get(_WROTE))
 
 
 @contextmanager

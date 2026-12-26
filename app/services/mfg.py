@@ -2,18 +2,22 @@
 and adjusted prices, search, and working out a build list (see mfg_calc for the maths)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
+import pickle
 import re
-from collections import defaultdict
+import threading
+import time
+from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
 from typing import NamedTuple
 
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from app.db import session_scope, utcnow
+from app.db import has_unsaved_writes, session_scope, utcnow, write_generation
 from app.esi import client as esi
 from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MfgProject,
                         MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
@@ -93,6 +97,7 @@ _CACHE: dict = {}
 
 def clear_caches() -> None:
     _CACHE.clear()
+    _costed.clear()
 
 
 def warm_caches() -> None:
@@ -1079,16 +1084,89 @@ def window_of(data: dict) -> dict | None:
             "on": bool(w.get("items"))}
 
 
+# ---- One costing for every page ------------------------------------------------------
+# Manufacturing, the Planner tabs, the money tab and the scale check all cost the same
+# build. It is costed once and kept until something it rests on changes:
+#   * the build list and its choices, the settings, the account    -> part of the key
+#   * anything in the database (prices, stock, jobs, structures…)  -> write_generation()
+#   * the clock (how fresh a price or an order book is)            -> RESULT_TTL
+# What is kept is a pickled copy, and every reader gets its own unpickled one, so no page
+# can change what another page is given.
+RESULT_TTL = 60.0                  # seconds
+RESULT_KEEP = 12                   # builds kept (a draft, its unsplit twin, a 2x check…)
+
+
+class _Costed:
+    """Costed builds by key, newest last. Thread-safe: pages render in worker threads."""
+
+    def __init__(self) -> None:
+        self._items: OrderedDict[tuple, tuple[float, bytes]] = OrderedDict()
+        self._lock = threading.Lock()
+        self.hits = self.misses = 0
+
+    def get(self, key: tuple) -> "Result | None":
+        with self._lock:
+            got = self._items.get(key)
+            if got is None or time.monotonic() - got[0] > RESULT_TTL:
+                self._items.pop(key, None)
+                self.misses += 1
+                return None
+            self._items.move_to_end(key)
+            self.hits += 1
+            blob = got[1]
+        return pickle.loads(blob)
+
+    def put(self, key: tuple, res: "Result") -> None:
+        try:
+            blob = pickle.dumps(res, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception:                               # never fail a page over the cache
+            log.warning("costed build could not be kept", exc_info=True)
+            return
+        with self._lock:
+            self._items[key] = (time.monotonic(), blob)
+            self._items.move_to_end(key)
+            while len(self._items) > RESULT_KEEP:
+                self._items.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+_costed = _Costed()
+
+
+def _digest(obj) -> str:
+    return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _costed_once(db: Session, data: dict) -> "Result":
+    """The build costed (see _compute_alch), from the kept copy when nothing it rests on
+    changed. A session holding changes of its own that are not committed yet always costs
+    afresh and keeps nothing: what it sees is not what everyone else would."""
+    if has_unsaved_writes(db):
+        return _compute_alch(db, data)
+    plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
+    key = (write_generation(), owner.current(), _digest(settings(db)), _digest(plain))
+    res = _costed.get(key)
+    if res is None:
+        res = _compute_alch(db, data)
+        if write_generation() == key[0]:            # nothing was written while it was worked out
+            _costed.put(key, res)
+    return res
+
+
 def compute(db: Session, data: dict, compare_split: bool = True) -> Result:
     """The build, costed. With "auto unrefined" on, a first pass finds the reaction products
     that are cheaper the unrefined way and the build is planned with those (unless you
     picked the normal route for them). compare_split: with job splitting on, also cost the
-    build unsplit for the comparison box (a second full costing); off where the box isn't
-    shown."""
-    res = _compute_alch(db, data)
+    build unsplit for the comparison box; off where the box isn't shown. Every page that
+    costs the same build shares one costing (see _costed_once), and so does the unsplit
+    twin. The result is the caller's own copy."""
+    res = _costed_once(db, data)
     s = settings(db)
     if compare_split and (s.get("reaction_split_days") or s.get("mfg_split_days")) and not data.get("_nosplit"):
-        res.split_cmp = split_compare(res, _compute_alch(db, {**data, "_nosplit": True}))
+        res.split_cmp = split_compare(res, _costed_once(db, {**data, "_nosplit": True}))
     return res
 
 

@@ -298,14 +298,15 @@ def test_the_split_comparison_is_costed_only_where_it_is_shown(client, seeded, m
         return real(*a, **k)
     monkeypatch.setattr(mfg, "_compute", counting)
     assert mfg.compute(seeded, data).split_cmp is not None and runs["n"] == 2       # the page's box: two costings
+    # Since 0.12 every page shares one costing of the same build: the box is still only
+    # worked out where it is shown, and nothing is costed twice.
     runs["n"] = 0
-    assert mfg.compute(seeded, data, compare_split=False).split_cmp is None and runs["n"] == 1
-    runs["n"] = 0
+    assert mfg.compute(seeded, data, compare_split=False).split_cmp is None and runs["n"] == 0
     client.get("/industry/manufacturing/scale-check")
-    assert runs["n"] == 2                                                            # as entered and doubled, nothing more
+    assert runs["n"] == 1                                                            # only the doubled build is new
     runs["n"] = 0
     client.get("/industry/manufacturing?tab=prices")
-    assert runs["n"] == 1
+    assert runs["n"] == 0
 
 
 def test_the_old_selling_settings_and_row_switch_are_gone(client, seeded, monkeypatch):  # noqa: F811

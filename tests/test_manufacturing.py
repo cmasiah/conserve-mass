@@ -2150,3 +2150,103 @@ def test_highsec_reactions_are_flagged_and_the_buy_order_fee_is_optional(client,
     assert "Add broker fee to JBV buys" in client.get("/industry/manufacturing?tab=settings").text
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "0"})
     assert now().price[TRIT] == pytest.approx(4.5)
+
+
+# ------------------------------------------------------------------ one costing for every page
+
+def _count_costings(monkeypatch):
+    from app.services import mfg
+    real, n = mfg._compute, []
+    monkeypatch.setattr(mfg, "_compute", lambda db, data: (n.append(1), real(db, data))[1])
+    mfg._costed.clear()                                   # count from nothing kept
+    return n
+
+
+def test_every_page_shares_one_costing_until_something_changes(client, seeded, monkeypatch):
+    """Manufacturing, both Planner tabs, the money tab and the scale check cost the same
+    build: it is costed once, and again only when the build, a setting or the database
+    changed."""
+    from app.models import MarketPrice
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
+    n = _count_costings(monkeypatch)
+    first = client.get("/industry/manufacturing").text
+    assert len(n) == 1
+    for url in ("/industry/manufacturing", "/industry/planner", "/industry/planner/plan",
+                "/industry/manufacturing?tab=prices", "/industry/manufacturing/pricing"):
+        assert client.get(url).status_code == 200
+    assert len(n) == 1                                           # five more views, no new costing
+    assert client.get("/industry/manufacturing/scale-check").status_code == 200
+    assert len(n) == 2                                           # only the doubled build is new
+    # the build changes: costed again, once, then shared again
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "3"})
+    client.get("/industry/manufacturing"); client.get("/industry/planner/plan"); client.get("/industry/planner")
+    assert len(n) == 3
+    # a price changes in the database (any session, here the background's): never a stale page
+    before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).material_cost_before
+    assert len(n) == 3
+    seeded.get(MarketPrice, TRIT).jita_buy = 9.0
+    seeded.commit()
+    after = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).material_cost_before
+    assert len(n) == 4 and after > before
+    # a setting changes
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "1"})
+    seeded.expire_all()
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).material_cost_before > after and len(n) == 5
+    assert first
+
+
+def test_a_kept_costing_is_private_fresh_and_never_holds_unsaved_changes(client, seeded, monkeypatch):
+    from app.db import SessionLocal
+    from app.services import mfg, owner
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    n = _count_costings(monkeypatch)
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    a = mfg.compute(seeded, data)
+    b = mfg.compute(seeded, data)
+    assert len(n) == 1 and a is not b and a.plan is not b.plan
+    assert a.total_before == b.total_before and a.price == b.price
+    assert [(s.type_id, s.jobs, s.materials) for s in a.before.steps] == [(s.type_id, s.jobs, s.materials) for s in b.before.steps]
+    # what one reader does to its copy never reaches another
+    a.price.clear(); a.before.steps.clear(); a.sell[HULL]["gross"] = 1.0
+    c = mfg.compute(seeded, data)
+    assert len(n) == 1 and c.price == b.price and len(c.before.steps) == len(b.before.steps) and c.sell[HULL]["gross"] is None
+    # a different build (here: the Planner's stock held by another build) is its own costing
+    mfg.compute(seeded, {**data, "_reserved": {}})
+    assert len(n) == 1                                           # nothing held: the same build
+    mfg.compute(seeded, {**data, "_reserved": {TRIT: 10}})
+    assert len(n) == 2
+    # another account has its own picks: its own costing
+    owner.bind("someone-else")
+    mfg.compute(seeded, data)
+    owner.bind("test-account")
+    assert len(n) == 3
+    # changes this session has not committed are seen by it, and by nobody else
+    supply.add_note(seeded, "sell", HULL, 5e9)
+    seeded.flush()
+    mine = mfg.compute(seeded, data)
+    assert mine.sell[HULL]["gross"] == 5e9 and len(n) == 4
+    with SessionLocal() as other:
+        assert mfg.compute(other, data).sell[HULL]["gross"] is None
+    seeded.rollback()
+    assert mfg.compute(seeded, data).sell[HULL]["gross"] is None
+    # it is not kept past its time: a price or an order book can go stale with no write at all
+    k = len(n)
+    monkeypatch.setattr(mfg, "RESULT_TTL", -1.0)
+    mfg.compute(seeded, data)
+    assert len(n) == k + 1
+    monkeypatch.setattr(mfg, "RESULT_TTL", 60.0)
+    mfg.compute(seeded, data); mfg.compute(seeded, data)
+    assert len(n) == k + 1                                       # kept again from that costing on
+    # splitting jobs: the build and its unsplit twin are each costed once, the box worked out from both
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "mfg_split_days": "1"})
+    seeded.expire_all()
+    k = len(n)
+    r1 = mfg.compute(seeded, data)
+    r2 = mfg.compute(seeded, data)
+    r3 = mfg.compute(seeded, data, compare_split=False)
+    assert len(n) == k + 2 and r1.split_cmp and r2.split_cmp and r3.split_cmp is None
+    assert r1.split_cmp["cost"] == r2.split_cmp["cost"]
