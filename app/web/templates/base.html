@@ -47,14 +47,14 @@
   'fold': '<path d="M15 6l-6 6 6 6"/><path d="M20 6l-6 6 6 6" opacity=".45"/>'
 } %}
 {% macro item(href, label, icon, active, badge='') -%}
-  <a href="{{ href }}" class="nav-item{{ ' active' if active }}" title="{{ label }}">
+  <a href="{{ href }}" class="nav-item{{ ' active' if active }}" data-tip="{{ label }}" data-tip-when="nav-mini" data-tip-side="right">
     <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[icon] | safe }}</svg>
     <span class="nav-label">{{ label }}</span>{{ badge | safe }}
   </a>
 {%- endmacro %}
 {% macro section(key, label, icon, open, count=False, upd=None) -%}
   <div class="nav-sec{{ ' open' if open }}" data-sec="{{ key }}" data-has-active="{{ 1 if open else 0 }}">
-    <button type="button" class="nav-group" aria-expanded="{{ 'true' if open else 'false' }}" title="{{ label }}">
+    <button type="button" class="nav-group" aria-expanded="{{ 'true' if open else 'false' }}" data-tip="{{ label }}" data-tip-when="nav-mini" data-tip-side="right">
       <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[icon] | safe }}</svg>
       <span class="nav-label">{{ label }}</span>
       {%- if upd is not none %}<span class="nav-upd-dot" data-upd-badge aria-label="Update available"{{ '' if upd else ' hidden' }}></span>{% endif %}
@@ -119,7 +119,7 @@
     <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
   </div>
 
-  <button type="button" class="nav-fold" id="nav-fold" title="Collapse menu" aria-label="Collapse menu">
+  <button type="button" class="nav-fold" id="nav-fold" data-tip="Expand menu" data-tip-when="nav-mini" data-tip-side="right" aria-label="Collapse or expand the menu">
     <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS['fold'] | safe }}</svg>
     <span class="nav-label">Collapse</span>
   </button>

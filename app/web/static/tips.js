@@ -4,6 +4,7 @@
 //    data-tip-head="Title" and/or data-tip-rows='[["Label","value","note"], ...]' (JSON; the
 //    note is optional) it is drawn as a full hover card: title, label/value rows, then the
 //    data-tip text as a closing line. The same card everywhere, without per-row markup.
+//    data-tip-when="nav-mini": shown only while <body> has that class (the menu as icons).
 //  - title="" and .wb > .wb-tip: turned into [data-tip] on the way in, so the browser's own
 //    tooltip never shows and every hover on every page is the same card.
 //  - .tip > .tip-body: the richer hover cards, copied into a layer on top of the page, keeping
@@ -37,6 +38,9 @@
   let label = null, labelFor = null;
   function showLabel(t) {
     if (!label) { label = document.createElement('div'); label.className = 'ftip'; label.setAttribute('role', 'tooltip'); }
+    // data-tip-when="class": only while the page is in that state. The menu's items name
+    // themselves when it is shrunk to icons, and say nothing when their label is right there.
+    if (t.dataset.tipWhen && !document.body.classList.contains(t.dataset.tipWhen)) return hideLabel();
     const text = t.dataset.tip || '', head = t.dataset.tipHead || '';
     let rows = [];
     if (t.dataset.tipRows) { try { rows = JSON.parse(t.dataset.tipRows) || []; } catch (_) { rows = []; } }

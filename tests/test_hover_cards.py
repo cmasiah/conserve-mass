@@ -69,3 +69,15 @@ def test_nothing_in_a_hover_card_is_kept_on_one_line():
     assert re.search(r"\.ftip \{[^}]*overflow-wrap: anywhere", css)
     assert re.search(r"\.tip-layer \.tip-row \{[^}]*white-space: normal", css)
     assert (ROOT / "scripts/hover_check.py").exists()
+
+
+def test_the_menu_names_its_items_only_when_shrunk_to_icons():
+    """A hover never repeats a label that is right there: the sidebar's items carry their name
+    as a hover for the icon strip only (data-tip-when="nav-mini"), not as a title."""
+    base = (ROOT / "app/web/templates/base.html").read_text()
+    side = base[base.index("{% macro item("):base.index('<div class="who">')]
+    for tag in re.findall(r'<(?:a|button)\b[^>]*class="nav-(?:item|group|fold)[^>]*>', side):
+        assert "title=" not in tag and 'data-tip-when="nav-mini"' in tag and 'data-tip-side="right"' in tag, tag
+    assert len(re.findall(r'data-tip-when="nav-mini"', side)) == 3
+    js = (ROOT / "app/web/static/tips.js").read_text()
+    assert "dataset.tipWhen" in js and "classList.contains(t.dataset.tipWhen)" in js
