@@ -21,7 +21,7 @@ import asyncio
 import json
 from time import perf_counter
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetching
+from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetch_home_orders, fetching
 from app.web.routes.manufacturing.money import _money, _money_market, _money_production, _price_ctx, _price_list, _shop_sections, _small_jobs
 from app.web.routes.manufacturing.plan import _build_order, _buy_list, _buy_rows, _finals, _job_sheet, _picks, _plan_view, _prefer, _tree, scale_check
 
@@ -301,6 +301,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
         _fetch_once(loop, "home", {r["type_id"] for r in data["rows"]}, lambda mine: market_svc.refresh_home_market(mine))
+        fetch_home_orders(loop, db, ctx["res"], s)
     out = render(request, "manufacturing.html", **ctx)
     lap("render")
     return lap.onto(out)

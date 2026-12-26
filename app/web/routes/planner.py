@@ -21,7 +21,7 @@ from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
 from app.services import planner_jobs as pj
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
-from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, too_big
+from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, fetch_home_orders, too_big
 from app.web.routes.manufacturing.money import _shop_sections
 from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _job_spans, _picks, _plan_view, _prefer, _timed
 from app.web.templating import flash, render
@@ -166,6 +166,7 @@ def _build_page(loop, request: Request, db: Session):
         stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
+        fetch_home_orders(loop, db, res, s)
     db.commit()
     _refresh_prices(loop, stale)
     if deep:
@@ -210,6 +211,11 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
             "share": {str(k): v for k, v in t["share"].items()},
             "price": t["price"], "src": t["src"], "fixed": bool(det.get("fixed")),
             "source": side + ("+ship" if ship else ""),
+            # the home (Fountain) market for this item: cheapest order, units listed, and what
+            # its orders under your price would save on the amount you buy
+            "fountain": ({"top": det["fountain"]["top"], "listed": det["fountain"]["listed"],
+                          "units": det["fountain"]["units"], "saves": det["fountain"]["saves"]}
+                         if det.get("fountain") else None),
             "chan": (res.sell.get(tid) or {}).get("channel") if t["kind"] == "final" else None,
             "moved": bool(hub and hub.get("moved")) and tid not in (res.auto_in or set()),
             "at": away["name"] if away else "",          # built away from the usual hub: where
@@ -250,12 +256,14 @@ def _plan_page(loop, request: Request, db: Session):
         for r in data["rows"]:
             units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
         ctx.update(res=res, ladder=planner.ladder(res, data), sell=res.sell, slots=slots, units=units,
+                   fountain_saves=sum(f["saves"] for f in res.fountain_cheaper or []),
                    model=_plan_model(db, s, res, data, rec, view, hub_cmp),
                    jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
         from datetime import timedelta
         stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
+        fetch_home_orders(loop, db, res, s)
     db.commit()
     _refresh_prices(loop, stale)
     if deep:

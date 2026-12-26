@@ -79,6 +79,7 @@
 .ore-hud .pl-gx > table th:nth-child(2) { width: 5.5rem; }
 .ore-hud .pl-gx > table th:nth-child(3) { width: 28%; }
 .ore-hud .pl-gx > table th:nth-child(4) { width: 7.2rem; }
+.ore-hud .pl-gx > table.pl-gx-f th:nth-child(3) { width: 5.5rem; }
 .ore-hud .pl-gx > table td.dim, .ore-hud .pl-gx-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .pl-gx > table td form { margin: 0; }
 .ore-hud .pl-gx-all { display: flex; justify-content: flex-end; margin: 0 0 .6rem; }

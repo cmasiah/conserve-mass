@@ -46,7 +46,10 @@
     for (const ch of b) if (ch === a[i]) i++;
     return i === a.length ? 2 : 0;
   };
-  const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
+  const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping'], ['low', 'Fountain, where cheaper']];
+  // beside the Fountain choice: its cheapest order, and what it saves on what you buy
+  const fountainNote = t => !t.fountain ? ['not read yet', ''] : !t.fountain.top ? ['none for sale', '']
+    : t.fountain.saves >= 1 ? [isk(t.fountain.top) + ' · saves ' + isk(t.fountain.saves), 'pos'] : [isk(t.fountain.top) + ' · not cheaper', ''];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
 
   const st = { view: mem.get('pn-view', 'all'), which: mem.get('pn-which', finals[0]), open: new Set(mem.get('pn-open', [])) };
@@ -71,6 +74,7 @@
     const jobs = t.qty ? Math.min(100 - stock, t.coming * 100 / t.qty) : 0;
     const rows = [['Need', n(t.qty), 'in all'], ['In stock', n(t.have), ''], ['Building', n(t.coming), 'running jobs'],
                   ['Still short', n(t.short), t.kind === 'buy' ? 'to buy' : 'to make'], ['Price each', isk(t.price), t.src]];
+    if (t.fountain && t.fountain.top) rows.push(['Fountain market', isk(t.fountain.top), t.fountain.saves >= 1 ? 'saves ' + isk(t.fountain.saves) : n(t.fountain.listed) + ' listed']);
     if (t.at) rows.push([t.act === 'reaction' ? 'Reacted in' : 'Built in', t.at, t.moved ? 'your choice' : 'automatic']);
     const el = document.createElement('div');
     el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${st.open.has(path) ? ' is-open' : ''}`;
@@ -222,10 +226,10 @@
       const buying = t.kind === 'buy';
       if (t.made && !t.never) {
         h += '<div class="pn-menu-l">Build or buy</div>' + opt(t.act === 'reaction' ? 'React it' : 'Build it', !buying, [step, { buy: '0' }]);
-        for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && t.source === v && !t.fixed, [step, { source: v }]);
+        for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && (t.source === v || (v === 'low' && t.source === 'fountain')) && !t.fixed, [step, { source: v }], ...(v === 'low' ? fountainNote(t) : []));
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
-        for (const [v, label] of SOURCES) h += opt(label, t.source === v && !t.fixed, [step, { source: v }]);
+        for (const [v, label] of SOURCES) h += opt(label, (t.source === v || (v === 'low' && t.source === 'fountain')) && !t.fixed, [step, { source: v }], ...(v === 'low' ? fountainNote(t) : []));
       }
       if (t.fixed) h += `<div class="pn-menu-n">Fixed buy price ${isk(t.price)} is used. Change it under Prices.</div>`;
       else if (t.never) h += '<div class="pn-menu-n">On your Never build list.</div>';

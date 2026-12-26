@@ -959,6 +959,7 @@ class Result:
     unpriced: list = None              # products on the list with no sale price (type ids)
     jobs_elsewhere: int = 0            # running jobs for this build's items outside your hubs (not counted)
     no_haul: list = None               # stock left where it is and bought instead: [{type_id, name, site_id, label, system, qty}]
+    fountain_cheaper: list = None      # bought items the home market sells for less: [{type_id, name, qty, usual, top, units, avg, saves, listed}]
     home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
@@ -1480,7 +1481,8 @@ def _compute(db: Session, data: dict) -> Result:
     for t in [t for t in qty if t in variants and qty[t]]:
         c = variants[t]
         qty[c] = max(qty.get(c, 0), math.ceil(qty[t] / gas_y))
-    if supply.depth_types(db, set(qty), s):
+    # The same pass prices what the home market (Fountain) could supply of each quantity.
+    if supply.depth_types(db, set(qty), s) or supply.home_levels(db, s, set(qty)):
         p2, d2 = supply.material_prices(db, set(qty), s, m_name, adjusted, qty)
         price.update(p2)
         detail.update(d2)
@@ -1545,6 +1547,7 @@ def _compute(db: Session, data: dict) -> Result:
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         item_site=item_site, window=win if win and win["hub"] in hub_by_id else None,
         no_haul=_left_there(db, left_there, no_haul, tinfo),
+        fountain_cheaper=_fountain_cheaper(db, s, p.buy, price, detail, tinfo),
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
@@ -1555,6 +1558,24 @@ def _compute(db: Session, data: dict) -> Result:
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
+
+
+def _fountain_cheaper(db: Session, s: dict, buy: dict[int, int], price: dict, detail: dict, tinfo: dict) -> list[dict]:
+    """What the home market (Fountain) sells for less than this build pays, for the amounts
+    it buys: the orders under each item's price, and what taking them would save. Items
+    already set to the home market, and fixed-price items, are left out. Biggest saving first."""
+    out = []
+    for t, (levels, _at, listed) in supply.home_levels(db, s, set(buy)).items():
+        d = detail.get(t) or {}
+        if not buy.get(t) or d.get("home_mode") or d.get("fixed") or not price.get(t):
+            continue
+        got = supply.take_home(levels, buy[t], price[t], only_cheaper=True)
+        saves = got["units"] * price[t] - got["cost"]
+        if got["units"] and saves >= 1:
+            out.append({"type_id": t, "name": tinfo[t].name if t in tinfo else str(t), "qty": buy[t], "usual": price[t],
+                        "source": d.get("short", ""), "top": levels[0][0], "units": got["units"], "avg": got["avg"],
+                        "saves": saves, "listed": listed})
+    return sorted(out, key=lambda r: -r["saves"])
 
 
 def _left_there(db: Session, left: dict[tuple[int, int], int], chosen: dict[int, set[int]], tinfo: dict) -> list[dict]:

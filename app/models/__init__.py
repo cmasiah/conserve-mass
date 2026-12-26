@@ -13,7 +13,7 @@ from app.models.cherry import (  # noqa: F401
 )
 from app.models.jump import CynoPoint, JumpPilot, MapGate, MapSystem  # noqa: F401,E402
 from app.models.manufacturing import (  # noqa: F401,E402
-    AdjustedPrice, CostIndex, MarketDepth, MfgPriceNote, MfgProject, MfgStructure, MfgTask, SdeActivity, SdeBlueprint, SdeCategory,
+    AdjustedPrice, CostIndex, HomeDepth, MarketDepth, MfgPriceNote, MfgProject, MfgStructure, MfgTask, SdeActivity, SdeBlueprint, SdeCategory,
     SdeDecryptor, SdeGroup, SdeMaterial, SdeProduct, SdeSkill, SdeType, SdeTypeMaterial,
 )
 from app.models.hauling_v2 import (  # noqa: F401,E402

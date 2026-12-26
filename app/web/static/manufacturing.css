@@ -482,7 +482,7 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .struct-table .tax-in { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .struct-table .tax-in input { width: 52px; text-align: right; }
 .struct-table .fams { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.struct-table .fam { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.struct-table .fam { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: normal; min-width: 0; max-width: 100%; }
 .struct-table .role-pins { gap: 4px; }
 .hub-head .toggle.small { padding: 3px 10px; font-size: 12px; }
 .hub-head .idx input { width: 56px; text-align: right; }

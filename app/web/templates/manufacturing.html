@@ -477,6 +477,10 @@
     <span class="tip" tabindex="0"><span class="info-i" aria-label="Price info">ⓘ</span><span class="tip-body tip-text"><span class="tip-head">Prices</span>{% if pricing %}Fetching Jita prices…{% elif res.prices_at %}Jita prices {{ res.prices_at | delta(now) }}.{% else %}No Jita prices yet.{% endif %} They refresh by themselves every hour.{% if res.home_at %} Fountain prices {{ res.home_at | delta(now) }}.{% endif %}</span></span>
     <form method="post" action="/industry/manufacturing/prices/refresh" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Fetch Jita prices now">↻</button></form>
   </div>
+  {% if res.fountain_cheaper %}<div class="haul-left small"><span class="ok-text">◆ Cheaper in the Fountain market:</span>
+    {% for f in res.fountain_cheaper[:10] %}<form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="low">
+      <button class="btn small" title="{{ '{:,}'.format(f.units) }} of the {{ '{:,}'.format(f.qty) }} you buy are listed there at {{ f.avg | isk }} each, against {{ f.usual | isk }} ({{ f.source }}). Click to buy those there and the rest as now.">{{ f.name }} · saves {{ f.saves | isk }}</button></form>{% endfor %}
+    {% if res.fountain_cheaper | length > 10 %}<span class="muted">+{{ res.fountain_cheaper | length - 10 }} more</span>{% endif %}</div>{% endif %}
   <div class="tbl-bar"><button type="button" class="tbl-chev" data-table-fold="buy" title="Hide the table">▾</button><span class="seg buy-filter">{% for k, label in [('buy', 'To buy'), ('build', 'Build'), ('stock', 'In stock'), ('all', 'All')] %}<button type="button" data-buyfilter="{{ k }}" class="{{ 'on' if k == 'buy' }}">{{ label }}</button>{% endfor %}</span></div>
   {% if shop_sections %}
   <div class="shop-secs small"><span class="muted">Copy the shopping list:</span>
@@ -511,8 +515,14 @@
                 <span class="kv-sub">{{ '%.2f' | format(d.volume) }} m³ × {{ '{:,.0f}'.format(d.ship_m3 or 0) }} ISK{% if d.ship_coll %} + {{ '%g' | format(d.ship_coll) }}% collateral{% endif %}</span>
                 <span class="kv-tot">Total each</span><b class="kv-tot">{{ r.price | isk }}</b>{% endif %}</span>
               {% if d.depth and d.depth.short %}<span class="tip-para warn-text">Only {{ '{:,}'.format(d.depth.listed) }} listed; the rest priced at the last order.</span>{% endif %}
+              {% if d.split %}<span class="kv"><span>Fountain market</span><b>{{ '{:,}'.format(d.split.units) }} at {{ d.split.avg | isk }}</b>
+                {% if d.split.rest %}<span>The rest</span><b>{{ '{:,}'.format(d.split.rest) }} at {{ d.split.rest_price | isk }}</b><span class="kv-sub">{{ d.split.rest_source }}</span>{% endif %}</span>
+              {% elif d.home_pending %}<span class="tip-para muted small">Fountain market not read yet; priced the usual way for now.</span>
+              {% elif d.fountain and d.fountain.top %}<span class="kv"><span>Fountain market</span><b>{{ d.fountain.top | isk }}</b><span class="kv-sub">{{ '{:,}'.format(d.fountain.listed) }} listed</span>
+                {% if d.fountain.saves >= 1 %}<span>Cheaper there</span><b class="ok-text">{{ '{:,}'.format(d.fountain.units) }} units · saves {{ d.fountain.saves | isk }}</b>{% endif %}</span>
+              {% elif d.fountain %}<span class="tip-para muted small">None for sale in the Fountain market.</span>{% endif %}
               {% if d.updated %}<span class="tip-para muted small">Jita prices {{ d.updated | delta(now) }}</span>{% endif %}
-            </span></span>{% if d.depth %} <span class="depth-dot {{ 'warn-text' if d.depth.short }}" title="Priced across {{ d.depth.orders }} sell orders">≋</span>{% endif %}{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+            </span></span>{% if d.depth %} <span class="depth-dot {{ 'warn-text' if d.depth.short }}" title="Priced across {{ d.depth.orders }} sell orders">≋</span>{% endif %}{% if d.ship %} <span class="ship-dot" title="Includes shipping">⛟</span>{% endif %}{% if d.fountain and d.fountain.saves >= 1 and not d.home_mode and not d.fixed %} <span class="ok-text" title="The Fountain market sells {{ '{:,}'.format(d.fountain.units) }} for less: saves {{ d.fountain.saves | isk }}">◆</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
         <td class="num col-buy" data-v="{{ shop * r.price }}">{{ (shop * r.price) | isk if shop and r.price else '—' }}</td>
         <td class="small muted goes" data-v="{{ r.goes.short | join(', ') }}">{% if r.goes.all | length > r.goes.short | length or r.goes.short != r.goes.all %}<span class="tip goes-agg" tabindex="0">{{ r.goes.short | join(', ') }} <span class="goes-n">{{ r.goes.all | length }} ⓘ</span>
             <span class="tip-body tip-left tip-text"><span class="tip-head">Goes into {{ r.goes.all | length }}</span>{% for n in r.goes.all %}<span class="tip-para">{{ n }}</span>{% endfor %}</span></span>

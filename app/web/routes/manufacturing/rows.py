@@ -138,7 +138,7 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _cycle(db, data, type_id)
     if form.get("price"):
         _cycle(db, data, type_id, price_only=True)
-    if str(form.get("source", "")) in supply.ITEM_CYCLE:
+    if str(form.get("source", "")) in supply.ITEM_SOURCES:
         _set_source(db, data, type_id, str(form.get("source")))
     if "buy" in form:
         buy = set(data["buy"])

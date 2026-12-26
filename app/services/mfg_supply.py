@@ -22,8 +22,13 @@ from app.models import (AssetWatch, Blueprint, IndustryJob, MarketPrice, MfgPric
                         SyncState)
 
 PRICE_SOURCES = {"buy": "Jita buy", "sell": "Jita sell"}
-# Buying can also walk Jita's sell orders for the quantity needed (big buys move price).
-BUY_SOURCES = {**PRICE_SOURCES, "depth": "Jita sell orders (depth)"}
+# Buying can also walk Jita's sell orders for the quantity needed (big buys move price), or
+# the home market's (Fountain): all of what is listed there ("fountain"), or only the orders
+# under the usual price ("low"). What the home market cannot cover is bought the usual way.
+BUY_SOURCES = {**PRICE_SOURCES, "depth": "Jita sell orders (depth)", "fountain": "Fountain market",
+               "low": "Cheapest of the usual price and Fountain"}
+HOME_SOURCES = ("fountain", "low")
+HOME_BOOK_MAX_AGE_H = 6     # home market orders older than this are not priced from
 JITA_REGION = 10000002
 JITA_STATION = 60003760
 DEPTH_MAX_AGE_MIN = 30
@@ -66,8 +71,9 @@ def round_rule(cat: str | None, group: str | None) -> str:
     if cat in ROUND_GENTLE or (group or "") in ROUND_GENTLE_GROUPS:
         return "gentle"
     return "exact"
-SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping"}
-SOURCE_SHORT = {"buy": "JBV", "sell": "JSV", "depth": "Depth"}
+SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping",
+                  "fountain": "Fountain market", "low": "Cheapest: JBV or Fountain"}
+SOURCE_SHORT = {"buy": "JBV", "sell": "JSV", "depth": "Depth", "fountain": "Fountain", "low": "Fountain / JBV"}
 
 
 def category_of(group_name: str, category_name: str) -> str:
@@ -151,6 +157,7 @@ def categories_for(db: Session, ids) -> dict[int, str]:
 
 
 ITEM_CYCLE = ("buy", "depth", "depth+ship")      # the per-item button: JBV → Depth → Depth + ship
+ITEM_SOURCES = ITEM_CYCLE + HOME_SOURCES         # what one item can be set to (the Plan menu)
 
 
 def source_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[str, bool]:
@@ -162,6 +169,20 @@ def source_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[st
     if side not in BUY_SOURCES:
         side = "buy"
     return side, ship == "ship"
+
+
+def usual_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[str, bool, str]:
+    """(side, add shipping?, home mode) for an item. Home mode is "" or "fountain" / "low":
+    then side is what prices the units the home market does not cover: the item's category
+    source, or JBV when the category itself is set to the home market."""
+    side, ship = source_for(s, cat, type_id)
+    if side not in HOME_SOURCES:
+        return side, ship, ""
+    mode = side
+    side, ship = source_for(s, cat)
+    if side in HOME_SOURCES:
+        side, ship = "buy", False
+    return side, ship, mode
 
 
 def shipping_rate(s: dict, direction: str = "import") -> dict:
@@ -194,6 +215,56 @@ def walk(levels: list, qty: int) -> tuple[float | None, int, float | None]:
     if left > 0:
         cost += left * worst
     return cost / qty, used, worst
+
+
+def take_home(levels: list, qty: int, usual: float | None, only_cheaper: bool) -> dict:
+    """Buying qty off the home market's sell orders, cheapest first: {units, cost, avg,
+    worst, rest}. only_cheaper stops at the first order that is not under the usual price
+    (those units are better bought the usual way); rest is what is left to buy elsewhere."""
+    left, cost, units, worst = max(qty, 0), 0.0, 0, None
+    for price, vol in levels:
+        if left <= 0 or (only_cheaper and usual is not None and price >= usual):
+            break
+        take = min(left, vol)
+        cost += take * price
+        units += take
+        left -= take
+        worst = price
+    return {"units": units, "cost": cost, "avg": cost / units if units else None, "worst": worst, "rest": left}
+
+
+def home_levels(db: Session, s: dict, ids) -> dict[int, tuple[list, object, int]]:
+    """{type: (levels, fetched at, units listed)} in the home market, for items looked up
+    recently enough to price from (an empty list: looked up, none for sale)."""
+    import json as _json
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import HomeDepth
+    ids = set(ids)
+    loc, _name = home_market(db, s)
+    if not loc or not ids:
+        return {}
+    out = {}
+    for d in db.scalars(select(HomeDepth).where(HomeDepth.location_id == loc, HomeDepth.type_id.in_(ids),
+                                                HomeDepth.updated_at >= utcnow() - timedelta(hours=HOME_BOOK_MAX_AGE_H))):
+        lv = _json.loads(d.levels or "[]")
+        out[d.type_id] = (lv, d.updated_at, sum(v for _p, v in lv))
+    return out
+
+
+def home_wanted(db: Session, ids, s: dict) -> set[int]:
+    """Bought items whose home market orders are missing or older than an hour."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import HomeDepth
+    ids = set(ids)
+    loc, _name = home_market(db, s)
+    if not loc or loc < 100_000_000 or not ids:
+        return set()
+    fresh = set(db.scalars(select(HomeDepth.type_id).where(
+        HomeDepth.location_id == loc, HomeDepth.type_id.in_(ids),
+        HomeDepth.updated_at >= utcnow() - timedelta(minutes=60))))
+    return ids - fresh
 
 
 def depth_levels(db: Session, ids) -> dict[int, tuple[list, object, int]]:
@@ -244,10 +315,15 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
                     qty: dict[int, int] | None = None) -> tuple[dict[int, float], dict[int, dict]]:
     """{type: ISK each} and {type: how it was worked out}. A missing side falls back to
     the other side, then to CCP's average. Groups priced by depth walk Jita's sell orders
-    for `qty` (Jita sell until the order book or the quantity is known)."""
+    for `qty` (Jita sell until the order book or the quantity is known).
+
+    The home market (Fountain) is checked for every item: detail["fountain"] says what is
+    listed there and what buying its cheaper orders would save. An item or category set to
+    the home market is priced from those orders, and the rest the usual way (detail["split"])."""
     ids = set(ids)
     qty = qty or {}
     depth = depth_levels(db, [t for t in ids if qty.get(t)])
+    home = home_levels(db, s, ids)
     rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
     rate = shipping_rate(s, "import")
@@ -265,8 +341,9 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
             detail[tid] = {"base": fx, "source": "Your fixed price", "ship": 0.0, "volume": 0,
                            "short": "Fixed", "fixed": True, "category": cats.get(tid, "other"),
                            "updated": None}
+            _home_offer(detail[tid], home.get(tid), qty.get(tid, 0), fx)
             continue
-        side, ship = source_for(s, cats.get(tid), tid)
+        side, ship, mode = usual_for(s, cats.get(tid), tid)
         want_side = side
         row = rows.get(tid)
         extra = {}
@@ -303,7 +380,45 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
                        "short": ("CCP avg" if extra.get("ccp_avg") else SOURCE_SHORT.get(want_side, "JBV")) + (" + ship" if ship else ""),
                        "category": cats.get(tid, "other"),
                        "updated": row.updated_at if row is not None else None, **extra}
+        d = detail[tid]
+        _home_offer(d, home.get(tid), qty.get(tid, 0), price[tid])
+        if not mode:
+            continue
+        # Set to the home market: its orders first (all of them, or only the cheaper ones),
+        # the rest at the usual price worked out above.
+        d["home_mode"] = mode
+        d["short"] = SOURCE_SHORT[mode]
+        book = home.get(tid)
+        if book is None:                            # not looked up yet: the usual price for now
+            d["home_pending"] = True
+            continue
+        n = qty.get(tid, 0) or 1
+        got = take_home(book[0], n, price[tid], only_cheaper=mode == "low")
+        if not got["units"]:
+            d["source"] = f"{label} (nothing {'cheaper ' if mode == 'low' and book[0] else ''}in the Fountain market)"
+            continue
+        usual = price[tid]
+        price[tid] = (got["cost"] + got["rest"] * usual) / n
+        d["split"] = {"units": got["units"], "avg": got["avg"], "worst": got["worst"], "rest": got["rest"],
+                      "rest_price": usual, "rest_source": label}
+        d.update({"base": price[tid], "ship": 0.0, "broker": 0.0, "ship_m3": 0, "ship_coll": 0,
+                  "source": "Fountain market" + (f", rest {label}" if got["rest"] else "")})
     return price, detail
+
+
+def _home_offer(d: dict, book, qty: int, usual: float) -> None:
+    """Add detail["fountain"]: what the home market lists for this item, and what buying
+    its orders under the usual price would save for this quantity."""
+    if book is None:
+        return
+    levels, at, listed = book
+    n = qty or 1
+    cheap = take_home(levels, n, usual, only_cheaper=True)
+    every = take_home(levels, n, usual, only_cheaper=False)
+    d["fountain"] = {"top": levels[0][0] if levels else None, "listed": listed, "updated": at,
+                     "units": cheap["units"], "avg": cheap["avg"],
+                     "saves": cheap["units"] * usual - cheap["cost"] if cheap["units"] else 0.0,
+                     "all_units": every["units"], "all_avg": every["avg"], "covers": every["rest"] == 0 and bool(levels)}
 
 
 def prices_age(db: Session, ids) -> datetime | None:
@@ -321,7 +436,7 @@ def depth_types(db: Session, ids, s: dict) -> set[int]:
         return set()
     cats = categories_for(db, ids)
     grp = groups_for(db, ids)
-    return {t for t in ids if source_for(s, cats.get(t), t)[0] == "depth"
+    return {t for t in ids if usual_for(s, cats.get(t), t)[0] == "depth"
             and fixed_price(s, t, grp.get(t, "")) is None}
 
 

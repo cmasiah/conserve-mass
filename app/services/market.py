@@ -385,6 +385,66 @@ async def refresh_home_market(type_ids: set[int], force: bool = False) -> int:
     return len(want)
 
 
+HOME_DEPTH_LEVELS = 40      # sell orders kept per item, cheapest first
+HOME_RETRY = timedelta(minutes=10)   # after a failed read of the structure's market, wait this long
+_home_retry_at: dict[int, datetime] = {}
+
+
+def sell_levels(orders: list[dict], location_id: int, type_ids: set[int]) -> dict[int, list]:
+    """{type: [[price, volume], ...]} cheapest first: the sell orders at one location, orders
+    at the same price added together."""
+    by: dict[int, dict[float, int]] = {}
+    for o in orders:
+        if o.get("location_id") != location_id or o.get("is_buy_order") or o.get("type_id") not in type_ids:
+            continue
+        lv = by.setdefault(o["type_id"], {})
+        lv[o["price"]] = lv.get(o["price"], 0) + int(o.get("volume_remain") or 0)
+    return {t: [[p, v] for p, v in sorted(lv.items())][:HOME_DEPTH_LEVELS] for t, lv in by.items()}
+
+
+async def refresh_home_depth(type_ids: set[int], force: bool = False) -> int:
+    """The home market's sell orders for these items (a build's materials), with the volume
+    at each price, when missing or older than an hour. One read of the structure's market
+    covers them all. Needs a character with the structure-markets scope that can dock
+    there; an NPC station is not read. Returns how many items were looked up."""
+    import json as _json
+    from datetime import timedelta
+
+    from app.models import HomeDepth
+    from app.services import mfg, mfg_supply
+    with session_scope() as db:
+        loc, _name = mfg_supply.home_market(db, mfg.settings(db))
+        if not loc or loc < 100_000_000 or not type_ids:
+            return 0
+        fresh = set() if force else set(db.scalars(select(HomeDepth.type_id).where(
+            HomeDepth.location_id == loc, HomeDepth.type_id.in_(type_ids),
+            HomeDepth.updated_at >= utcnow() - timedelta(minutes=HOME_STALE_MIN))))
+        readers = has_scope(db, SCOPE_STRUCT_MARKET)
+    want = set(type_ids) - fresh
+    if not want or not readers or (not force and _home_retry_at.get(loc, utcnow()) > utcnow()):
+        return 0
+    orders = None
+    for cid in readers:
+        try:
+            with session_scope() as db:
+                token = await esi.access_token(db, cid)
+            orders = await _all_pages(f"/markets/structures/{loc}", token)
+            break
+        except (esi.EsiError, esi.NoValidToken):
+            continue
+    if orders is None:                       # nobody could read it: keep what we had, ask again later
+        _home_retry_at[loc] = utcnow() + HOME_RETRY
+        return 0
+    _home_retry_at.pop(loc, None)
+    got = sell_levels(orders, loc, want)
+    now = utcnow()
+    with session_scope() as db:
+        for t in want:                       # no order there is an answer too: an empty list
+            db.merge(HomeDepth(location_id=loc, type_id=t, levels=_json.dumps(got.get(t, [])), updated_at=now))
+        db.commit()
+    return len(want)
+
+
 async def _refresh_best(wanted: dict[tuple[int, int], set[int]], readers: list[int]) -> None:
     """Best competing prices where we have orders: NPC stations from the region's public
     orders (per type), structures from the structure market (needs a character that can

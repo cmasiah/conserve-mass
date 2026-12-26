@@ -119,6 +119,14 @@ def _fetch_once(loop: asyncio.AbstractEventLoop, kind: str, ids: set[int], fetch
     _spawn(loop, run)
 
 
+def fetch_home_orders(loop: asyncio.AbstractEventLoop, db: Session, res, s: dict) -> None:
+    """Look up the home market's sell orders for what this build buys (in the background),
+    so every bought item can be checked against the Fountain market."""
+    from app.services import market as market_svc
+    want = supply.home_wanted(db, set(res.before.need) | set(res.plan.buy), s)
+    _fetch_once(loop, "homedepth", want, lambda mine: market_svc.refresh_home_depth(mine))
+
+
 def fetching() -> bool:
     """A background lookup the page started is still under way."""
     return any(_fetching.values())
