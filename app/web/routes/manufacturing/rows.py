@@ -132,6 +132,8 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _cycle(db, data, type_id)
     if form.get("price"):
         _cycle(db, data, type_id, price_only=True)
+    if str(form.get("source", "")) in supply.ITEM_CYCLE:
+        _set_source(db, data, type_id, str(form.get("source")))
     if "buy" in form:
         buy = set(data["buy"])
         if form.get("buy") == "1" and type_id not in buy:
@@ -153,6 +155,25 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="plan")
+
+
+def _set_source(db: Session, data: dict, type_id: int, src: str) -> None:
+    """Price one item a set way (JBV, market depth, depth + shipping) in one go, where the
+    per-item button steps through them. A made item is switched to buy; the price choice is
+    kept for the item (every build), build-or-buy is this build's."""
+    s = mfg.settings(db)
+    srcs = dict(s.get("item_sources") or {})
+    srcs[str(type_id)] = src
+    if type_id in mfg.recipes(db):
+        group = supply.groups_for(db, {type_id}).get(type_id, "")
+        never = supply.rule_hit(s.get("never_build") or [], type_id, group,
+                                mfg.names(db, {type_id}).get(type_id, ""))
+        buy = set(data["buy"])
+        if not never and type_id not in buy:
+            _count_buys(db, [type_id])
+            buy.add(type_id)
+            data["buy"] = sorted(buy)
+    mfg.save_settings(db, {"item_sources": srcs})
 
 
 def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> None:

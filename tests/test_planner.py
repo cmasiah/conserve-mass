@@ -25,7 +25,7 @@ def _no_market_history(monkeypatch):
         return 0
     monkeypatch.setattr(planner_jobs, "ensure_volumes", nothing)
 
-PAGES = ["planner_build.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+PAGES = ["planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
 
 
 def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
@@ -153,10 +153,12 @@ def test_planner_pages_follow_the_ore_text_and_hover_rules():
         assert not re.search(r'<p[ >]|<ol>', src) and "tip-body" not in src, name
         for m in re.finditer(r"<table([^>]*)>", src):
             assert "sortable" in m.group(1) or "data-nosort" in m.group(1), name
-    css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "css" / "planner-ore.css").read_text(), flags=re.S)
-    css = re.sub(r"@media[^{]*\{", "", css)
-    sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
-    assert sels and all(re.match(r"^\.ore-hud(\s|$|[.:\[])", s) for s in sels)
+    for sheet in ("planner-ore.css", "plan-ore.css"):
+        css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "css" / sheet).read_text(), flags=re.S)
+        css = re.sub(r"@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+        css = re.sub(r"@media[^{]*\{", "", css)
+        sels = [s.strip() for b in re.findall(r"([^{}]+)\{", css) for s in b.split(",") if s.strip()]
+        assert sels and all(re.match(r"^\.ore-hud(\s|$|[.:\[])", s) for s in sels), sheet
 
 
 def _ctx(seeded, ids):
@@ -305,3 +307,90 @@ def test_synced_jobs_keep_what_the_game_charged(seeded):
         "runs": 3, "status": "active", "cost": 1234.5, "start_date": "2026-12-19T00:00:00Z", "end_date": "2026-12-20T00:00:00Z"}])
     seeded.commit()
     assert seeded.get(IndustryJob, 77).cost == 1234.5
+
+
+# ------------------------------------------------------------------ the Plan tab
+
+def _model(page):
+    return json.loads(re.search(r'id="pn-model">(.*?)</script>', page, re.S).group(1))
+
+
+def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, seeded, monkeypatch):
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "10", "te": "20"})
+    page = client.get("/industry/planner/plan").text
+    assert 'class="ore-hud pl plan"' in page and "plan-ore.css" in page and "/static/plan.js" in page
+    assert 'href="/industry/planner/plan" aria-pressed="true"' in page
+    for label in ("Profit", "Sells for", "Costs", "Still to buy"):
+        assert f'k-l">{label}</span>' in page
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    lad = planner.ladder(res, data)
+    from app.web.templating import templates
+    assert templates.env.filters["isk"](lad["profit"]) in page
+    m = _model(page)
+    T = m["tiles"]
+    # both products, each with what it takes itself: the hulls take 20 plates, the plates their own gel
+    assert m["finals"] == [f"f{HULL}", f"f{PART}"]
+    assert T[f"f{HULL}"]["takes"][str(PART)] == 20 and T[f"f{HULL}"]["chan"] == "contract"
+    assert set(T[f"f{PART}"]["takes"]) == {str(TRIT), str(GEL)}
+    # one tile per item for the whole build: the gel is rolled up over the hulls' plates and the plates sold
+    gel = T[str(GEL)]
+    assert gel["kind"] == "made" and set(gel["share"]) == {str(HULL), str(PART)}
+    assert abs(sum(gel["share"].values()) - gel["qty"]) <= 1
+    assert gel["takes"] and all(k in T for k in gel["ins"])
+    assert T[str(PART)]["made"] and not T[str(TRIT)]["made"] and T[str(TRIT)]["source"] in ("buy", "depth", "depth+ship")
+    assert [h["name"] for h in T[str(PART)]["hubs"]][0] == "AC2E-3" and T[str(PART)]["hubs"][0]["cur"]
+    # the same build list as the Build tab, with the sale channel and the copy cost on it
+    for tab in ("/industry/planner/plan", "/industry/planner"):
+        p = client.get(tab).text
+        assert 'action="/industry/planner/add"' in p and 'name="channel"' in p and "BPC a run" in p, tab
+    # today's Manufacturing page is untouched
+    old = client.get("/industry/manufacturing").text
+    assert "Naglfar" in old and "Product Tree" in old and "pn-model" not in old
+
+
+def test_plan_tab_with_nothing_on_the_list_offers_the_add_box(client, seeded, monkeypatch):
+    _setup(seeded, monkeypatch)
+    page = client.get("/industry/planner/plan").text
+    assert "Start a plan" in page and 'id="pl-q"' in page and "pn-model" not in page
+
+
+def test_a_price_choice_is_set_in_one_click(client, seeded, monkeypatch):
+    """The Plan menu sets JBV / Depth / Depth + Shipping straight away (the tree button steps
+    through them): a made item becomes a bought one, a raw one only changes its price."""
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    step = "/industry/manufacturing/step/%d"
+
+    def now():
+        seeded.expire_all()
+        return mfg.project_data(mfg.draft(seeded)), mfg.settings(seeded).get("item_sources") or {}
+    r = client.post(step % PART, data={"csrf": csrf, "source": "depth+ship"}, headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    data, srcs = now()
+    assert PART in data["buy"] and srcs[str(PART)] == "depth+ship"
+    T = _model(client.get("/industry/planner/plan").text)["tiles"]
+    assert T[str(PART)]["kind"] == "buy" and T[str(PART)]["set_buy"] and T[str(PART)]["source"] == "depth+ship"
+    client.post(step % TRIT, data={"csrf": csrf, "source": "depth"})
+    data, srcs = now()
+    assert TRIT not in data["buy"] and srcs[str(TRIT)] == "depth"
+    client.post(step % TRIT, data={"csrf": csrf, "source": "anything else"})
+    assert now()[1][str(TRIT)] == "depth"
+    client.post(step % PART, data={"csrf": csrf, "buy": "0"})                 # Build it
+    data, _ = now()
+    assert PART not in data["buy"]
+    assert _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]["kind"] == "made"
+
+
+def test_changes_made_on_the_plan_tab_come_back_to_it(client, seeded, monkeypatch):
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    plan = {"Referer": "http://testserver/industry/planner/plan"}
+    r = client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5"}, headers=plan, follow_redirects=False)
+    assert r.headers["location"] == "/industry/planner/plan"
+    r = client.post("/industry/planner/row/1", data={"csrf": csrf, "units": "7"}, headers=plan, follow_redirects=False)
+    assert r.headers["location"] == "/industry/planner/plan"
+    r = client.post("/industry/planner/row/1", data={"csrf": csrf, "delete": "1"}, follow_redirects=False)
+    assert r.headers["location"] == "/industry/planner"

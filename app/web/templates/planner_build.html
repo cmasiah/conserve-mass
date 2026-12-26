@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/planner_nav.html" import planner_nav %}
+{% from "partials/planner_list.html" import add_form, build_list with context %}
 {% block title %}Planner · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% macro ic(tid, size=20) -%}<img class="ore-ic" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" data-img-broken="hide">{%- endmacro %}
@@ -42,18 +43,7 @@
 {% endif %}
 
 {% if not sde.blueprints %}<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/manufacturing?tab=settings">Settings</a></div>{% else %}
-<form method="post" action="/industry/planner/add" class="ore-form pl-add" id="pl-add" autocomplete="off">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" id="pl-type">
-  <label class="ore-f ore-f-wide pl-search"><span>Item</span>
-    <input id="pl-q" type="search" placeholder="Apostle, Avalanche, Sylramic Fibers…" spellcheck="false">
-    <ul class="pl-results" id="pl-results" role="listbox" hidden></ul></label>
-  <label class="ore-f pl-f-s"><span id="pl-units-l">Quantity</span><input name="units" id="pl-units" value="1" inputmode="numeric"></label>
-  <label class="ore-f pl-f-s" id="pl-me-f"><span>ME</span><input name="me" id="pl-me" inputmode="numeric"></label>
-  <label class="ore-f pl-f-s" id="pl-te-f"><span>TE</span><input name="te" id="pl-te" inputmode="numeric"></label>
-  <label class="ore-check" id="pl-bpo-f"><input type="checkbox" name="bpo" value="1"> Original</label>
-  <button class="ore-preset" id="pl-go" disabled>Add</button>
-  <span class="pl-makes num dim" id="pl-makes" hidden></span>
-</form>
+{{ add_form() }}
 
 <details class="ore-drawer pl-targets" {{ 'open' if targets | selectattr('short') | list }}>
   <summary>Stock to keep · {{ targets | length }}{% set tshort = targets | selectattr('short') | list | length %}{% if tshort %} <i class="hv-pill hv-pill-front">{{ tshort }} short</i>{% elif targets %} <i class="hv-pill hv-pill-ok">Stocked</i>{% endif %}</summary>
@@ -78,34 +68,7 @@
   </div>
 </details>
 
-{% if data.rows %}
-<div class="ore-panel pl-list">
-<table class="ore-t" data-nosort>
-  <thead><tr><th>Item</th><th class="num">Amount</th><th class="num">ME</th><th class="num">TE</th><th>Blueprint</th><th class="num">Sale each</th><th>Sold</th><th></th></tr></thead>
-  <tbody>
-  {% for r in data.rows %}{% set rc = recipes.get(r.type_id) %}{% set rx = r.kind == 'reaction' %}{% set sv = (sell or {}).get(r.type_id) or {} %}
-  {% set runs = ((r.units + rc.units_per_run - 1) // rc.units_per_run) if rc else r.units %}
-  <tr>
-    <td>{{ ic(r.type_id) }} {{ names.get(r.type_id, r.type_id) }}{% if rx %} <i class="hv-pill">reaction</i>{% endif %}</td>
-    <td class="num"><form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input class="pl-n" name="units" value="{{ '{:,}'.format(runs if rx else r.units) }}" inputmode="numeric" aria-label="{{ 'Runs' if rx else 'Quantity' }}"></form>
-      {% if rx %}<span class="dim pl-u" {{ tc('Reaction job', [['Runs', '{:,}'.format(runs), ''], ['Makes', '{:,}'.format(runs * rc.units_per_run), 'units'], ['Per run', '{:,}'.format(rc.units_per_run), 'units'], ['Per job', '{:,}'.format(s.reaction_runs), 'runs max']]) }}>runs · {{ '{:,}'.format(runs * rc.units_per_run) }} u</span>{% endif %}</td>
-    <td class="num">{% if rx %}<span class="dim">—</span>{% else %}<form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input class="pl-n pl-n-s" name="me" value="{{ r.me }}" inputmode="numeric" aria-label="ME"></form>{% endif %}</td>
-    <td class="num">{% if rx %}<span class="dim">—</span>{% else %}<form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input class="pl-n pl-n-s" name="te" value="{{ r.te }}" inputmode="numeric" aria-label="TE"></form>{% endif %}</td>
-    <td>{% if rx %}<span class="dim">Formula</span>{% else %}<form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="bpo" value="{{ '0' if r.bpo else '1' }}"><button class="ore-chip {{ '' if r.bpo else 'dim' }}" data-tip="Switch copy / original">{{ 'Original' if r.bpo else 'Copy' }}</button></form>{% endif %}</td>
-    <td class="num"><form method="post" action="/industry/manufacturing/note" class="pl-inline" data-post data-auto><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
-      <input class="pl-n pl-n-w {{ 'warn' if not sv.gross }}" name="value" value="{{ sv.gross | isk if sv.gross else '' }}" placeholder="set price" aria-label="Sale price"
-        {{ tc('Sale price', [['Each', sv.gross | isk if sv.gross else '—', sv.source or ''], ['After fees', sv.net | isk if sv.net else '—', ''], ['Jita sell', sv.market | isk if sv.market else '—', '']]) }}></form></td>
-    <td><i class="hv-pill {{ 'hv-pill-ok' if sv.channel in ('contract', 'jbv') }}">{{ {'contract': 'Contract', 'jbv': 'Corp JBV', 'fountain': 'Fountain', 'jita': 'Jita', 'best': 'Best market'}.get(sv.channel, 'Market') }}</i></td>
-    <td class="num"><form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="delete" value="1"><button class="ore-chip dim" aria-label="Remove">✕</button></form></td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% endif %}
+{{ build_list() }}
 
 {% if res is defined and res %}
 {% set L = ladder %}{% set su = slot_use %}

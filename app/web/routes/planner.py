@@ -3,6 +3,7 @@ as it is). Both pages work on the same build and the same engine (mfg.compute), 
 costs the same in either; only this page holds back what your started builds still need.
 
     /industry/planner              Build: the order on your list, as money, one tree and waves
+    /industry/planner/plan         Plan: is it worth building, and the tree you work from
     /industry/planner/reactions    Reactions: which reactions to run in your slots
     /industry/planner/window       Window: long jobs for a hub that opens once a month
     /industry/planner/finder       Finder: what else is worth building
@@ -22,7 +23,7 @@ from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
 from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner
 from app.web.routes.manufacturing.money import _shop_sections
-from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _prefer
+from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _picks, _plan_view, _prefer
 from app.web.templating import flash, render
 
 BASE = "/industry/planner"
@@ -30,7 +31,12 @@ router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bin
 PRICE_MAX_AGE_H = 1
 
 
-def _back(tab: str = "") -> RedirectResponse:
+def _back(tab: str = "", request: Request | None = None) -> RedirectResponse:
+    """Back to a Planner page. A save made from the Plan tab goes back to the Plan tab."""
+    if request is not None and not tab:
+        came = (request.headers.get("referer") or "").split("?")[0].split("#")[0].rstrip("/")
+        if came.endswith(BASE + "/plan"):
+            tab = "plan"
     return RedirectResponse(BASE + (f"/{tab}" if tab else ""), status_code=303)
 
 
@@ -163,6 +169,92 @@ def _build_page(loop, request: Request, db: Session):
     return render(request, "planner_build.html", **ctx)
 
 
+# ------------------------------------------------------------------ the Plan page
+
+@router.get("/plan")
+async def plan_page(request: Request, db: Session = Depends(get_db)):
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(_plan_page, loop, request, db)
+
+
+def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict) -> dict:
+    """What the Plan tree is drawn from: every item once (planner.merged_tree), with what
+    each one takes of its inputs, where it stands, and the choices that can be set on it."""
+    tree = planner.merged_tree(res, data, rec)
+    takes: dict[str, dict[str, int]] = {}
+    for st in res.before.steps:
+        acc = takes.setdefault(f"f{st.type_id}" if st.row is not None else str(st.type_id), {})
+        for m, n in st.materials.items():
+            acc[str(m)] = acc.get(str(m), 0) + n
+    rows = {r["type_id"]: r for r in view["rows"]}
+    never = res.never or set()
+    every = [x for lv in tree["levels"] for x in lv] + tree["buys"]
+    cats = supply.categories_for(db, {x["type_id"] for x in every})
+    tiles: dict[str, dict] = {}
+    for t in every:
+        tid, r = t["type_id"], rows.get(t["type_id"]) or {}
+        det = res.price_detail.get(tid) or {}
+        hub = hub_cmp.get(tid) if t["kind"] != "buy" else None
+        side, ship = supply.source_for(s, cats.get(tid), tid)
+        tiles[t["key"]] = {
+            "key": t["key"], "id": tid, "name": t["name"], "kind": t["kind"], "act": t["activity"],
+            "qty": t["qty"], "have": t["have"], "short": t["short"],
+            "coming": int(res.plan.from_jobs.get(tid, 0)) if t["kind"] != "final" else 0,
+            "ins": [str(x) for x in t["ins"]], "takes": takes.get(t["key"], {}),
+            "share": {str(k): v for k, v in t["share"].items()},
+            "price": t["price"], "src": t["src"], "fixed": bool(det.get("fixed")),
+            "source": side + ("+ship" if ship else ""),
+            "chan": (res.sell.get(tid) or {}).get("channel") if t["kind"] == "final" else None,
+            "moved": bool(hub and hub.get("moved")) and tid not in (res.auto_in or set()),
+            "made": tid in rec, "never": tid in never, "set_buy": t["set_buy"],
+            "where": r.get("where", ""), "who": [c["name"] for c in r.get("chars", [])],
+            "picked": r.get("picked"),
+            "who_opts": [{"id": o["id"], "name": o["name"], "on": o["on"]} for o in r.get("options", [])],
+            "hubs": [{"id": o["system_id"], "name": o["name"], "delta": o["delta"], "cur": o["current"],
+                      "home": o["default"], "ok": o["structure"], "plan": o["planning"]}
+                     for o in (hub["options"] if hub else [])]}
+    return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
+
+
+def _plan_page(loop, request: Request, db: Session):
+    s = mfg.settings(db)
+    st = sde.status(db)
+    row, data = _draft(db)
+    held = planner.reserved(db)
+    ctx = {"tab": "plan", "s": s, "sde": st, "data": data, "now": utcnow(),
+           "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
+           "recipes": {r["type_id"]: mfg.recipes(db).get(r["type_id"]) for r in data["rows"]},
+           "stockpiles": supply.stockpiles(db), "stock_choice": supply.stock_choice(data)}
+    stale: set[int] = set()
+    deep: set[int] = set()
+    if data["rows"] and st.get("blueprints"):
+        data["_reserved"] = held                       # this page only: never saved with the build
+        res = mfg.compute(db, data, compare_split=False)
+        rec = mfg.recipes(db)
+        slots = mfg_slots.plan_slots(
+            db, res.plan, res.names, set(data.get("slot_off") or []),
+            {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
+            reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
+            ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
+        hub_cmp = {c["type_id"]: c for c in mfg.hub_compare(db, res, data)}
+        view = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
+        units: dict[int, int] = {}
+        for r in data["rows"]:
+            units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+        ctx.update(res=res, ladder=planner.ladder(res, data), sell=res.sell, slots=slots, units=units,
+                   model=_plan_model(db, s, res, data, rec, view, hub_cmp),
+                   jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
+        from datetime import timedelta
+        stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
+        deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
+        ctx["pricing"] = bool(stale or deep)
+    db.commit()
+    _refresh_prices(loop, stale)
+    if deep:
+        _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
+    return render(request, "planner_plan.html", **ctx)
+
+
 @router.get("/item")
 def item(type_id: int, db: Session = Depends(get_db)):
     """What the add box needs to know about an item: its defaults, and for a reaction what a
@@ -193,7 +285,7 @@ async def add(request: Request, db: Session = Depends(get_db)):
     rec = mfg.recipes(db).get(type_id or 0)
     if rec is None:
         flash(request, "Pick an item from the list first.", "error")
-        return _back()
+        return _back(request=request)
     row, data = _draft(db)
     n = _units(form.get("units")) or 1
     units = n * rec.units_per_run if rec.activity == "reaction" else n
@@ -201,7 +293,7 @@ async def add(request: Request, db: Session = Depends(get_db)):
                 form.get("bpo") == "1")
     mfg.save_project_data(row, data)
     db.commit()
-    return _back()
+    return _back(request=request)
 
 
 @router.post("/row/{i}")
@@ -230,7 +322,7 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
         r["runs_per_job"] = mfg.row_runs(r) if not r.get("bpo") else None
     mfg.save_project_data(row, data)
     db.commit()
-    return _back()
+    return _back(request=request)
 
 
 @router.post("/start")

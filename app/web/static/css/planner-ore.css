@@ -42,6 +42,7 @@
 .ore-hud .pl-n-s { width: 3.4rem; }
 .ore-hud .pl-n-w { width: 8.5rem; }
 .ore-hud .pl-n.warn { border-color: var(--amber); }
+.ore-hud .pl-sel { padding: .28rem .4rem; max-width: 9.5rem; }
 .ore-hud .pl-u { margin-left: .4rem; font-size: .8rem; white-space: nowrap; }
 
 /* Two columns under the KPIs */

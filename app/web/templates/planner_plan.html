@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/planner_nav.html" import planner_nav %}
+{% from "partials/planner_list.html" import add_form, build_list with context %}
+{% block title %}Plan · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/plan-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+<div class="ore-hud pl plan" id="live">
+<header class="ore-head"><h1>Planner</h1><span class="ore-sub">plan · tree · choices</span>
+  <span class="ore-r">{{ planner_nav('plan') }}<a class="ore-preset small" href="/industry/manufacturing">Manufacturing</a></span></header>
+
+{% if not sde.blueprints %}
+<div class="ore-panel"><span class="ore-empty">Blueprint data is not loaded yet. Load it on the Manufacturing page first.</span></div>
+{% elif not data.rows %}
+<div class="ore-panel pn-start">
+  <h2>Start a plan</h2>
+  {{ add_form() }}
+</div>
+{% else %}
+{% set L = ladder %}{% set sc = stock_choice %}
+{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
+{% set jobs_on = data.get('use_jobs', True) %}
+
+{#- The answer first: is it worth building. -#}
+<div class="ore-kpis pn-kpis">
+  <div class="ore-kpi pn-verdict" {{ tc('Profit', [['Sale', L.sale | isk, ''], ['All costs', L.cost | isk, ''], ['Margin', ('%.1f' | format(L.margin) ~ '%') if L.margin is not none else '—', 'over cost'], ['Each', L.each | isk if L.each is not none else '—', '']]) }}>
+    <span class="k-l">Profit</span>
+    <span class="k-v {{ 'neg' if L.profit is not none and L.profit < 0 else ('dim' if L.profit is none else 'pos') }}">{{ L.profit | isk if L.profit is not none else '—' }}{% if L.margin is not none %}<small>{{ '%.1f' | format(L.margin) }}%</small>{% endif %}</span>
+    <span class="k-m">{% if L.unpriced %}<i class="hv-pill hv-pill-front">{{ L.unpriced | length }} without a sale price</i>{% endif %}</span>
+  </div>
+  <div class="ore-kpi" {{ tc('Sells for', [['Whole build', L.sale | isk, L.units ~ ' to sell']]) }}>
+    <span class="k-l">Sells for</span><span class="k-v">{{ L.sale | isk if L.sale else '—' }}</span><span class="k-m"></span></div>
+  {% set cs = namespace(rows=[]) %}{% for st in L.steps if st.isk %}{% set cs.rows = cs.rows + [[st.label, st.isk | isk, '']] %}{% endfor %}
+  <div class="ore-kpi" {{ tc('Costs', cs.rows) }}>
+    <span class="k-l">Costs</span><span class="k-v">{{ L.cost | isk }}</span><span class="k-m"></span></div>
+  <div class="ore-kpi" {{ tc('Still to buy', [['Materials', res.material_cost | isk, res.plan.buy | length ~ ' items'], ['From stock', (res.material_cost_before - res.material_cost) | isk, 'already yours'], ['Job fees', res.job_cost | isk, 'still to pay'], ['Cash needed', L.to_spend | isk, '']]) }}>
+    <span class="k-l">Still to buy</span><span class="k-v">{{ res.material_cost | isk }}</span>
+    <span class="k-m"><i class="hv-pill">{{ made_n }} to make</i><i class="hv-pill">{{ jobs_n }} jobs</i></span></div>
+</div>
+
+{#- The build list: folded away once there is a plan, one click to change it. -#}
+<details class="ore-panel pn-fold" id="pn-list">
+  <summary><b>Build list</b>
+    <span class="pn-chips">{% for tid, n in units.items() %}<i class="hv-pill">{{ '{:,}'.format(n) }} × {{ names.get(tid, tid) }}</i>{% endfor %}</span>
+    <span class="pn-hint">Add or change</span></summary>
+  <div class="pn-fold-b">
+    {{ add_form() }}
+    {{ build_list() }}
+  </div>
+</details>
+
+{#- What the plan counts as already yours. One line; the choices sit behind Change. -#}
+<div class="ore-panel pn-stock">
+  <b>Stockpile usage</b>
+  <span class="pn-stock-now">
+    {% if sc.mode == 'none' %}<i class="hv-pill hv-pill-front">Counting nothing</i>
+    {% elif sc.mode == 'pasted' %}<i class="hv-pill hv-pill-front">Manual input only</i>
+    {% elif not stockpiles %}<i class="hv-pill">No watched places</i>
+    {% else %}<i class="hv-pill hv-pill-ok">{{ n_on }} of {{ stockpiles | length }} places</i>{% endif %}
+    <i class="hv-pill {{ 'hv-pill-ok' if jobs_on else 'hv-pill-front' }}">{{ 'Running jobs counted' if jobs_on else 'Running jobs left out' }}</i>
+  </span>
+  <details class="pn-pop" id="pn-stock-pop"><summary class="ore-chip">Change</summary>
+    <form method="post" action="/industry/manufacturing/stock" class="pn-pop-b" data-post data-auto>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <span class="pn-pop-l">Count</span>
+      {% for v, label in [('watched', 'Watched stockpiles'), ('pasted', 'Manual input only'), ('none', 'Nothing')] %}
+      <label class="ore-check"><input type="radio" name="stock_mode" value="{{ v }}" {{ 'checked' if sc.mode == v }}> {{ label }}</label>{% endfor %}
+      {% if sc.mode == 'watched' and stockpiles %}
+      <span class="pn-pop-l">Places</span>
+      <input type="hidden" name="places" value="{{ stockpiles | map(attribute='id') | join(',') }}">
+      {% for w in stockpiles %}
+      <label class="ore-check"><input type="checkbox" name="place" value="{{ w.id }}" {{ 'checked' if w.id not in sc.off }}> {{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</label>{% endfor %}
+      {% endif %}
+      <span class="pn-pop-l">Running jobs</span>
+      <input type="hidden" name="use_jobs" value="0">
+      <label class="ore-check"><input type="checkbox" name="use_jobs" value="1" {{ 'checked' if jobs_on }}> Count jobs already running</label>
+    </form>
+  </details>
+</div>
+
+{#- The tree. plan.js draws it from the model below. -#}
+<div class="ore-panel pn-tree-p">
+  <div class="pl-th">
+    <h2>Plan</h2>
+    <span class="ore-seg" id="pn-view" role="group" aria-label="View">
+      <button type="button" class="ore-seg-b" data-view="all" aria-pressed="true">Everything together</button>
+      <button type="button" class="ore-seg-b" data-view="one" aria-pressed="false">One at a time</button>
+    </span>
+    <span class="ore-seg" id="pn-which" role="group" aria-label="Product" hidden></span>
+    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-buy"></i>To buy<i class="pn-k s-set"></i>Set by you</span>
+  </div>
+  <div class="pn-tree" id="pn-tree" data-csrf="{{ csrf }}"></div>
+  <div class="pn-foot">
+    <span class="dim">Click a tile to open what it takes. Right-click it, or use its dots, to change it.</span>
+    <a class="ore-preset" href="/industry/planner#pl-gate">Next: buy list and waves</a>
+  </div>
+</div>
+<script type="application/json" id="pn-model">{{ model | tojson }}</script>
+{% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+<script src="/static/planner.js?v={{ ASSET_V }}"></script>
+<script src="/static/plan.js?v={{ ASSET_V }}"></script>
+{% endblock %}
