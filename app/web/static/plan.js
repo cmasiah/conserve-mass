@@ -34,6 +34,18 @@
     const a = Math.abs(v);
     return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(a < 100 ? 2 : 0);
   };
+  // How well typed letters match a name: the whole text at the start, at a word start,
+  // anywhere, or just the letters in order (0 = no match). Nothing typed matches everything.
+  const fuzzy = (typed, name) => {
+    const a = typed.toLowerCase(), b = name.toLowerCase();
+    if (!a) return 1;
+    const at = b.indexOf(a);
+    if (at === 0) return 5;
+    if (at > 0) return /[\s\-_.']/.test(b[at - 1]) ? 4 : 3;
+    let i = 0;
+    for (const ch of b) if (ch === a[i]) i++;
+    return i === a.length ? 2 : 0;
+  };
   const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
 
@@ -59,13 +71,15 @@
     const jobs = t.qty ? Math.min(100 - stock, t.coming * 100 / t.qty) : 0;
     const rows = [['Need', n(t.qty), 'in all'], ['In stock', n(t.have), ''], ['Building', n(t.coming), 'running jobs'],
                   ['Still short', n(t.short), t.kind === 'buy' ? 'to buy' : 'to make'], ['Price each', isk(t.price), t.src]];
+    if (t.at) rows.push([t.act === 'reaction' ? 'Reacted in' : 'Built in', t.at, t.moved ? 'your choice' : 'automatic']);
     const el = document.createElement('div');
-    el.className = `pn-tile k-${t.kind} s-${cls}${isSet(t) ? ' is-set' : ''}${st.open.has(path) ? ' is-open' : ''}`;
+    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${st.open.has(path) ? ' is-open' : ''}`;
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
     el.setAttribute('role', 'button'); el.setAttribute('aria-expanded', st.open.has(path) ? 'true' : 'false');
     el.dataset.tipHead = t.name; el.dataset.tipRows = JSON.stringify(rows);
     el.innerHTML = `<img class="ore-ic" src="/img/types/${t.id}/icon?size=64" width="32" height="32" alt="" loading="lazy" data-img-broken="hide">
       <span class="pn-n">${esc(t.name)}</span>
+      ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
       <span class="pn-l num"><b>${n(qty)}</b><span class="pn-s">${esc(text)}</span></span>
       ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs" style="width:${jobs}%"></i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
@@ -115,9 +129,6 @@
     tree.textContent = '';
     for (const b of document.querySelectorAll('#pn-view [data-view]')) b.setAttribute('aria-pressed', b.dataset.view === st.view ? 'true' : 'false');
     $('#pn-view').hidden = finals.length < 2;
-    const which = $('#pn-which');
-    which.hidden = st.view !== 'one';
-    which.innerHTML = finals.map(f => `<button type="button" class="ore-seg-b" data-which="${f}" aria-pressed="${f === st.which}">${esc(T[f].name)}</button>`).join('');
     const column = (f, keys, one) => {
       const col = document.createElement('section'); col.className = 'pn-col';
       col.innerHTML = '<div class="pn-top"></div><div class="pn-bus"></div><div></div>';
@@ -129,10 +140,25 @@
       if (keys.length) row(host, keys.map(k => [k, T[f].takes[k] || 0]), 'c' + f, one ? f : null, animate);
       else host.outerHTML = '<span class="pn-none">Nothing only this one takes</span>';
     };
+    if (st.view === 'one' && finals.length > 1) {
+      // every product as a tile; the picked one is lit and everything it takes hangs under it
+      const f = st.which, one = document.createElement('section');
+      one.className = 'pn-col pn-one';
+      one.innerHTML = '<div class="pn-strip" role="tablist" aria-label="Product"></div><div class="pn-bus"></div><div></div>';
+      tree.append(one);
+      for (const k of finals) {
+        const el = tile(k, 'p' + k, T[k].qty);
+        el.classList.add('is-pick'); el.classList.toggle('is-picked', k === f);
+        el.setAttribute('role', 'tab'); el.setAttribute('aria-selected', k === f ? 'true' : 'false'); el.removeAttribute('aria-expanded');
+        $('.pn-strip', one).append(el);
+      }
+      const keys = T[f].ins.filter(k => T[k]);
+      if (keys.length) row(one.lastElementChild, keys.map(k => [k, T[f].takes[k] || 0]), 'c' + f, f, animate);
+      return;
+    }
     const cols = document.createElement('div'); cols.className = 'pn-cols'; tree.append(cols);
-    if (st.view === 'one' || finals.length < 2) {
-      const f = finals.length < 2 ? finals[0] : st.which;
-      column(f, T[f].ins.filter(k => T[k]), finals.length > 1);
+    if (finals.length < 2) {
+      column(finals[0], T[finals[0]].ins.filter(k => T[k]), false);
       return;
     }
     // Everything together: under each product what only it takes; then what some share and
@@ -158,6 +184,10 @@
   // ---- open and close
   function toggle(el) {
     const path = el.dataset.path;
+    if (el.classList.contains('is-pick')) {            // the product row of "one at a time"
+      if (el.dataset.key !== st.which) { st.which = el.dataset.key; save(); draw(false); }
+      return;
+    }
     if (el.classList.contains('is-whole')) return;
     // a product among the others: a click shows it alone, with everything it takes
     if (el.classList.contains('k-final')) { st.view = 'one'; st.which = el.dataset.key; save(); draw(false); return; }
@@ -171,7 +201,7 @@
     }
     st.open.add(path); save();
     el.classList.add('is-open'); el.setAttribute('aria-expanded', 'true');
-    sub(el.parentElement, el, el.closest('.pn-col') && st.view === 'one' ? st.which : null, true);
+    sub(el.parentElement, el, el.closest('.pn-one') ? st.which : null, true);
   }
 
   // ---- the change menu: the app's own choices, one click each
@@ -207,18 +237,40 @@
     if (t.hubs.length) {
       h += `<div class="pn-menu-l">${t.act === 'reaction' ? 'React in' : 'Build in'}</div>`;
       for (const o of t.hubs) {
-        const note = o.cur ? 'now' : !o.ok ? 'no structure' : (o.delta > 0 ? '+' : o.delta < 0 ? '−' : '') + isk(Math.abs(o.delta));
+        const idx = (o.idx * 100).toFixed(2) + '%';
+        const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : !o.delta ? 'same cost' : (o.delta > 0 ? '+' : '−') + isk(Math.abs(o.delta)));
         h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.delta < 0 ? 'pos' : '');
       }
     }
     if (t.who_opts.length) {
-      h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }]);
-      for (const o of t.who_opts) h += opt(o.name, t.picked === o.id, ['/industry/manufacturing/assign', { type_id: t.id, character_id: o.id }], o.on && !t.picked ? 'now' : '');
+      // Automatic, or one pilot from a short list you narrow by typing (never a wall of names)
+      const mine = t.who_opts.find(o => o.id === t.picked);
+      h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }], t.picked ? '' : t.who.slice(0, 2).join(', '));
+      if (mine) h += opt(mine.name, true, ['/industry/manufacturing/assign', { type_id: t.id, character_id: mine.id }]);
+      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group"></div></div>`;
     }
     menu = document.createElement('div');
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;
     menu.dataset.path = el.dataset.path;
     root.append(menu);
+    const q = menu.querySelector('.pn-who-q');
+    if (q) {
+      const list = menu.querySelector('.pn-who-l');
+      const fill = () => {
+        const hits = t.who_opts.filter(o => o.id !== t.picked).map(o => [fuzzy(q.value.trim(), o.name), o]).filter(x => x[0] > 0)
+          .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name));
+        list.innerHTML = hits.map(([, o]) => opt(o.name, false, ['/industry/manufacturing/assign', { type_id: t.id, character_id: o.id }])).join('')
+          || '<div class="pn-menu-n">No pilot matches</div>';
+        list.scrollTop = 0;
+      };
+      q.addEventListener('input', fill);
+      q.addEventListener('keydown', e => {
+        const first = list.querySelector('.pn-opt');
+        if (e.key === 'Enter' && first) { e.preventDefault(); send(first); }
+        else if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); }
+      });
+      fill();
+    }
     el.classList.add('is-menu');
     // inside the page, never off the screen
     const r = root.getBoundingClientRect(), w = menu.offsetWidth, hh = menu.offsetHeight;
@@ -266,9 +318,8 @@
   root.addEventListener('click', e => {
     const b = e.target.closest('.pn-menu .pn-opt');
     if (b) { send(b); return; }
-    const v = e.target.closest('#pn-view [data-view]'), w = e.target.closest('#pn-which [data-which]');
+    const v = e.target.closest('#pn-view [data-view]');
     if (v) { st.view = v.dataset.view; save(); draw(false); }
-    else if (w) { st.which = w.dataset.which; save(); draw(false); }
   });
   document.addEventListener('click', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.pn-dots, [data-change]')) closeMenu(); });
   document.addEventListener('keydown', e => {

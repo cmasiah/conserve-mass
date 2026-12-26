@@ -15,7 +15,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BASE, BUILD_KEYS, _back, _mine
+from app.web.routes.manufacturing._common import BASE, BUILD_KEYS, _back, _int, _mine
 
 router = APIRouter()
 
@@ -41,6 +41,32 @@ def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
     row = mfg.draft(db)
     data = mfg.project_data(row)
     data["haul_hidden"] = hidden == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="haul")
+
+
+@router.post("/haul/buy")
+async def haul_buy(request: Request, db: Session = Depends(get_db)):
+    """Buy instead of hauling: leave these items where they are (one place) and buy that much
+    more, or (on=0) count them again. Kept with the build, per item and place."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    site = _int(form.get("site_id"))
+    types = {v for v in (_int(x) for x in form.getlist("type_id")) if v}
+    if not site or not types:
+        return _back(request, anchor="haul")
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    chosen = {str(t): [int(x) for x in v] for t, v in (data.get("no_haul") or {}).items()}
+    for t in types:
+        at = set(chosen.get(str(t), []))
+        (at.add if str(form.get("on", "1")) == "1" else at.discard)(site)
+        if at:
+            chosen[str(t)] = sorted(at)
+        else:
+            chosen.pop(str(t), None)
+    data["no_haul"] = chosen
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="haul")

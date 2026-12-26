@@ -958,6 +958,7 @@ class Result:
     bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
     unpriced: list = None              # products on the list with no sale price (type ids)
     jobs_elsewhere: int = 0            # running jobs for this build's items outside your hubs (not counted)
+    no_haul: list = None               # stock left where it is and bought instead: [{type_id, name, site_id, label, system, qty}]
     home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
@@ -1404,6 +1405,10 @@ def _compute(db: Session, data: dict) -> Result:
                     take = min(d[t], held[t])
                     d[t] -= take
                     held[t] -= take
+    # "Buy instead": stock you chose to leave where it is, per item and place. It is not
+    # counted for this build, so the plan buys that much more.
+    no_haul = {int(t): {int(x) for x in v} for t, v in (data.get("no_haul") or {}).items()}
+    left_there: dict[tuple[int, int], int] = {}
     for (w, st), d in chosen_sites.items():
         home = not site or st in homes
         for t, n in d.items():
@@ -1411,6 +1416,8 @@ def _compute(db: Session, data: dict) -> Result:
                 on_hand[t] = on_hand.get(t, 0) + n
                 if site:
                     at_home[st][t] = at_home[st].get(t, 0) + n
+            elif st in no_haul.get(t, ()):
+                left_there[(t, st)] = left_there.get((t, st), 0) + n
             else:
                 o = others.setdefault(st, {})
                 o[t] = o.get(t, 0) + n
@@ -1537,6 +1544,7 @@ def _compute(db: Session, data: dict) -> Result:
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         item_site=item_site, window=win if win and win["hub"] in hub_by_id else None,
+        no_haul=_left_there(db, left_there, no_haul, tinfo),
         hauls=supply.haul_lists(db, moves, price, {k: v.name for k, v in tinfo.items()}, site_places,
                                 feeds=feeds)
         + supply.haul_lists(db, after, price, {k: v.name for k, v in tinfo.items()}, {}, stage="after",
@@ -1547,6 +1555,19 @@ def _compute(db: Session, data: dict) -> Result:
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
+
+
+def _left_there(db: Session, left: dict[tuple[int, int], int], chosen: dict[int, set[int]], tinfo: dict) -> list[dict]:
+    """The "buy instead" choices of a build, for the page: what is left where, newest stock
+    count beside it (0 when that place no longer holds any)."""
+    if not chosen:
+        return []
+    info = supply.site_info(db, {st for sts in chosen.values() for st in sts})
+    nm = names(db, set(chosen) - set(tinfo))
+    out = [{"type_id": t, "name": tinfo[t].name if t in tinfo else nm.get(t, str(t)), "site_id": st,
+            "label": (info.get(st) or {}).get("name", str(st)), "system": (info.get(st) or {}).get("system", ""),
+            "qty": left.get((t, st), 0)} for t, sts in chosen.items() for st in sts]
+    return sorted(out, key=lambda r: (r["system"], r["label"], r["name"]))
 
 
 # ------------------------------------------------------------------ where to build

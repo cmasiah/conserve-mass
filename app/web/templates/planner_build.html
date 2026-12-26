@@ -20,13 +20,36 @@
   {% if t.kind != 'final' %}<span class="meter {{ 'done' if t.have >= t.qty }}"><span style="width:{{ t.pct }}%"></span></span>{% endif %}
   {% if t.kind == 'made' or t.set_buy %}<form method="post" action="/industry/manufacturing/step/{{ t.type_id }}" data-post class="pl-bb">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cycle" value="1">
-    <button class="hv-pill {{ 'hv-pill-front' if t.kind == 'buy' else 'hv-pill-ok' }}" data-tip="Switch build / buy">{{ 'Buy' if t.kind == 'buy' else ('React' if t.activity == 'reaction' else 'Build') }}</button></form>{% endif %}
+    <button class="hv-pill {{ 'hv-pill-front' if t.kind == 'buy' else ('hv-pill-react' if t.activity == 'reaction' else 'hv-pill-ok') }}" data-tip="Switch build / buy">{{ 'Buy' if t.kind == 'buy' else ('React' if t.activity == 'reaction' else 'Build') }}</button></form>{% endif %}
 </div>
+{%- endmacro %}
+{#- What a haul or hand-over holds, for its hover: the first items and what each is for. -#}
+{% macro item_rows(items) -%}
+{%- set ns = namespace(rows=[]) -%}
+{%- for it in items[:8] -%}{%- set ns.rows = ns.rows + [[it.name, '{:,}'.format(it.qty), ('for ' ~ (it['for'][:2] | join(', ')) ~ (' +' ~ (it['for'] | length - 2) if it['for'] | length > 2 else '')) if it['for'] else '']] -%}{%- endfor -%}
+{%- if items | length > 8 -%}{%- set ns.rows = ns.rows + [['and ' ~ (items | length - 8) ~ ' more', '', '']] -%}{%- endif -%}
+{{- ns.rows | tojson -}}
+{%- endmacro %}
+{#- One haul: a line that opens into its items. Stock that would be hauled can be left where
+    it is and bought instead (not what a job here makes for a job elsewhere). -#}
+{% macro haul_row(h, label, pill, can_buy) -%}
+    <details class="pl-gx">
+      <summary class="pl-g" data-tip-head="{{ label }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {{ h.m3 | m3 }} · {{ h.value | isk }}" data-tip-rows='{{ item_rows(h['items']) }}' data-tip="{{ h.label }} → {{ h.to_label }} · {{ h.ship }}">
+        <i class="hv-pill {{ pill }}">{{ label }}</i><span>{{ h.label if h.how == 'local' else (h.system or h.label) }} → {{ h.to_label if h.how == 'local' else (h.to_system or h.to_label) }} · {{ h.m3 | m3 }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }}</span>
+        <button type="button" class="ore-chip" data-copy="{% for it in h['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></summary>
+      <table class="ore-t sortable" data-sort-key="planner-haul"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">For</th>{% if can_buy %}<th></th>{% endif %}</tr></thead>
+        <tbody>{% for it in h['items'] %}<tr><td class="pl-gx-n" data-v="{{ it.name }}" {{ tc(it.name, [['Units', '{:,}'.format(it.qty), ''], ['Value', it.value | isk, ''], ['Volume', it.m3 | m3, '']]) }}>{{ ic(it.type_id) }} {{ it.name }}</td><td class="num" data-v="{{ it.qty }}">{{ '{:,}'.format(it.qty) }}</td>
+          <td class="dim" data-v="{{ it['for'] | join(', ') }}">{{ it['for'][:3] | join(', ') }}{% if it['for'] | length > 3 %} +{{ it['for'] | length - 3 }}{% endif %}</td>
+          {% if can_buy %}<td class="num"><form method="post" action="/industry/manufacturing/haul/buy" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ it.type_id }}"><input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
+            <button class="ore-chip" {{ tc('Buy instead', [['Leaves', '{:,}'.format(it.qty), 'in ' ~ (h.system or h.label)], ['Buys', '{:,}'.format(it.qty), 'more']]) }}>Buy instead</button></form></td>{% endif %}</tr>{% endfor %}</tbody></table>
+      {% if can_buy and h['items'] | length > 1 %}<form method="post" action="/industry/manufacturing/haul/buy" class="pl-inline pl-gx-all" data-post><input type="hidden" name="csrf" value="{{ csrf }}">{% for it in h['items'] %}<input type="hidden" name="type_id" value="{{ it.type_id }}">{% endfor %}<input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
+        <button class="ore-chip">Buy all {{ h['items'] | length }} instead</button></form>{% endif %}
+    </details>
 {%- endmacro %}
 {% block content %}
 <div class="ore-hud pl" id="live">
 <header class="ore-head"><h1>Planner</h1><span class="ore-sub">build · cost · waves</span>
-  <span class="ore-r">{{ planner_nav('build') }}<a class="ore-preset small" href="/industry/manufacturing">Manufacturing</a></span></header>
+  <span class="ore-r"><a class="ore-preset small" href="/industry/manufacturing">Manufacturing</a>{{ planner_nav('build') }}</span></header>
 
 {% if started %}
 <div class="pl-started" aria-label="Started builds">
@@ -52,7 +75,7 @@
   <table class="ore-t sortable" data-sort-key="planner-targets">
     <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Keep</th><th class="num" data-sort="num">Have</th><th class="num" data-sort="num">In jobs</th><th class="num" data-sort="num">Held</th><th class="num" data-sort="num">Short</th><th data-nosort></th></tr></thead>
     <tbody>{% for t in targets %}
-      <tr><td data-v="{{ t.name }}">{{ ic(t.type_id) }} {{ t.name }}{% if t.reaction %} <i class="hv-pill">reaction</i>{% endif %}</td>
+      <tr><td data-v="{{ t.name }}">{{ ic(t.type_id) }} {{ t.name }}{% if t.reaction %} <i class="hv-pill hv-pill-react">reaction</i>{% endif %}</td>
         <td class="num" data-v="{{ t.keep }}"><form method="post" action="/industry/planner/targets" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ t.type_id }}">
           <input class="pl-n" name="keep" value="{{ '{:,}'.format(t.keep) }}" inputmode="numeric" aria-label="Keep"></form></td>
         <td class="num" data-v="{{ t.have }}">{{ '{:,}'.format(t.have) }}</td><td class="num dim" data-v="{{ t.coming }}">{{ '{:,}'.format(t.coming) if t.coming else '—' }}</td>
@@ -108,14 +131,23 @@
   <div class="pl-gate">
     {% if gate.buy_n %}<div class="pl-g"><i class="hv-pill hv-pill-front">Buy</i><span>{{ gate.buy_n }} items · {{ res.material_cost | isk }}</span>
       <button type="button" class="ore-chip" data-copy="{{ shopping }}" {{ tc('Shopping list', [['Buffer', '+' ~ ('%g' | format(buffer_pct)) ~ '%', 'rounded up'], ['Sections', gate.shop | length, '']]) }}>Copy list</button></div>{% endif %}
-    {% for h in gate.hauls %}<div class="pl-g" {{ tc('Haul', [['From', h.label, h.system], ['To', h.to_label, h.to_system], ['Volume', h.m3 | m3, h.ship], ['Value', h.value | isk, h['items'] | length ~ ' items']]) }}>
-      <i class="hv-pill hv-pill-front">Haul</i><span>{{ h.label if h.how == 'local' else (h.system or h.label) }} → {{ h.to_label if h.how == 'local' else (h.to_system or h.to_label) }} · {{ h.m3 | m3 }}</span>
-      <button type="button" class="ore-chip" data-copy="{% for it in h['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></div>{% endfor %}
-    {% for m in gate.moves %}<div class="pl-g"><i class="hv-pill hv-pill-front">Hand over</i><span>{{ m['from'] }} → {{ m['to'] }} · {{ m['items'] | length }} items</span>
-      <button type="button" class="ore-chip" data-copy="{% for it in m['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></div>{% endfor %}
+    {% for h in gate.hauls %}{{ haul_row(h, 'Haul', 'hv-pill-front', true) }}{% endfor %}
+    {% for b in res.no_haul or [] %}<div class="pl-g" {{ tc('Buying instead', [['Left in', b.label, b.system], ['Units there', '{:,}'.format(b.qty), 'not counted']]) }}>
+      <i class="hv-pill">Buying</i><span>{{ b.name }} · {{ '{:,}'.format(b.qty) }} left in {{ b.system or b.label }}</span>
+      <form method="post" action="/industry/manufacturing/haul/buy" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ b.type_id }}"><input type="hidden" name="site_id" value="{{ b.site_id }}"><input type="hidden" name="on" value="0">
+        <button class="ore-chip">Haul again</button></form></div>{% endfor %}
+    {% for m in gate.moves %}
+    <details class="pl-gx">
+      <summary class="pl-g" data-tip-head="Hand over · {{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }} · {{ m.site_label }}" data-tip-rows='{{ item_rows(m['items']) }}' data-tip="{{ m.how }}">
+        <i class="hv-pill hv-pill-front">Hand over</i><span>{{ m.from_label }} → {{ m.to_label }} · {{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }} · {{ m.system or m.site_label }}</span>
+        <button type="button" class="ore-chip" data-copy="{% for it in m['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></summary>
+      <table class="ore-t sortable" data-sort-key="planner-hand"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">For</th></tr></thead>
+        <tbody>{% for it in m['items'] %}<tr><td class="pl-gx-n" data-v="{{ it.name }}" {{ tc(it.name, [['Units', '{:,}'.format(it.qty), ''], ['Value', it.value | isk, ''], ['Volume', it.m3 | m3, '']]) }}>{{ ic(it.type_id) }} {{ it.name }}</td><td class="num" data-v="{{ it.qty }}">{{ '{:,}'.format(it.qty) }}</td>
+          <td class="dim" data-v="{{ it['for'] | join(', ') }}">{{ it['for'][:3] | join(', ') }}{% if it['for'] | length > 3 %} +{{ it['for'] | length - 3 }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+    </details>{% endfor %}
     {% if gate.bps %}<div class="pl-g" {{ tc('Blueprints short', [['Blueprints', gate.bps | length, ''], ['Runs short', gate.bps | sum(attribute='short_runs'), '']]) }}><i class="hv-pill hv-pill-cap">Blueprints</i><span>{{ gate.bps | length }} short</span>
       <a class="ore-chip" href="/industry/manufacturing#blueprints">Open</a></div>{% endif %}
-    {% for h in gate.later %}<div class="pl-g"><i class="hv-pill">Later haul</i><span>{{ h.label if h.how == 'local' else (h.system or h.label) }} → {{ h.to_label if h.how == 'local' else (h.to_system or h.to_label) }} · {{ h.m3 | m3 }}</span></div>{% endfor %}
+    {% for h in gate.later %}{{ haul_row(h, 'Later haul', '', false) }}{% endfor %}
     {% if held_n %}<div class="pl-g"><i class="hv-pill">Held</i><span>{{ held_n }} items kept for started builds</span></div>{% endif %}
   </div>
   <form method="post" action="/industry/planner/start" class="pl-start"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -170,7 +202,7 @@
     <thead><tr><th data-sort="text">Item</th><th data-sort="text">Job</th><th class="num" data-sort="num">Runs</th><th data-sort="text">Jobs</th><th class="num" data-sort="num">Makes</th><th data-sort="text">Where</th><th class="num" data-sort="num">Time</th><th class="num" data-sort="num">Fee</th></tr></thead>
     <tbody>{% for r in w.rows %}
       <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}" {{ tc(r.name ~ ' · ' ~ '{:,}'.format(r.big) ~ ' runs takes', r.takes) }}>{{ r.name }}</span></td>
-        <td data-v="{{ r.activity }}"><i class="hv-pill {{ '' if r.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i></td>
+        <td data-v="{{ r.activity }}"><i class="hv-pill {{ 'hv-pill-react' if r.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i></td>
         <td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
         <td class="num" data-v="{{ r.sizes }}">{{ r.sizes }}</td>
         <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) }}</td>
@@ -189,7 +221,7 @@
   {% for pe in job_sheet.people %}
     <details class="ore-drawer pl-person" {{ 'open' if loop.index <= 3 }}><summary>{{ pe.name }} · {{ pe.jobs | length }} job{{ 's' if pe.jobs | length != 1 }}{% if not pe.home %} <i class="hv-pill hv-pill-front">hand over</i>{% endif %}</summary>
       <table class="ore-t" data-nosort><tbody>{% for l in pe.jobs %}
-        <tr><td class="num dim">{{ loop.index }}</td><td>{{ ic(l.type_id) }} {{ l.name }}</td><td><i class="hv-pill {{ '' if l.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if l.activity == 'reaction' else 'Build' }}</i></td>
+        <tr><td class="num dim">{{ loop.index }}</td><td>{{ ic(l.type_id) }} {{ l.name }}</td><td><i class="hv-pill {{ 'hv-pill-react' if l.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if l.activity == 'reaction' else 'Build' }}</i></td>
           <td class="num">{{ '{:,}'.format(l.runs) }} runs</td><td class="dim">{{ l.where }}</td><td class="num dim">{{ l.seconds | duration }}</td></tr>{% endfor %}
       </tbody></table>
       <button type="button" class="ore-chip" data-copy="{{ pe.text }}">Copy</button></details>

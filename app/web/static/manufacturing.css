@@ -492,6 +492,8 @@ tr.row-short td:first-child { box-shadow: inset 3px 0 0 #f0a75a; }
 .set-row .wide-in { width: 100%; max-width: 320px; box-sizing: border-box; justify-self: stretch; }
 .sj { white-space: nowrap; } .sj-hi { color: var(--accent); font-weight: 700; } .sj-lo { color: var(--muted); }
 .haul-for { font-size: 11px; line-height: 1.2; }
+.haul-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.haul-left form { margin: 0; }
 /* Stock this build nearly uses up */
 /* Share of your stock this build uses: white when small, then yellow > orange > red as it climbs. */
 .used-bub { display: inline-block; margin-top: 2px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; white-space: nowrap;

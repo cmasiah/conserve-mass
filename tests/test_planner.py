@@ -439,3 +439,102 @@ def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seede
     # an item the slot plan could not place keeps the one-slot time
     items, secs = _timed([hull], {})
     assert secs == hull["seconds"] and items[0]["seconds"] == hull["seconds"]
+
+
+def _two_stockpiles(client, seeded, monkeypatch):
+    """The Naglfar build with a home hangar in AC2E-3 and a Staging hangar in R3W-XU that
+    holds plates and Tritanium."""
+    from app.models import Asset, AssetWatch, Location
+    from tests.test_manufacturing import _pin_sites
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    HOME, FAR = 1_035_000_000_001, 1_035_000_000_002
+    for lid, name, sys_name in ((HOME, "AC2E-3 - Sotiyo", "AC2E-3"), (FAR, "R3W-XU - Keepstar", "R3W-XU")):
+        seeded.add(Location(location_id=lid, kind="structure", name=name, system_name=sys_name))
+    seeded.add_all([AssetWatch(kind="site", target_id=HOME, label="Build hangar"),
+                    AssetWatch(kind="site", target_id=FAR, label="Staging")])
+    for item, site, tid, qty in ((1, HOME, PART, 1), (2, FAR, PART, 10), (3, FAR, TRIT, 500)):
+        seeded.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                         location_id=site, site_id=site))
+    seeded.commit()
+    _pin_sites(seeded, mfg_id=HOME)
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    seeded.expire_all()
+    return csrf, HOME, FAR
+
+
+def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, monkeypatch):
+    """Before wave 1: a haul opens into its items and what each is for. Stock you would
+    rather leave where it is can be bought instead, per item, and hauled again later."""
+    from app.services import mfg
+    csrf, HOME, FAR = _two_stockpiles(client, seeded, monkeypatch)
+
+    def now():
+        seeded.expire_all()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    res = now()
+    haul = next(h for h in res.hauls if h["site_id"] == FAR and h.get("stage") != "after")
+    carried = {r["type_id"]: r["qty"] for r in haul["items"]}
+    assert carried[PART] == 10 and carried[TRIT] == 500 and not res.no_haul
+    buy0, plates0 = res.plan.buy.get(TRIT, 0), res.plan.from_stock[PART]
+    page = client.get("/industry/planner").text
+    row = page[page.index('<details class="pl-gx">'):]
+    assert "R3W-XU → AC2E-3" in row and "2 items" in row                         # the line
+    assert 'data-tip-rows=' in row and "Capital Armor Plates" in row and "for Naglfar" in row  # its hover: what, and what for
+    assert 'action="/industry/manufacturing/haul/buy"' in row and "Buy instead" in row and "Buy all 2 instead" in row
+    # leave the Tritanium in R3W: it is bought, the plates still come over
+    r = client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": str(TRIT), "site_id": str(FAR), "on": "1"},
+                    headers={"X-Requested-With": "fetch"})
+    assert r.json() == {"ok": True}
+    res = now()
+    haul = next(h for h in res.hauls if h["site_id"] == FAR and h.get("stage") != "after")
+    assert {r["type_id"] for r in haul["items"]} == {PART}
+    assert res.plan.buy[TRIT] == buy0 + 500 and res.plan.from_stock[PART] == plates0
+    assert [(b["type_id"], b["site_id"], b["qty"], b["system"]) for b in res.no_haul] == [(TRIT, FAR, 500, "R3W-XU")]
+    page = client.get("/industry/planner").text
+    assert "Tritanium · 500 left in R3W-XU" in page and "Haul again" in page
+    # the whole haul at once, then back again
+    client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": [str(TRIT), str(PART)], "site_id": str(FAR), "on": "1"})
+    res = now()
+    assert not [h for h in res.hauls if h["site_id"] == FAR and h.get("stage") != "after"] and res.plan.from_stock[PART] == 1
+    client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": [str(TRIT), str(PART)], "site_id": str(FAR), "on": "0"})
+    res = now()
+    assert not res.no_haul and res.plan.buy.get(TRIT, 0) == buy0 and res.plan.from_stock[PART] == plates0
+    assert mfg.project_data(mfg.draft(seeded)).get("no_haul") == {}
+    # a new build starts without it
+    client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": str(TRIT), "site_id": str(FAR), "on": "1"})
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert "no_haul" not in mfg.project_data(mfg.draft(seeded))
+
+
+def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
+    """They used to print the raw owner keys: ('corp', 98000001) → ('char', 90000001)."""
+    from app.web.routes import planner as route
+    _naglfar_x2(client, seeded, monkeypatch)
+    move = {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "before",
+            "from": ("corp", 98000001), "to": ("char", 90000001), "from_label": "Test Corp", "to_label": "Test Pilot's hangar",
+            "items": [{"type_id": TRIT, "name": "Tritanium", "qty": 7, "value": 31.5, "m3": 0.07, "for": ["Capital Armor Plates"]}],
+            "value": 31.5, "m3": 0.07, "key": "hand:1"}
+    monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
+    page = client.get("/industry/planner").text
+    assert "Test Corp → Test Pilot" in page and "(&#39;corp&#39;" not in page and "('corp'" not in page
+    assert "Corp member contracts to Test Pilot." in page and "for Capital Armor Plates" in page
+
+
+def test_plan_tiles_say_where_an_item_is_built_and_what_each_hub_costs(client, seeded, monkeypatch):
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    T = _model(client.get("/industry/planner/plan").text)["tiles"]
+    part = T[str(PART)]
+    assert part["at"] == "" and not part["moved"]
+    assert all(isinstance(h["idx"], float) for h in part["hubs"]) and part["hubs"][0]["idx"] > 0
+    other = next(h for h in part["hubs"] if not h["home"])
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": str(PART), "system_id": str(other["id"])})
+    part = _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]
+    assert part["at"] == other["name"] and part["moved"]
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": str(PART), "system_id": ""})
+    assert _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]["at"] == ""
+    # the tabs sit in the same place on every Planner page: Manufacturing is to their left
+    for url in ("/industry/planner", "/industry/planner/plan"):
+        head = client.get(url).text.split('<header class="ore-head">')[1].split("</header>")[0]
+        assert head.index('href="/industry/manufacturing"') < head.index('class="ore-seg pl-tabs"')

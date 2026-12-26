@@ -130,6 +130,8 @@
 .ore-hud .hv-pill-cap, .ore-hud .hv-pill-untrusted, .ore-hud .hv-pill-alliance, .ore-hud .hv-pill-incursion { border-color: var(--red); color: var(--red); }
 .ore-hud .hv-pill-purchase, .ore-hud .hv-pill-front, .ore-hud .hv-pill-accept, .ore-hud .hv-pill-hub, .ore-hud .hv-pill-hold, .ore-hud .hv-pill-refit, .ore-hud .hv-pill-repackage, .ore-hud .hv-pill-rule { border-color: var(--amber); color: var(--amber); }
 .ore-hud .hv-pill-ok { border-color: var(--green); color: var(--green); }
+/* a reaction: the soft purple reactions have on Manufacturing and Slots */
+.ore-hud .hv-pill-react { border-color: rgba(167, 139, 224, .6); color: #c4b2f0; }
 .ore-hud .hv-pill-expected { border-style: dashed; }
 .ore-hud button.hv-pill { cursor: pointer; }
 .ore-hud .hv-pill-btn { cursor: pointer; opacity: .55; }

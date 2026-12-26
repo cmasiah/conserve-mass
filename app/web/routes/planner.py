@@ -104,7 +104,7 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
     """What has to happen before the first job: buy, haul, hand over, get blueprints."""
     hauls = [h for h in res.hauls if not h.get("suggest") and h.get("stage") != "after"]
     later = [h for h in res.hauls if not h.get("suggest") and h.get("stage") == "after"]
-    moves = [m for m in (handover or {}).get("moves") or [] if m.get("kind") != "deliver"]
+    moves = [dict(m, how=mfg_handover.how(m)) for m in (handover or {}).get("moves") or [] if m.get("kind") != "deliver"]
     bps = [d for d in res.coverage if d["status"] not in ("original", "covered")]
     buy_n = sum(1 for n in res.plan.buy.values() if n > 0)
     return {"hauls": hauls, "later": later, "moves": moves, "bps": bps, "buy_n": buy_n,
@@ -200,6 +200,8 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
         det = res.price_detail.get(tid) or {}
         hub = hub_cmp.get(tid) if t["kind"] != "buy" else None
         side, ship = supply.source_for(s, cats.get(tid), tid)
+        act = "reaction" if t["activity"] == "reaction" else "manufacturing"
+        away = next((o for o in (hub["options"] if hub else []) if o["current"] and not o["default"]), None)
         tiles[t["key"]] = {
             "key": t["key"], "id": tid, "name": t["name"], "kind": t["kind"], "act": t["activity"],
             "qty": t["qty"], "have": t["have"], "short": t["short"],
@@ -210,12 +212,14 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
             "source": side + ("+ship" if ship else ""),
             "chan": (res.sell.get(tid) or {}).get("channel") if t["kind"] == "final" else None,
             "moved": bool(hub and hub.get("moved")) and tid not in (res.auto_in or set()),
+            "at": away["name"] if away else "",          # built away from the usual hub: where
             "made": tid in rec, "never": tid in never, "set_buy": t["set_buy"],
             "where": r.get("where", ""), "who": [c["name"] for c in r.get("chars", [])],
             "picked": r.get("picked"),
             "who_opts": [{"id": o["id"], "name": o["name"], "on": o["on"]} for o in r.get("options", [])],
             "hubs": [{"id": o["system_id"], "name": o["name"], "delta": o["delta"], "cur": o["current"],
-                      "home": o["default"], "ok": o["structure"], "plan": o["planning"]}
+                      "home": o["default"], "ok": o["structure"], "plan": o["planning"],
+                      "idx": mfg.cost_index(db, o["system_id"], act)[0]}
                      for o in (hub["options"] if hub else [])]}
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
 

@@ -416,7 +416,9 @@
       {% if h.places %}<div class="small muted">from {{ h.places | join(', ') }}</div>{% endif %}
       <div class="small muted">{{ h['items'] | length }} item type{{ 's' if h['items'] | length != 1 }} · {{ '{:,.1f}'.format(h.m3) }} m³ · {{ h.value | isk }}</div>
       <table class="mfg-table haul-items" data-nosort><tbody>
-        {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}{% if r['for'] %}<div class="haul-for small muted">for {{ r['for'][:3] | join(', ') }}{% if r['for'] | length > 3 %} +{{ r['for'] | length - 3 }}{% endif %}</div>{% endif %}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td></tr>{% endfor %}
+        {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}{% if r['for'] %}<div class="haul-for small muted">for {{ r['for'][:3] | join(', ') }}{% if r['for'] | length > 3 %} +{{ r['for'] | length - 3 }}{% endif %}</div>{% endif %}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td>
+          {% if h.stage == 'before' and not h.suggest %}<td class="num"><form method="post" action="/industry/manufacturing/haul/buy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
+            <button class="btn small" title="Leave these {{ '{:,}'.format(r.qty) }} where they are and buy that many more for this build">Buy instead</button></form></td>{% endif %}</tr>{% endfor %}
       </tbody></table>
     </div>
 {%- endmacro %}
@@ -442,6 +444,9 @@
     <p class="haul-say">{{ home_label }} is short on {{ p.buy | length }} item type{{ 's' if p.buy | length != 1 }}. <strong>{{ h_isk | isk }}</strong> of it sits in other stockpiles ({{ '{:,.0f}'.format(h_m3) }} m³): haul it instead of buying, or buy it all ({{ res.material_cost | isk }}).
       Switch on <em>Haul from other stockpiles</em> to plan with it.</p>
   {% endif %}
+  {% if res.no_haul %}<div class="haul-left small"><span class="muted">Bought instead of hauled:</span>
+    {% for b in res.no_haul %}<form method="post" action="/industry/manufacturing/haul/buy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ b.type_id }}"><input type="hidden" name="site_id" value="{{ b.site_id }}"><input type="hidden" name="on" value="0">
+      <button class="btn small" title="{{ '{:,}'.format(b.qty) }} left in {{ b.label }}. Click to haul them again.">{{ b.name }} · {{ b.system or b.label }} ✕</button></form>{% endfor %}</div>{% endif %}
   {% if first %}{% if later %}<h4 class="haul-stage">1 · Before you start</h4>{% endif %}<div class="haul-grid">{% for h in first %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
   {% if later %}<h4 class="haul-stage">{{ '2 · ' if first }}After reactions</h4><div class="haul-grid">{% for h in later %}{{ haul_box(h) }}{% endfor %}</div>{% endif %}
   {% if handover and handover.moves %}

@@ -7,7 +7,7 @@
 {% block content %}
 <div class="ore-hud pl plan" id="live">
 <header class="ore-head"><h1>Planner</h1><span class="ore-sub">plan · tree · choices</span>
-  <span class="ore-r">{{ planner_nav('plan') }}<a class="ore-preset small" href="/industry/manufacturing">Manufacturing</a></span></header>
+  <span class="ore-r"><a class="ore-preset small" href="/industry/manufacturing">Manufacturing</a>{{ planner_nav('plan') }}</span></header>
 
 {% if not sde.blueprints %}
 <div class="ore-panel"><span class="ore-empty">Blueprint data is not loaded yet. Load it on the Manufacturing page first.</span></div>
@@ -86,8 +86,7 @@
       <button type="button" class="ore-seg-b" data-view="all" aria-pressed="true">Everything together</button>
       <button type="button" class="ore-seg-b" data-view="one" aria-pressed="false">One at a time</button>
     </span>
-    <span class="ore-seg" id="pn-which" role="group" aria-label="Product" hidden></span>
-    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-buy"></i>To buy<i class="pn-k s-set"></i>Set by you</span>
+    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-buy"></i>To buy<i class="pn-k s-set"></i>Set by you<i class="pn-at is-set">Hub</i>Built elsewhere</span>
   </div>
   <div class="pn-tree" id="pn-tree" data-csrf="{{ csrf }}"></div>
   <div class="pn-foot">

@@ -68,6 +68,20 @@
 .ore-hud .pl-g { display: grid; grid-template-columns: 6.2rem 1fr auto; align-items: center; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .ore-hud .pl-g span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .pl-g .hv-pill { justify-self: start; }
+.ore-hud .pl-g form { margin: 0; }
+/* a haul or hand-over: the line opens into its items */
+.ore-hud .pl-gx > summary { cursor: pointer; list-style: none; font: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
+.ore-hud .pl-gx > summary::-webkit-details-marker { display: none; }
+.ore-hud .pl-gx > summary > span::before { content: "▸ "; color: var(--steel); }
+.ore-hud .pl-gx[open] > summary > span::before { content: "▾ "; color: var(--amber); }
+.ore-hud .pl-gx > summary:hover > span { color: var(--amber); }
+.ore-hud .pl-gx > table { margin: .3rem 0 .5rem; width: 100%; table-layout: fixed; }
+.ore-hud .pl-gx > table th:nth-child(2) { width: 5.5rem; }
+.ore-hud .pl-gx > table th:nth-child(3) { width: 28%; }
+.ore-hud .pl-gx > table th:nth-child(4) { width: 7.2rem; }
+.ore-hud .pl-gx > table td.dim, .ore-hud .pl-gx-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .pl-gx > table td form { margin: 0; }
+.ore-hud .pl-gx-all { display: flex; justify-content: flex-end; margin: 0 0 .6rem; }
 .ore-hud .pl-start { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .8rem 0 0; }
 .ore-hud .pl-start .ore-find { flex: 1; min-width: 9rem; }
 

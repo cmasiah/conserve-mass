@@ -142,7 +142,7 @@ def _isk_text(v: float) -> str:
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
 BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
-              "tasks", "assign")
+              "tasks", "assign", "no_haul")
 
 
 def _mine(db: Session, pid) -> MfgProject | None:
