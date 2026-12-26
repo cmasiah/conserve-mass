@@ -373,7 +373,7 @@ def targets_view(db: Session, targets: dict) -> list[dict]:
         for t, n in d.items():
             if t in want:
                 have[t] = have.get(t, 0) + n
-    coming, _jobs = supply.running_jobs(db, rec)
+    coming, _jobs = supply.running_jobs(db, rec, {h.system_id for h in mfg.hub_systems(db)})
     held = reserved(db)
     names = mfg.names(db, set(want))
     out = []

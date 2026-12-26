@@ -2250,3 +2250,81 @@ def test_a_kept_costing_is_private_fresh_and_never_holds_unsaved_changes(client,
     r3 = mfg.compute(seeded, data, compare_split=False)
     assert len(n) == k + 2 and r1.split_cmp and r2.split_cmp and r3.split_cmp is None
     assert r1.split_cmp["cost"] == r2.split_cmp["cost"]
+
+
+def test_running_jobs_count_only_in_your_hubs(client, seeded, monkeypatch):
+    """A job in a structure outside the hubs set in Settings used to be taken off the parts
+    to make here. It counts where you build; a job whose place isn't known yet still counts."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob, Location
+    from app.services import mfg
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    now = utcnow()
+    HUB_ST, FAR_ST = 1_035_000_000_001, 1_035_000_000_777
+    seeded.merge(Location(location_id=HUB_ST, name="AC2E-3 - Home", kind="structure", system_id=30000001))
+    seeded.merge(Location(location_id=FAR_ST, name="Elsewhere - Rental", kind="structure", system_id=30009999))
+
+    def job(jid, runs, facility):
+        return IndustryJob(job_id=jid, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=runs, status="active",
+                           facility_id=facility, location_id=facility, start_date=now, end_date=now + timedelta(days=1))
+    seeded.add_all([job(901, 2, HUB_ST), job(902, 5, FAR_ST), job(903, 1, None)])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    seeded.expire_all()
+    rec = mfg.recipes(seeded)
+    everywhere, _ = supply.running_jobs(seeded, rec)
+    assert everywhere[PART] == 8
+    hubs = {h.system_id for h in mfg.hub_systems(seeded)}
+    assert 30000001 in hubs and 30009999 not in hubs
+    here, jobs = supply.running_jobs(seeded, rec, hubs)
+    assert here[PART] == 3 and sorted(j.job_id for j in jobs[PART]) == [901, 903]     # the hub's, and the unknown one
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.plan.from_jobs[PART] == 3 and sorted(j.job_id for j in res.jobs_running[PART]) == [901, 903]
+    assert res.jobs_elsewhere == 1 and "1 job outside your hubs not counted" in client.get("/industry/manufacturing").text
+    # the far system becomes a hub: its job counts
+    mfg.save_settings(seeded, {"hubs": mfg.settings(seeded)["hubs"] + ["Elsewhere"]})
+    from app.models import MapSystem
+    seeded.merge(MapSystem(system_id=30009999, name="Elsewhere", constellation_id=1, region_id=1, region_name="Fountain",
+                           security=-0.2, x=0, y=0, z=0, sx=0, sy=0))
+    seeded.commit()
+    seeded.expire_all()
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.from_jobs[PART] == 8
+
+
+def test_blueprint_copies_cover_jobs_one_by_one_not_by_adding_runs(client, seeded, monkeypatch):
+    """Ten 1-run copies do not run one 10-run job: a job runs from a single copy."""
+    from app.models import Blueprint
+    from app.services import mfg
+    from app.services import mfg_supply as supply
+    none = supply.jobs_without_a_copy
+    assert none([10], [1] * 10) == [10]                           # the audit's case
+    assert none([1] * 10, [10]) == []                             # one long copy runs the jobs in turn
+    assert none([10, 10, 3], [10, 12, 2]) == [3]                  # 12 runs the second ten; its 2 left can't run the 3
+    assert none([4, 4], [5, 3]) == [4] and none([], [5]) == [] and none([2], []) == [2]
+    assert none([3, 3, 3], [9]) == [] and none([5, 4], [4, 5]) == []
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "3"})     # three 1-run hull jobs
+    seeded.expire_all()
+    hull_bp = mfg.recipes(seeded)[HULL].blueprint_type_id
+
+    def cover(runs_each):
+        seeded.query(Blueprint).filter(Blueprint.type_id == hull_bp).delete()
+        for i, r in enumerate(runs_each):
+            seeded.add(Blueprint(item_id=880_000 + i, owner_type="character", owner_id=1, type_id=hull_bp,
+                                 location_id=1, location_flag="Hangar", quantity=-2, runs=r,
+                                 material_efficiency=9, time_efficiency=18))
+        seeded.commit()
+        res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+        return next(c for c in res.coverage if c["blueprint_type_id"] == hull_bp)
+    c = cover([])
+    assert c["status"] == "missing" and c["short_runs"] == 3 and c["short_jobs"] == 3 and c["copies"] == 3
+    c = cover([1, 1])
+    assert c["status"] == "short" and c["short_runs"] == 1 and c["short_jobs"] == 1 and c["copy_runs"] == 2
+    c = cover([1, 1, 1])
+    assert c["status"] == "covered" and c["short_runs"] == 0 and c["short_jobs"] == 0
+    c = cover([3])
+    assert c["status"] == "covered"                               # one 3-run copy runs the three jobs in turn
+    assert "jobs" not in c

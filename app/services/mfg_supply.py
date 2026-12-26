@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import math
 
 from collections import defaultdict
@@ -600,14 +601,39 @@ def assets_synced(db: Session) -> tuple[datetime | None, datetime | None]:
     return lo, hi
 
 
-def running_jobs(db: Session, recipes: dict) -> tuple[dict[int, int], dict[int, list[IndustryJob]]]:
+def job_systems(db: Session, jobs) -> dict[int, int | None]:
+    """{job id: the system it runs in}, from the structure or station the job is in. None
+    while that place has not been looked up yet (or cannot be: no access)."""
+    from app.models import Location, MfgStructure
+    ids = {i for j in jobs for i in (j.facility_id, j.location_id) if i}
+    if not ids:
+        return {j.job_id: None for j in jobs}
+    where = {loc.location_id: loc.system_id for loc in db.scalars(select(Location).where(Location.location_id.in_(ids)))
+             if loc.system_id}
+    for st in db.scalars(select(MfgStructure).where(MfgStructure.structure_id.in_(ids))):
+        if st.system_id:
+            where.setdefault(st.structure_id, st.system_id)
+    return {j.job_id: where.get(j.facility_id or 0) or where.get(j.location_id or 0) for j in jobs}
+
+
+def running_jobs(db: Session, recipes: dict, systems: set[int] | None = None,
+                 elsewhere: list | None = None) -> tuple[dict[int, int], dict[int, list[IndustryJob]]]:
     """Units coming out of manufacturing and reaction jobs that are running (or done but
-    not delivered), per product."""
+    not delivered), per product. systems: only jobs in these systems count (your hubs): a
+    job somewhere else does not feed a build here. A job whose place is not known yet is
+    counted; it is left out once the place is known to be elsewhere. elsewhere: a list the
+    jobs left out are added to."""
     units: dict[int, int] = defaultdict(int)
     jobs: dict[int, list[IndustryJob]] = defaultdict(list)
-    for j in db.scalars(select(IndustryJob).where(IndustryJob.status.in_(RUNNING),
-                                                  IndustryJob.activity_id.in_(list(JOB_ACTIVITIES)))):
+    rows = list(db.scalars(select(IndustryJob).where(IndustryJob.status.in_(RUNNING),
+                                                     IndustryJob.activity_id.in_(list(JOB_ACTIVITIES)))))
+    where = job_systems(db, rows) if systems is not None else {}
+    for j in rows:
         if not j.product_type_id:
+            continue
+        if systems is not None and where.get(j.job_id) is not None and where[j.job_id] not in systems:
+            if elsewhere is not None:
+                elsewhere.append(j)
             continue
         r = recipes.get(j.product_type_id)
         units[j.product_type_id] += (j.runs or 0) * (r.units_per_run if r else 1)
@@ -617,16 +643,36 @@ def running_jobs(db: Session, recipes: dict) -> tuple[dict[int, int], dict[int, 
 
 # ------------------------------------------------------------------ blueprints
 
+def jobs_without_a_copy(jobs: list[int], copies: list[int]) -> list[int]:
+    """The jobs (runs each) no owned copy can run. A job runs from ONE copy, so that copy
+    needs at least the job's runs: ten 1-run copies do not cover one 10-run job. A copy with
+    runs left over goes on to another job. Largest jobs first, each on the smallest copy
+    that still fits it."""
+    left = sorted(max(c, 0) for c in copies)
+    out = []
+    for runs in sorted(jobs, reverse=True):
+        i = next((i for i, c in enumerate(left) if c >= runs), None)
+        if i is None:
+            out.append(runs)
+            continue
+        rest = left.pop(i) - runs
+        if rest > 0:
+            bisect.insort(left, rest)
+    return out
+
+
 def coverage(db: Session, steps) -> list[dict]:
-    """Per blueprint the plan uses: runs and copies needed, and what you own."""
+    """Per blueprint the plan uses: runs and copies needed, and what you own. Copies are
+    matched job by job (see jobs_without_a_copy), not by adding up their runs."""
     need: dict[int, dict] = {}
     for st in steps:
         bp = st.recipe.blueprint_type_id
         d = need.setdefault(bp, {"blueprint_type_id": bp, "products": [], "runs": 0, "copies": 0,
                                  "activity": st.recipe.activity, "bpo_planned": False,
-                                 "me": st.me, "te": st.te})
+                                 "me": st.me, "te": st.te, "jobs": []})
         d["products"].append(st.type_id)
         d["runs"] += st.runs
+        d["jobs"] += [] if st.bpo or st.recipe.activity == "reaction" else list(st.jobs)
         d["copies"] += 0 if st.bpo or st.recipe.activity == "reaction" else len(st.jobs)
         d["bpo_planned"] = d["bpo_planned"] or st.bpo or st.recipe.activity == "reaction"
     if not need:
@@ -641,16 +687,20 @@ def coverage(db: Session, steps) -> list[dict]:
         copies = [b for b in bs if b.is_copy]
         copy_runs = sum(max(b.runs, 0) for b in copies)
         best = max(bs, key=lambda b: (b.material_efficiency, b.time_efficiency), default=None)
+        # jobs planned on an Original (or a reaction formula) need no copy; the rest one each
+        jobs = d.pop("jobs") or ([d["runs"]] if d["bpo_planned"] else [])
+        uncovered = jobs_without_a_copy(jobs, [b.runs for b in copies])
         if originals:
             status = "original"
-        elif copy_runs >= d["runs"]:
-            status = "covered"
-        elif copy_runs:
+        elif not copies:
+            status = "missing"
+        elif uncovered:
             status = "short"
         else:
-            status = "missing"
+            status = "covered"
         d.update({"originals": len(originals), "copies_owned": len(copies), "copy_runs": copy_runs,
-                  "short_runs": 0 if status in ("original", "covered") else d["runs"] - copy_runs,
+                  "short_runs": 0 if status in ("original", "covered") else sum(uncovered),
+                  "short_jobs": 0 if status in ("original", "covered") else len(uncovered),
                   "best_me": best.material_efficiency if best else None,
                   "best_te": best.time_efficiency if best else None, "status": status,
                   "me_low": bool(best) and best.material_efficiency < d["me"]})

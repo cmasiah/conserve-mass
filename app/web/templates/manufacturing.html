@@ -353,7 +353,8 @@
     </div>
     {% set jobs_on = data.get('use_jobs', True) %}
     <button name="use_jobs" value="{{ '0' if jobs_on else '1' }}" class="toggle jobs-toggle {{ 'on' if jobs_on }}" aria-pressed="{{ 'true' if jobs_on else 'false' }}"
-      title="{{ 'Jobs already running count as stock on the way.' if jobs_on else 'Running jobs only count once delivered. Click to include them.' }}">{{ '✓ Including Running Jobs' if jobs_on else '○ Not Including Running Jobs' }}</button>
+      title="{{ 'Jobs already running in your hubs count as stock on the way.' if jobs_on else 'Running jobs only count once delivered. Click to include them.' }}">{{ '✓ Including Running Jobs' if jobs_on else '○ Not Including Running Jobs' }}</button>
+    {% if jobs_on and res and res.jobs_elsewhere %}<span class="small muted" title="Jobs for this build's items that run outside the hubs set in Settings">{{ res.jobs_elsewhere }} job{{ 's' if res.jobs_elsewhere != 1 }} outside your hubs not counted</span>{% endif %}
     {% if sc.mode == 'watched' %}
       {% if stockpiles %}{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
       <details class="pop place-pick" id="place-pick"><summary class="btn small">{% if n_on == stockpiles | length %}All {{ n_on }} place{{ 's' if n_on != 1 }}{% else %}{{ n_on }} of {{ stockpiles | length }} places{% endif %} ▾</summary>
@@ -539,7 +540,7 @@
         <td class="num" data-v="{{ c.copies }}">{{ c.copies or '—' }}</td>
         <td class="num small" data-v="{{ c.originals * 1000000 + c.copy_runs }}">{% if c.originals %}{{ c.originals }} original{{ 's' if c.originals != 1 }}{% endif %}{% if c.originals and c.copies_owned %} · {% endif %}{% if c.copies_owned %}{{ c.copies_owned }} cop{{ 'ies' if c.copies_owned != 1 else 'y' }}, {{ '{:,}'.format(c.copy_runs) }} run{{ 's' if c.copy_runs != 1 }}{% endif %}{% if not c.originals and not c.copies_owned %}<span class="muted">—</span>{% endif %}</td>
         <td class="num" data-v="{{ c.best_me if c.best_me is not none else -1 }}">{{ '%d / %d' | format(c.best_me, c.best_te) if c.best_me is not none else '—' }}</td>
-        <td class="num" data-v="{{ c.short_runs }}">{{ '{:,}'.format(c.short_runs) ~ (' run' if c.short_runs == 1 else ' runs') if c.short_runs else '—' }}</td>
+        <td class="num" data-v="{{ c.short_runs }}">{{ '{:,}'.format(c.short_runs) ~ (' run' if c.short_runs == 1 else ' runs') if c.short_runs else '—' }}{% if c.short_jobs and c.copies_owned %}<div class="small muted" title="A job runs from one copy, so that copy needs the job's runs. Runs on shorter copies can't be added together.">{{ c.short_jobs }} job{{ 's' if c.short_jobs != 1 }} with no copy long enough</div>{% endif %}</td>
         {% set sj = (bp_small or {}).get(c.blueprint_type_id) %}
         <td class="num small" data-v="{{ sj.r1 if sj else 0 }}">{% if sj and sj.r1 > 0.5 %}<span class="tip sj {{ 'sj-hi' if sj.pct1 >= 2 else 'sj-lo' if sj.pct1 < 0.5 else '' }}" tabindex="0">+{{ sj.r1 | isk }}/unit
           <span class="tip-body tip-left"><span class="tip-head">Small jobs cost more per unit</span>

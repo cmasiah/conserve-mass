@@ -957,6 +957,7 @@ class Result:
     split_cmp: dict = None             # splitting jobs vs not (see split_compare)
     bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
     unpriced: list = None              # products on the list with no sale price (type ids)
+    jobs_elsewhere: int = 0            # running jobs for this build's items outside your hubs (not counted)
     home_at: object = None             # oldest Fountain price used (datetime | None)
 
     @property
@@ -1427,7 +1428,10 @@ def _compute(db: Session, data: dict) -> Result:
     for d in pool.values():
         for t, n in d.items():
             on_hand[t] = on_hand.get(t, 0) + n
-    coming, jobs = supply.running_jobs(db, rec) if data.get("use_jobs", True) else ({}, {})
+    # Running jobs feed the build only where you build: in the hubs set in Settings.
+    far_jobs: list = []
+    coming, jobs = (supply.running_jobs(db, rec, set(hub_by_id), far_jobs)
+                    if data.get("use_jobs", True) else ({}, {}))
     for t in [t for t in coming if held.get(t)]:
         take = min(coming[t], held[t])
         coming[t] -= take
@@ -1526,6 +1530,7 @@ def _compute(db: Session, data: dict) -> Result:
         bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each,
         home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
         unpriced=[t for t in units if not sell[t]["gross"]],
+        jobs_elsewhere=sum(1 for j in far_jobs if j.product_type_id in before.demand or j.product_type_id in products),
         hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
