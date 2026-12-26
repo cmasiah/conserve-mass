@@ -40,7 +40,7 @@
     <div class="ore-kpi"><span class="k-l">Delivered</span><span class="k-v {{ 'pos' if at >= 0.999 }}">{{ (100 * at) | round(0) | int }}%<small>{% if acct and acct.short %}{{ acct.short }} item type{{ 's' if acct.short != 1 }} short{% elif s.awaiting %}{{ s.awaiting }} contract{{ 's' if s.awaiting != 1 }} to go{% else %}nothing short{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Contracted back</span><span class="k-v {{ 'pos' if back >= 0.999 }}">{{ (100 * back) | round(0) | int }}%<small>{{ s.returns }} return{{ 's' if s.returns != 1 }}{% if s.returns_open %} · {{ s.returns_open }} waiting{% endif %}</small></span></div>
     <div class="ore-kpi"><span class="k-l">Value</span><span class="k-v">{{ s.value | isk }}<small>Jita sell</small></span></div>
-    <div class="ore-kpi"><span class="k-l">Delivering to</span><span class="k-v">{{ drops | join(' · ') or '?' }}</span></div>
+    <div class="ore-kpi"><span class="k-l">Delivering to</span><span class="k-v">{{ drops | join(' · ') or '?' }}{% if dest_why %}<small class="{{ 'warn' if dest_why == 'nearest hub' }}">{{ dest_why }}</small>{% endif %}</span></div>
   </section>
 
   {% if card and card.strip %}{% set q = card.strip %}
@@ -121,7 +121,7 @@
           <td class="num">{{ '{:,}'.format(p.m3 | round | int) }}</td>
           <td class="num {{ 'pos' if p.accepted == (p.contracts | length) }}">{{ p.accepted }}/{{ p.contracts | length }}</td>
           <td>{% if p.location_id %}<form method="post" action="/hauls/{{ job.id }}/drop" class="hv-row hv-tight"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="location_id" value="{{ p.location_id }}">
-            <span>→ {{ p.drop or '?' }}</span><input name="system" value="" placeholder="change" aria-label="Drop-off for {{ p.system }}" autocomplete="off" size="9">
+            <span>→ {{ p.drop or '?' }}</span><input name="system" value="" placeholder="change" aria-label="Drop-off for {{ p.system }}" autocomplete="off" size="9" data-ac>
             <button type="submit" class="hv-pill hv-pill-btn">Set</button></form>{% else %}→ {{ p.drop or '?' }}{% endif %}</td>
           <td class="{{ 'warn' if p.cleared and p.left }}">{% if p.there_pct %}<i class="hv-pill {{ 'hv-pill-ok' if p.there_pct >= 0.999 else 'hv-pill-front' }}" {{ tc(p.system, [['Delivered', p.m3_there | m3, 'of ' ~ (p.m3 | m3)]]) }}>{{ 'Delivered' if p.there_pct >= 0.999 else '%.0f%% delivered' | format(p.there_pct * 100) }}</i> {% endif %}{{ note }}</td>
           <td>{% if p.location_id and (p.cleared or (p.accepted and p.there_pct < 0.999)) %}
@@ -151,7 +151,7 @@
       <summary>{{ 'Edit route' if route.stops else 'Set route' }}</summary>
       <form method="post" action="/hauls/{{ job.id }}/route" class="hv-book">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label class="ore-f"><span>Hub</span><input name="hub" value="{{ route.hub }}" placeholder="System" autocomplete="off"></label>
+        <label class="ore-f"><span>Hub</span><input name="hub" value="{{ route.hub }}" placeholder="System" autocomplete="off" data-ac></label>
         <label class="ore-f ore-f-wide"><span>Stops · system and m³</span><textarea name="stops" rows="8" placeholder="4-EP12 340k&#10;A8-XBW 340,000" autocomplete="off" spellcheck="false">{{ route.text }}</textarea></label>
         <button type="submit" class="ore-preset small">Save</button>
         {% if route.stops %}<button type="submit" name="clear" value="1" class="hv-pill hv-pill-btn">Remove</button>{% endif %}

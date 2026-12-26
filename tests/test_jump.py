@@ -491,3 +491,25 @@ def test_setup_holds_the_pilots_bonus_values_and_star_map(finder_client, world, 
         r = finder_client.post(post, data={"csrf": "t"}, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].startswith("/hauling-v2/setup#")
 
+
+
+def test_every_box_for_a_system_completes_as_you_type():
+    """One autocomplete for the whole app (static/system-ac.js, loaded by base.html): any input
+    where a system is typed carries data-ac, so 'ac2' offers AC2E-3 wherever it is asked."""
+    import re
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[1] / "app/web"
+    base = (web / "templates/base.html").read_text()
+    assert "/static/system-ac.js" in base and "/static/css/system-ac.css" in base
+    assert "input[data-ac]" in (web / "static/system-ac.js").read_text()
+    assert "/jump/systems" not in (web / "static/jump.js").read_text()            # the planner uses the shared one
+    css = re.sub(r"/\*.*?\*/", "", (web / "static/css/system-ac.css").read_text(), flags=re.S)
+    assert all(r.strip().startswith((".sysac", "input.sysac-on")) for r in re.findall(r"([^{}]+)\{", css))
+    missing = []
+    for t in (web / "templates").rglob("*.html"):
+        for tag in re.findall(r"<input\b[^>]*>", t.read_text()):
+            name = re.search(r'\bname="([^"]+)"', tag)
+            asks = 'list="hv-systems"' in tag or (name and name.group(1) in ("system", "hub", "frm", "to", "ps", "to_other"))
+            if asks and 'type="hidden"' not in tag and "data-ac" not in tag:
+                missing.append(f"{t.name}: {tag[:80]}")
+    assert not missing, missing

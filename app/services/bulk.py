@@ -344,24 +344,91 @@ def read_drops(db: Session, job: BulkJob) -> int:
     return n
 
 
-def choose_destination(db: Session, job: BulkJob) -> None:
-    if job.dest_override:
-        return
+QUOTE_DAYS = 7          # how long before its contracts a sender's quote still says where they want it
+
+# Where a job's destination came from, for the job page.
+DEST_YOU, DEST_TITLE, DEST_QUOTE, DEST_NEAREST = "set by you", "named in title", "from their quote", "nearest hub"
+
+
+def quoted_destination(db: Session, job: BulkJob) -> MapSystem | None:
+    """Where the sender asked a price to, for a job whose contracts don't say: the destination of
+    their bulk quotes (site or Discord) for these pickups, asked in the week before the contracts
+    and since their last job. Theirs: asked by the sender, or by anyone in the same customer
+    record (a main quotes on the site, an alt in their approved alt corp sends the contract). An item exchange has no destination in game, so the quote is the
+    only place they said it. None when they asked for none, or for several places."""
+    from app.models import HaulDiscordUser, HaulPriceSnapshot, HaulWebCustomer
+    from app.services.hauling_v2 import customers
+    here = {(c.start_location.system_name or "").lower() for c in job.live if c.start_location}
+    here.discard("")
+    if not here or not job.issuer_id:
+        return None
+    since = job.first_issued_at - timedelta(days=QUOTE_DAYS)
+    before = db.scalar(select(func.max(BulkJob.first_issued_at)).where(
+        BulkJob.issuer_id == job.issuer_id, BulkJob.id != job.id, BulkJob.first_issued_at < job.first_issued_at))
+    if before is not None and before > since:
+        since = before                               # a quote before their last job was for that job
+    # The sender's customer record: their own, or the one their corporation is in (an approved
+    # alt corp covers every character in it; nobody has to be added to the record for this).
+    sent = min(job.live, key=lambda c: c.date_issued)
+    kind, entity_id, _name = customers.sender_of(sent)
+    mine = customers.group_of(db, kind, entity_id,
+                              sent.issuer_corp_id or (sent.customer.corporation_id if sent.customer else None))
+    same: dict[int, bool] = {job.issuer_id: True}
+
+    def theirs(character_id: int) -> bool:
+        """Asked by the sender, or by someone in the same customer record (a main for its alt)."""
+        if character_id not in same:
+            corp = (db.scalar(select(HaulWebCustomer.corporation_id).where(HaulWebCustomer.character_id == character_id))
+                    or db.scalar(select(HaulDiscordUser.corporation_id).where(HaulDiscordUser.character_id == character_id)))
+            group = customers.group_of(db, "character", character_id, corp) if mine is not None else None
+            same[character_id] = group is not None and group.id == mine.id
+        return same[character_id]
+    asked: set[str] = set()
+    for q in db.scalars(select(HaulPriceSnapshot).where(
+            HaulPriceSnapshot.source == "quote", HaulPriceSnapshot.kind == "bulk", HaulPriceSnapshot.character_id.is_not(None),
+            HaulPriceSnapshot.dest.is_not(None), HaulPriceSnapshot.created_at >= since,
+            HaulPriceSnapshot.created_at <= job.last_issued_at)):
+        pickups = {p.strip().lower() for p in (q.pickup or "").split("+")}
+        if here <= pickups and theirs(q.character_id):
+            asked.add(q.dest.strip().lower())
+    if len(asked) != 1:
+        return None
+    return db.scalar(select(MapSystem).where(func.lower(MapSystem.name) == asked.pop()))
+
+
+def destination(db: Session, job: BulkJob) -> tuple[MapSystem | None, str]:
+    """(where an untouched job goes, why): the system its notes name, else where the sender
+    asked a quote to, else the nearest hub."""
     text = " ".join(filter(None, [job.title or "", job.notes or ""] + [c.title or "" for c in job.live]))
     # A system the notes name that isn't where the goods already are ("Bulk to R3W" for goods
     # in C-N), even if it isn't one of your hubs.
     here = {c.start_location.system_id for c in job.live if c.start_location and c.start_location.system_id}
     away = [m for m in systems_named(text, known_systems(db)) if m.system_id not in here]
     if len(away) == 1:
-        job.dest_system_id = away[0].system_id
-        return
+        return away[0], DEST_TITLE
     named = hub_in_text(text, hub_systems(db))
     if named:
-        job.dest_system_id = named.system_id
+        return named, DEST_TITLE
+    quoted = quoted_destination(db, job)
+    if quoted is not None and quoted.system_id not in here:
+        return quoted, DEST_QUOTE
+    return nearest_hub(db, job), DEST_NEAREST
+
+
+def choose_destination(db: Session, job: BulkJob) -> None:
+    if job.dest_override:
         return
-    hub = nearest_hub(db, job)
-    if hub:
-        job.dest_system_id = hub.system_id
+    system, _why = destination(db, job)
+    if system is not None:
+        job.dest_system_id = system.system_id
+
+
+def destination_why(db: Session, job: BulkJob) -> str:
+    """How this job's destination was chosen."""
+    if job.dest_override:
+        return DEST_YOU
+    system, why = destination(db, job)
+    return why if system is not None and system.system_id == job.dest_system_id else ""
 
 
 # ------------------------------------------------------------------ items and value

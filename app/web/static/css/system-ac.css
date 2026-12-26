@@ -1,0 +1,24 @@
+/* System autocomplete (static/system-ac.js): one list for every box where a system is typed.
+   It hangs off the page (or an open pop-up), pinned to the window, so every rule starts .sysac. */
+.sysac { position: fixed; z-index: 1002; overflow: auto; background: #1b1e24; border: 2px solid #f59e0b; border-radius: 2px;
+  text-align: left; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 18px 40px rgba(0,0,0,.75), 0 0 0 4px rgba(245,158,11,.18), 0 0 26px rgba(245,158,11,.25); }
+.sysac[hidden] { display: none; }
+.sysac::before { content: "SYSTEMS"; display: block; position: sticky; top: 0; z-index: 1; padding: 5px 12px; background: #f59e0b; color: #0b0c0e;
+  font: 700 .7rem/1.4 Rajdhani, sans-serif; letter-spacing: .2em; }
+.sysac-item { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 9px 12px;
+  cursor: pointer; color: #f4f4f5; font-size: 15px; border-left: 3px solid transparent; border-bottom: 1px solid #2a2e36; }
+.sysac-item .sec { justify-self: start; font: 700 .8rem ui-monospace, monospace; padding: 2px 6px; border-radius: 2px; background: #0b0c0e; }
+.sysac-item .sec.hs { color: #60a5fa; }
+.sysac-item .sec.ls { color: #fbbf24; }
+.sysac-item .sec.ns { color: #f87171; }
+.sysac-item .sysac-name { font-weight: 600; letter-spacing: .02em; }
+.sysac-item .sysac-name b { color: #fbbf24; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.sysac-item .sysac-region { font-size: 12px; color: #c4c4cc; text-align: right; }
+.sysac-item .sysac-nocyno { grid-column: 2 / -1; font: 700 .66rem/1.4 Rajdhani, sans-serif; letter-spacing: .12em; color: #f87171; }
+.sysac-item.on { background: #f59e0b; border-left-color: #fff; color: #0b0c0e; }
+.sysac-item.on .sysac-region, .sysac-item.on .sysac-name b { color: #0b0c0e; }
+.sysac-item.on .sec { background: #0b0c0e; }
+.sysac-empty { padding: 12px; color: #e4e4e7; font-size: 13px; }
+.sysac-foot { position: sticky; bottom: 0; padding: 5px 12px; font-size: 11px; color: #a1a1aa; background: #1b1e24; border-top: 1px solid #3a3f47; }
+input.sysac-on { border-color: #f59e0b !important; box-shadow: 0 0 0 2px rgba(245,158,11,.45) !important; }

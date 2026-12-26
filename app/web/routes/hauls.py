@@ -145,6 +145,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
     db.commit()
     ledger = hauls.ledger(db, job)
     from app.models import BulkCost
+    from app.services import bulk as bulk_svc
     from app.services import sync_info
     from app.services.hauling_v2 import board
     from app.web.routes.hauling_v2 import _pct
@@ -160,7 +161,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
                   assets_at=hauls.assets_as_of(db, job.corporation_id),
                   route=hauls.route_view(db, job),
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others, partner=hauls.partner(db, job),
-                  rp=_reprocess_view(db, job),
+                  rp=_reprocess_view(db, job), dest_why=bulk_svc.destination_why(db, job),
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
                   suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
