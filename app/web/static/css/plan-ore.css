@@ -126,6 +126,7 @@
 .ore-hud .pn-menu button.pn-opt small.pos { color: var(--green); }
 .ore-hud .pn-menu button.pn-opt:disabled { color: var(--steel); cursor: default; }
 .ore-hud .pn-menu-n { padding: .3rem .8rem; color: var(--steel); font-size: .8rem; }
+.ore-hud .pn-menu-f { padding: 0 .8rem .3rem 1.9rem; font-family: "JetBrains Mono", monospace; font-size: .72rem; }
 /* pilots: a box to type in and five names at a time */
 .ore-hud .pn-who { padding: .3rem .8rem .2rem; }
 .ore-hud .pn-who-q { width: 100%; padding: .3rem .5rem; }

@@ -412,12 +412,14 @@
       <div class="haul-head"><strong>{{ h.label }}</strong> <span class="muted">→</span> <strong>{{ h.to_label }}</strong>
         <span class="spacer"></span>
         {% if h.how == 'local' %}<span class="pill small haul-ship" title="Same system: up to 9,000 m³ fits a blockade runner, up to 45,000 m³ a deep space transport, more needs a freighter">🚀 {{ h.ship }}</span>
-        {% elif h.system and h.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ h.to_system | urlencode }}" title="Another system: plan the jump freighter haul {{ h.system }} → {{ h.to_system }}">JF haul plan ↗</a>{% else %}<span class="pill small">jump freighter</span>{% endif %}</div>
+        {% elif h.system and h.to_system %}<a class="btn small" href="/jump?tab=route&frm={{ h.system | urlencode }}&to={{ h.to_system | urlencode }}" title="Another system: plan the jump freighter haul {{ h.system }} → {{ h.to_system }}">JF haul plan ↗</a>{% else %}<span class="pill small">jump freighter</span>{% endif %}
+        {% if h.fuel_isk %}<span class="pill small haul-ship" title="Jump fuel for this haul's share of {{ h.trips }} round trip{{ 's' if h.trips != 1 }}: economizers when light, ORE expanders when full">⛽ {{ h.fuel_isk | isk }}</span>{% elif h.unpriced %}<span class="pill small muted" title="Set up a jump pilot in the Jump Planner to price the fuel">⛽ not priced</span>{% endif %}</div>
       {% if h.places %}<div class="small muted">from {{ h.places | join(', ') }}</div>{% endif %}
       <div class="small muted">{{ h['items'] | length }} item type{{ 's' if h['items'] | length != 1 }} · {{ '{:,.1f}'.format(h.m3) }} m³ · {{ h.value | isk }}</div>
       <table class="mfg-table haul-items" data-nosort><tbody>
         {% for r in h['items'] %}<tr><td>{{ icon(r.type_id, 18) }} {{ r.name }}{% if r['for'] %}<div class="haul-for small muted">for {{ r['for'][:3] | join(', ') }}{% if r['for'] | length > 3 %} +{{ r['for'] | length - 3 }}{% endif %}</div>{% endif %}</td><td class="num">{{ '{:,}'.format(r.qty) }}</td><td class="num small muted">{{ '{:,.1f}'.format(r.m3) }} m³</td>
-          {% if h.stage == 'before' and not h.suggest %}<td class="num"><form method="post" action="/industry/manufacturing/haul/buy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
+          {% if h.stage == 'before' and not h.suggest and r.bought and r.bought >= r.qty %}<td class="num small muted" title="Bought in {{ h.system or h.label }}, used in {{ h.to_system or h.to_label }}">bought</td>
+          {% elif h.stage == 'before' and not h.suggest %}<td class="num"><form method="post" action="/industry/manufacturing/haul/buy" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
             <button class="btn small" title="Leave these {{ '{:,}'.format(r.qty) }} where they are and buy that many more for this build">Buy instead</button></form></td>{% endif %}</tr>{% endfor %}
       </tbody></table>
     </div>
@@ -650,6 +652,7 @@
         <span data-cost-open="mat">Materials</span><b data-cost-open="mat">{{ res.material_cost_before | isk }}</b><i data-cost-open="mat">{{ m.to_go.materials | isk }}</i>
         <span data-cost-open="fee">Job fees</span><b data-cost-open="fee">{{ res.job_cost_before | isk }}</b><i data-cost-open="fee">{{ m.to_go.jobs | isk }}</i>
         {% if res.bpc_cost %}<span>Blueprint copies</span><b>{{ res.bpc_cost | isk }}</b><i>{{ m.to_go.bpc | isk }}</i>{% endif %}
+        {% if res.haul_cost %}<span title="Isotopes for the jump freighter trips between your hubs">Jump fuel</span><b>{{ res.haul_cost | isk }}</b><i>{{ m.to_go.haul | isk }}</i>{% endif %}
         <span class="mc-tot">Total cost</span><b class="mc-tot">{{ m.total | isk }}</b><i class="mc-tot">{{ m.to_go.total | isk }}</i>
       </div>
       {% if m.stock_part %}<div class="mc-note">{{ m.stock_part | isk }} of the materials comes from your stock.</div>{% endif %}
@@ -690,15 +693,26 @@
       </div>
     </div>
   </div>
-  {% if where_rows or where_moved %}{% set wt = where_tot %}
+  {% if where_rows or where_moved or hub_plans %}{% set wt = where_tot %}
   <div class="where-build" id="where-build">
     <div class="mc-head"><button type="button" class="tbl-fold" data-tbl-fold="where-build" title="Hide this table">▾</button>Where to build</div>
+    {% if hub_plans %}
+    <table class="mfg-table wb-table wb-plans" data-nosort><thead><tr><th>Whole build</th><th class="num" title="Job fees and materials for every manufacturing job">Jobs + materials</th><th class="num" title="What crosses between systems: parts going to where they're used, and what you buy at home for a job elsewhere">Hauled</th><th class="num">Round trips</th><th class="num" title="Isotopes for the jump freighter: economizers when light, ORE expanders when full">Jump fuel</th><th class="num">Against now</th><th></th></tr></thead><tbody>
+      {% for r in hub_plans %}<tr><td>{% if r.now %}<strong>As planned</strong> <span class="small muted">· {{ r.hub }}{% if r.moved %}, {{ r.moved }} item{{ 's' if r.moved != 1 }} elsewhere{% endif %}</span>{% else %}Everything in {{ r.name }}{% if r.best %} <span class="pill small ok">cheapest</span>{% endif %}{% endif %}</td>
+        <td class="num">{% if r.now %}{{ r.jobs | isk }}{% else %}{{ ('+' if r.delta > 0 else '−') ~ (r.delta | abs | isk) if r.delta | abs > 0.5 else 'same' }}{% endif %}</td>
+        <td class="num small">{{ '{:,.0f}'.format(r.m3) ~ ' m³' if r.m3 >= 1 else '—' }}</td><td class="num">{{ r.trips or '—' }}</td>
+        <td class="num">{% if r.haul is none %}<span class="muted" title="Set up a jump pilot in the Jump Planner to price the fuel">not priced</span>{% else %}{{ r.haul | isk if r.haul > 0.5 else '—' }}{% endif %}</td>
+        <td class="num {{ 'ok-text' if r.net < -0.5 else ('warn-text' if r.net > 0.5) }}">{% if r.now %}—{% else %}{{ ('+' if r.net > 0 else '−') ~ (r.net | abs | isk) if r.net | abs > 0.5 else 'same' }}{% endif %}</td>
+        <td>{% if not r.now %}<form method="post" action="/industry/manufacturing/hubs" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="all_here" value="1">
+          <button class="small" name="build_hub" value="{{ r.name }}" title="Build every job of this build in {{ r.name }} (moves to other hubs are undone)">Build it all here</button></form>{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
+    {% endif %}
     {% if where_rows %}
     <table class="mfg-table wb-table" data-nosort><thead><tr><th>Item</th><th>Built in</th><th>Option</th><th class="num">Saves this build</th><th class="num">{% if where_moved %}<form method="post" action="/industry/manufacturing/build-in/reset" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small" title="Build everything in your Build system again">↩ Undo All</button></form>{% endif %}</th>
       {% if wt.plan_hub %}<th class="num" title="Per unit, in {{ wt.plan_hub }}">{{ wt.plan_hub }} · each</th><th class="num" title="One slot, a 30-day job">30-day job</th><th class="num">Saves / month</th><th class="num" title="Materials and fees to fund that 30-day job">Capital needed</th>{% endif %}</tr></thead><tbody>
       {% for r in where_rows %}<tr class="{{ 'wb-moved' if r.moved }}"><td>{{ icon(r.type_id, 18) }} {{ r.name }} <span class="small muted">· {{ r.runs }} run{{ 's' if r.runs != 1 }}</span></td>
         <td>{% if r.moved %}<strong>{{ r.moved }}</strong> <span class="pill small moved">moved</span>{% else %}{{ r.home_name or 'Build system' }}{% endif %}</td>
-        <td class="small">{% if r.moved %}Saves {{ r.moved_save | isk }} against {{ r.home_name or 'your Build system' }}{% elif r.now %}Cheaper in {{ r.now.name }}{% else %}<span class="muted">stay</span>{% endif %}</td>
+        <td class="small">{% if r.moved and r.moved_cost %}<span class="warn-text">Costs {{ r.moved_cost | isk }} more than {{ r.home_name or 'your Build system' }} after jump fuel</span>{% elif r.moved %}Saves {{ r.moved_save | isk }} against {{ r.home_name or 'your Build system' }}{% elif r.now %}Cheaper in {{ r.now.name }}{% if r.now.haul %} <span class="muted">· {{ r.now.haul | isk }} fuel counted</span>{% endif %}{% elif r.eaten %}<span class="muted" title="Job fee and materials there save {{ (-r.eaten.delta) | isk }}; carrying {{ '{:,.0f}'.format(r.eaten.haul_m3) }} m³ there and back burns {{ r.eaten.haul | isk }} of isotopes">{{ r.eaten.name }} saves {{ (-r.eaten.delta) | isk }}, the haul costs {{ r.eaten.haul | isk }}</span>{% else %}<span class="muted">stay</span>{% endif %}</td>
         <td class="num {{ 'ok-text' if r.moved_save or r.now_save }}">{{ (r.moved_save if r.moved else r.now_save) | isk if (r.moved_save if r.moved else r.now_save) else '—' }}</td>
         <td><form method="post" action="/industry/manufacturing/build-in" class="inline auto"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ r.type_id }}">
           {% if r.moved %}<button class="small" name="system_id" value="" title="Build {{ r.name }} in {{ r.home_name or 'your Build system' }} again">↩ Move back</button>
@@ -708,7 +722,7 @@
     </tbody>
     <tfoot><tr><td colspan="3">Total {% if wt.moved %}<span class="small muted">· moved items save {{ wt.moved | isk }} so far</span>{% endif %}</td><td class="num ok-text"><strong>{{ wt.now | isk }}</strong></td><td></td>
       {% if wt.plan_hub %}<td></td><td></td><td class="num ok-text"><strong>{{ wt.plan_job | isk }}</strong></td><td class="num"><strong>{{ wt.plan_capital | isk }}</strong></td>{% endif %}</tr></tfoot></table>
-    <p class="small muted">Saves = job fee (and materials if rigs differ) against your Build system. {% if wt.plan_hub %}{{ wt.plan_hub }} is planning only: one slot running a 30-day job of each.{% endif %} Moving an item hauls its inputs there and the result back. The final product stays where you build it unless you move it too.</p>
+    <p class="small muted">Saves = job fee (and materials if rigs differ) against your Build system, less the jump fuel to carry the inputs there and the result back. {% if wt.plan_hub %}{{ wt.plan_hub }} is planning only: one slot running a 30-day job of each.{% endif %} Moving an item hauls its inputs there and the result back. The final product stays where you build it unless you move it too.</p>
     {% endif %}
   </div>{% endif %}
   {% if m.products | length > 1 %}

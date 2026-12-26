@@ -52,7 +52,7 @@ def ladder(res: mfg.Result, data: dict) -> dict:
     unpriced = [t for t in units if not (res.sell.get(t) or {}).get("gross")]
     steps = [("Materials to buy", res.material_cost), ("Materials from stock", stock),
              ("Job fees", res.job_cost_before), ("Blueprint copies", res.bpc_cost_before),
-             ("Market fees", fees), ("Shipping out", export)]
+             ("Jump fuel", res.haul_cost), ("Market fees", fees), ("Shipping out", export)]
     cost = sum(v for _l, v in steps)
     profit = gross - cost if gross and not unpriced else None
     hulls = sum(units.values())
@@ -61,7 +61,7 @@ def ladder(res: mfg.Result, data: dict) -> dict:
             "cost": cost, "profit": profit, "margin": (profit / cost * 100) if profit is not None and cost else None,
             "each": (profit / hulls) if profit is not None and len(units) == 1 and hulls else None,
             "units": hulls, "one_kind": len(units) == 1, "unpriced": unpriced,
-            "to_spend": res.material_cost + res.job_cost + res.bpc_cost}
+            "to_spend": res.total}
 
 
 # ------------------------------------------------------------------ one tree

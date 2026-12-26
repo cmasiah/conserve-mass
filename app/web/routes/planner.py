@@ -107,7 +107,10 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
     moves = [dict(m, how=mfg_handover.how(m)) for m in (handover or {}).get("moves") or [] if m.get("kind") != "deliver"]
     bps = [d for d in res.coverage if d["status"] not in ("original", "covered")]
     buy_n = sum(1 for n in res.plan.buy.values() if n > 0)
+    legs = res.haul_legs or []
     return {"hauls": hauls, "later": later, "moves": moves, "bps": bps, "buy_n": buy_n,
+            "fuel": [g for g in legs if g["stage"] != "after" and g["trips"]],
+            "fuel_later": [g for g in legs if g["stage"] == "after" and g["trips"]],
             "ready": not (hauls or moves or bps or buy_n), "shop": shop}
 
 
@@ -153,12 +156,18 @@ def _build_page(loop, request: Request, db: Session):
         ctx["gate"] = _gate(res, mfg_handover.plan(db, res, slots), shop)
         ctx["sell"] = res.sell
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        flows = mfg.hub_flows(db, res, data)
+        cmp_rows = mfg.hub_compare(db, res, data, flows)
+        # Cheaper in another hub once the jump fuel to carry things there and back is paid;
+        # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
         ctx["elsewhere"] = sorted(
-            [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": c["best"]["name"],
-              "system_id": c["best"]["system_id"], "save": -c["best"]["delta"], "fee_here": c["fee"],
-              "fee_there": c["best"]["fee"], "mats": c["best"]["mat_delta"]}
-             for c in mfg.hub_compare(db, res, data) if c["best"] and not c["moved"]],
-            key=lambda r: -r["save"])[:12]
+            [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
+              "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
+              "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
+              "save": -o["net"], "worth": bool(c["best"])}
+             for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
+            key=lambda r: (not r["worth"], -r["save"]))[:12]
+        ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
         ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                         for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
         ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
@@ -225,8 +234,11 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
             "where": r.get("where", ""), "who": [c["name"] for c in r.get("chars", [])],
             "picked": r.get("picked"),
             "who_opts": [{"id": o["id"], "name": o["name"], "on": o["on"]} for o in r.get("options", [])],
+            # delta: job fee and materials against where it's built now; haul: the change in the
+            # build's jump fuel (null: can't be priced); net: both. m3 / trips: what moving it carries.
             "hubs": [{"id": o["system_id"], "name": o["name"], "delta": o["delta"], "cur": o["current"],
                       "home": o["default"], "ok": o["structure"], "plan": o["planning"],
+                      "haul": o["haul"], "net": o["net"], "m3": o["haul_m3"], "trips": o["haul_trips"],
                       "idx": mfg.cost_index(db, o["system_id"], act)[0]}
                      for o in (hub["options"] if hub else [])]}
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}

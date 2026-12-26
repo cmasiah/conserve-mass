@@ -242,8 +242,14 @@
       h += `<div class="pn-menu-l">${t.act === 'reaction' ? 'React in' : 'Build in'}</div>`;
       for (const o of t.hubs) {
         const idx = (o.idx * 100).toFixed(2) + '%';
-        const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : !o.delta ? 'same cost' : (o.delta > 0 ? '+' : '−') + isk(Math.abs(o.delta)));
-        h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.delta < 0 ? 'pos' : '');
+        // what it changes once the jump fuel to carry its inputs there and the result back is paid
+        const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
+        const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net));
+        h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
+        if (!o.cur && o.ok && o.haul !== null && Math.abs(o.haul) > 0.5)
+          h += `<div class="pn-menu-n pn-menu-f">jobs ${sign(o.delta)} · fuel ${sign(o.haul)}${o.trips > 0 ? ` · ${o.trips} more trip${o.trips === 1 ? '' : 's'}` : ''}</div>`;
+        else if (!o.cur && o.ok && o.haul === null && o.m3 > 9000)
+          h += `<div class="pn-menu-n pn-menu-f">${n(Math.round(o.m3))} m³ to haul · fuel not priced</div>`;
       }
     }
     if (t.who_opts.length) {

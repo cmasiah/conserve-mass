@@ -1130,7 +1130,8 @@ def test_tree_marks_lines_stock_covers_as_no_action(client, seeded, monkeypatch)
     m = _money(res, data)
     assert m["total"] == pytest.approx(res.total_before) and m["profit"] == pytest.approx(res.profit)
     assert m["per_unit"]["cost"] == pytest.approx(res.total_before / 2)
-    assert [c[0] for c in m["costs"]] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies"]
+    assert [c[0] for c in m["costs"]] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies",
+                                          "Jump fuel"]
 
 
 def test_original_runs_all_hulls_in_one_job_and_saves_materials(client, seeded, monkeypatch):
@@ -1334,6 +1335,140 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.commit()
     page = client.get("/industry/manufacturing").text
     assert "R3W-XU has no structure marked for" in page and "#hub-30000002" in page
+
+
+LY = 9_460_730_472_580_800
+
+
+def _jump_freighter(seeded, ly=3.0):
+    """R3W-XU sits `ly` light years from AC2E-3, and one pilot flies a jump freighter between
+    them: 10 LY range, 3,000 isotopes a light year on the bare hull (2,325 on three
+    economizers), 125,000 m3 bare and 257,836 m3 on three ORE expanders with the economizers
+    in the hold. Isotopes cost 800 ISK. So one round trip, out full and back light, burns
+    9,000 + 6,975 isotopes: 12.78m ISK."""
+    from app.models import Character, CharacterSkill, EntityName, JumpPilot, MapSystem
+    from app.services import jump, mfg_haul
+    seeded.get(MapSystem, 30000002).x = ly * LY
+    seeded.add(Character(character_id=77, name="Hauler"))
+    for sid, name, lvl in [(21611, "Jump Drive Calibration", 5), (21610, "Jump Fuel Conservation", 5),
+                           (29029, "Jump Freighters", 4), (20528, "Minmatar Freighter", 5), (28846, "Nomad", 0)]:
+        seeded.add(EntityName(entity_id=sid, name=name, category="inventory_type"))
+        if lvl:
+            seeded.add(CharacterSkill(character_id=77, skill_id=sid, trained_level=lvl, active_level=lvl))
+    jump._set_json(seeded, "jump:ship:28846", {"name": "Nomad", "range": 5.0, "fuel": 10000, "fuel_type": 17889,
+                                               "cargo": 100000})
+    jump._set_json(seeded, "jump:isotope_prices", {"at": 4e9, "prices": {"17889": 800.0}})
+    seeded.add(JumpPilot(character_id=77, ship_type_id=28846))
+    seeded.commit()
+    jump._GRAPHS.clear()
+    mfg_haul.clear_routes()
+
+
+def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded, monkeypatch):
+    """A cheaper hub is only cheaper once the jump freighter fuel is paid: anything over a
+    blockade runner's hold flies there on ORE expanders and back on economizers. Moving the
+    hull alone drags every part across; building it all there only moves the minerals."""
+    from sqlalchemy import update
+    from app.models import AssetWatch, CostIndex, Location, MfgStructure, SdeType
+    from app.services import mfg, mfg_haul
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "R3W-XU", "kind": "Sotiyo"})
+    seeded.get(CostIndex, (30000002, "manufacturing")).cost_index = 0.01      # R3W: cheaper jobs
+    seeded.get(SdeType, PART).packaged_volume = 10_000                        # big enough that 20 need a jump freighter
+    seeded.commit()
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        return mfg.compute(seeded, data), data
+    # No jump pilot: nothing can be priced, so the fee saving stands alone (as before).
+    res, data = now()
+    hull = next(c for c in mfg.hub_compare(seeded, res, data) if c["type_id"] == HULL)
+    there = next(o for o in hull["options"] if o["name"] == "R3W-XU")
+    assert there["haul"] is None and there["net"] == there["delta"] < 0 and hull["best"]["name"] == "R3W-XU"
+    assert there["haul_m3"] == pytest.approx(200_000 + 1898 * 0.01)            # 20 parts and the hull's own minerals
+
+    _jump_freighter(seeded)
+    t = mfg_haul.trip(seeded, 30000001, 30000002)
+    assert (t.ly, t.jumps, t.full_fuel, t.econ_fuel) == (3.0, 1, 9000, 6975) and t.price == 800
+    assert t.bare_m3 == 125_000 and t.hold_m3 == pytest.approx(100_000 * 1.25 * 1.29 ** 3 - 3 * 3500)
+    trip = (9000 + 6975) * 800.0
+    assert t.cost(200_000, 0) == {"ship": "Jump freighter", "trips": 1, "fuel": 15975, "isk": trip}
+    assert t.cost(100_000, 0)["fuel"] == 6975 * 2                              # fits the bare hull: economizers both ways
+    assert t.cost(300_000, 0)["trips"] == 2 and t.cost(9_000, 9_000) == {"ship": "Blockade runner", "trips": 0, "fuel": 0, "isk": 0.0}
+    # The hull alone in R3W: the jobs are cheaper, the 20 parts cost a round trip, and it's a loss.
+    res, data = now()
+    cmp_rows = mfg.hub_compare(seeded, res, data)
+    hull = next(c for c in cmp_rows if c["type_id"] == HULL)
+    there = next(o for o in hull["options"] if o["name"] == "R3W-XU")
+    assert there["delta"] < 0 and there["haul"] == trip and there["haul_trips"] == 1
+    assert there["net"] == pytest.approx(there["delta"] + trip) and there["net"] > 0
+    assert hull["best"] is None and hull["eaten"]["name"] == "R3W-XU"          # shown, never suggested
+    # The whole build: all of it in R3W only carries minerals (a blockade runner), so that wins.
+    plans = mfg.hub_plans(seeded, res, data, cmp_rows)
+    assert [r["name"] for r in plans] == ["As planned", "R3W-XU"] and plans[0]["hub"] == "AC2E-3"
+    r3w = plans[1]
+    assert r3w["best"] and r3w["haul"] == 0 and r3w["trips"] == 0 and 0 < r3w["m3"] < 9_000
+    assert r3w["net"] == pytest.approx(r3w["delta"]) and r3w["delta"] < there["delta"] < 0
+    page = client.get("/industry/planner").text
+    assert "Where to build" in page and "Everything in R3W-XU" in page and "Build it all here" in page
+    assert 'class="is-eaten"' in page and "After fuel" in page                 # the hull row: greyed, with its fuel
+    assert "Everything in R3W-XU" in client.get("/industry/manufacturing").text
+    model = json.loads(re.search(r'id="pn-model">(.*?)</script>', client.get("/industry/planner/plan").text, re.S).group(1))
+    opt = next(o for o in next(x for x in model["tiles"].values() if x["id"] == HULL)["hubs"] if o["name"] == "R3W-XU")
+    assert opt["haul"] == trip and opt["net"] > 0 > opt["delta"] and opt["trips"] == 1
+
+    # Move the hull anyway, with real structures: the parts' haul is priced and counted in the cost.
+    A, R = 1_035_000_000_031, 1_035_000_000_032
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(structure_id=R))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    base, _ = now()
+    assert base.haul_cost == 0 and not base.haul_legs
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    res, data = now()
+    parts = next(h for h in res.hauls if h["stage"] == "after" and h["site_id"] == A and h["to_site"] == R)
+    assert parts["m3"] == 200_000 and (parts["ship"], parts["trips"], parts["fuel_isk"]) == ("Jump freighter", 1, trip)
+    assert res.haul_cost == trip and res.total == pytest.approx(res.material_cost + res.job_cost + res.bpc_cost + trip)
+    assert res.job_cost_before < base.job_cost_before and res.total_before > base.total_before     # cheaper jobs, dearer build
+    leg = res.haul_legs[0]
+    assert (leg["from"], leg["to"], leg["trips"], leg["fuel"], leg["out_m3"], leg["back_m3"]) == ("AC2E-3", "R3W-XU", 1, 15975, 200_000, 0)
+    # The hull's own minerals are bought at home and used in R3W: they ride along (a blockade runner's worth).
+    mins = next(h for h in res.hauls if h["stage"] == "before" and h["site_id"] == A and h["to_site"] == R)
+    assert [(i["type_id"], i["qty"], i["bought"]) for i in mins["items"]] == [(TRIT, 1898, 1898)]
+    assert (mins["ship"], mins["fuel_isk"]) == ("Blockade runner", 0.0)
+    page = client.get("/industry/planner").text
+    assert "1 round trip · AC2E-3 ⇄ R3W-XU" in page and ">Fuel</i>" in page and "Jump fuel" in page
+    assert 'action="/industry/manufacturing/haul/buy"' not in page[page.index("AC2E-3 → R3W-XU"):page.index("⇄")]   # bought, not stock: nothing to "buy instead"
+    assert "Jump fuel" in client.get("/industry/manufacturing").text
+    # Where things stand now: moving it back saves the fuel, and the plans say so.
+    plans = mfg.hub_plans(seeded, res, data)
+    assert plans[0]["moved"] == 1 and plans[0]["haul"] == trip and plans[0]["trips"] == 1
+    home = next(r for r in plans if r["name"] == "AC2E-3")
+    assert home["net"] == pytest.approx(home["delta"] - trip) and home["net"] < 0 and home["delta"] > 0
+    # No jump pilot set up: the freighter one of your characters is trained for prices it instead
+    # (bare hull 3,000 a light year as before; the hold is the hull's with that pilot's skills).
+    from app.models import JumpPilot
+    from app.services import jump, jump_finder
+    seeded.delete(seeded.get(JumpPilot, 77))
+    jump._set_json(seeded, jump_finder.CATALOG_KEY, {"Jump Freighter": [{"type_id": 28846, "name": "Nomad"}]})
+    jump._set_json(seeded, "jump:ship:28846", {"name": "Nomad", "range": 5.0, "fuel": 10000, "fuel_type": 17889,
+                                               "cargo": 100000, "req": {"29029": 1}})
+    seeded.commit()
+    mfg_haul.clear_routes()
+    t2 = mfg_haul.trip(seeded, 30000001, 30000002)
+    assert (t2.pilot, t2.ship, t2.full_fuel, t2.econ_fuel, t2.bare_m3) == ("Hauler", "Nomad", 9000, 6975, 125_000)
+    # "Build it all here": the build system changes and every move is undone.
+    client.post("/industry/manufacturing/hubs", data={"csrf": csrf, "build_hub": "R3W-XU", "all_here": "1"})
+    res, data = now()
+    assert data["build_hub"] == "R3W-XU" and not data["build_in"] and res.haul_cost == 0
+    assert all("R3W" in st.facility.name for st in res.plan.steps if st.recipe.activity != "reaction")
+    carried = {i["type_id"] for h in res.hauls if h["stage"] == "before" and h["to_site"] == R for i in h["items"]}
+    assert TRIT in carried                                                      # the minerals bought at home come over
 
 
 def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client, seeded, monkeypatch):

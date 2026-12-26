@@ -1040,7 +1040,8 @@ def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[in
         same = bool(info["system"]) and ((to["system_id"] is not None and info["system_id"] == to["system_id"])
                                          or (bool(to["system"]) and info["system"] == to["system"]))
         out.append({"site_id": src, "label": info["name"], "places": (labels or {}).get(src) or [],
-                    "system": info["system"], "to_site": dst, "to_label": to["name"], "to_system": to["system"],
+                    "system": info["system"], "system_id": info["system_id"], "to_site": dst, "to_label": to["name"],
+                    "to_system": to["system"], "to_system_id": to["system_id"],
                     "items": rows, "m3": m3, "value": sum(r["value"] for r in rows), "stage": stage,
                     "how": "local" if same else "jump", "ship": local_ship(m3) if same else "Jump freighter"})
     return sorted(out, key=lambda h: (h["how"] != "local", -h["value"]))

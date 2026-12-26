@@ -144,3 +144,11 @@
 .ore-hud .pl-list .pl-n { width: 5.6rem; }
 .ore-hud .pl-list .pl-n-s { width: 3.2rem; }
 .ore-hud .pl-list .pl-n-w { width: 7.6rem; }
+
+/* Where to build: the whole build per hub above, item by item under it. */
+.ore-hud .pl-hubs { margin-bottom: 1rem; }
+.ore-hud .pl-hubs tr.is-now td { color: var(--steel); }
+.ore-hud .pl-hubs tr.is-now td:first-child { color: var(--text); }
+.ore-hud .pl-hubs td:first-child { white-space: nowrap; }
+.ore-hud #pl-where tr.is-eaten td { color: var(--steel); }
+.ore-hud #pl-where tr.is-eaten td.neg { color: var(--red); }

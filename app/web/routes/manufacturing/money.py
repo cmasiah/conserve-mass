@@ -30,7 +30,8 @@ def _money(res: mfg.Result, data: dict) -> dict:
     costs = [("Materials to buy", res.material_cost, "at the prices on the Prices tab"),
              ("Materials from stock", stock_part, "what you already own, counted at market value"),
              ("Job fees", res.job_cost_before, "index, facility tax and SCC for every job"),
-             ("Blueprint copies", res.bpc_cost_before, "the cost per run you've set")]
+             ("Blueprint copies", res.bpc_cost_before, "the cost per run you've set"),
+             ("Jump fuel", res.haul_cost, "isotopes for the jump freighter trips between your hubs")]
     total = res.total_before
     gross = sum(p["gross"] for p in products)
     net = sum(p["net"] for p in products)
@@ -52,7 +53,7 @@ def _money(res: mfg.Result, data: dict) -> dict:
             why.append("Without counting your own stock at market value it would show a profit: "
                        "the loss is what that stock could sell for instead.")
     one = products[0] if len(products) == 1 and products[0]["units"] else None
-    to_go = res.material_cost + res.job_cost + res.bpc_cost
+    to_go = res.total
     unit = None
     if one:
         n = one["units"]
@@ -65,7 +66,7 @@ def _money(res: mfg.Result, data: dict) -> dict:
     return {"products": products, "costs": costs, "total": total, "gross": gross, "net": net,
             "profit": profit, "why": why, "stock_part": stock_part,
             "spare": res.spare_value, "profit_spare": (profit + res.spare_value) if profit is not None else None,
-            "to_go": {"materials": res.material_cost, "jobs": res.job_cost, "bpc": res.bpc_cost, "total": to_go},
+            "to_go": {"materials": res.material_cost, "jobs": res.job_cost, "bpc": res.bpc_cost, "haul": res.haul_cost, "total": to_go},
             "unit": unit,
             "per_unit": {"cost": total / one["units"], "net": one["net"] / one["units"],
                          "gross": one["each"]} if one else None}

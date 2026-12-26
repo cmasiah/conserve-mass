@@ -369,13 +369,16 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db))
 
 @router.post("/hubs")
 def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
-             reaction_hub: str = Form(""), db: Session = Depends(get_db)):
-    """Where this build's jobs run."""
+             reaction_hub: str = Form(""), all_here: str = Form(""), db: Session = Depends(get_db)):
+    """Where this build's jobs run. all_here: every item is built in the build system again
+    (the moves to other hubs are undone), for "build it all in this hub"."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
     data = mfg.project_data(row)
-    if build_hub:
+    if build_hub and build_hub in {h.name for h in mfg.hub_systems(db)}:
         data["build_hub"] = build_hub
+        if all_here:
+            data["build_in"] = {}
     if reaction_hub:
         data["reaction_hub"] = reaction_hub
     mfg.save_project_data(row, data)
