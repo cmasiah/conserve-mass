@@ -69,7 +69,7 @@ def _build_needs(db: Session) -> list[dict]:
 
 
 @router.get("")
-async def page(request: Request, bp: int = 0, view: str = "", db: Session = Depends(get_db)):
+async def page(request: Request, bp: int = 0, view: str = "", db: Session = Depends(get_db, scope="function")):
     view = _view(view) or (f"/industry/invention/calc?bp={bp}" if bp else "/industry/invention/preset?name=ships")
     return render(request, "invention_advisor.html", presets=PRESETS, extra=EXTRA, bps=adv.invention_blueprints(db),
                   needs=_build_needs(db),
@@ -81,7 +81,7 @@ async def page(request: Request, bp: int = 0, view: str = "", db: Session = Depe
 async def calc(request: Request, bp: int = 0, target: int = 0, char: int = 0, dec: str = "",
                sci1: str | None = None, sci2: str | None = None, enc: str | None = None,
                t1: str | None = None, basis: str = "jita",
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     rt = adv.route(db, bp) if bp else None
     if rt:
         ids = set(rt.datacores) | {d.type_id for d in adv.decryptors(db)}
@@ -97,7 +97,7 @@ async def calc(request: Request, bp: int = 0, target: int = 0, char: int = 0, de
 
 
 @router.get("/preset")
-async def preset(request: Request, name: str = "ships", basis: str = "jita", scope: str = "", db: Session = Depends(get_db)):
+async def preset(request: Request, name: str = "ships", basis: str = "jita", scope: str = "", db: Session = Depends(get_db, scope="function")):
     name = name if name in dict(PRESETS) else "ships"
     rows, slots, gaps = [], [], []
     if name == "research":
@@ -113,7 +113,7 @@ async def preset(request: Request, name: str = "ships", basis: str = "jita", sco
 async def research(request: Request, bp: int = 0, char: int = 0, price: str | None = None,
                    metallurgy: str | None = None, research: str | None = None, advind: str | None = None,
                    tbonus: str | None = None, cbonus: str | None = None, tax: str | None = None,
-                   index: str | None = None, hub: str = "", db: Session = Depends(get_db)):
+                   index: str | None = None, hub: str = "", db: Session = Depends(get_db, scope="function")):
     manual = {}
     for k, v in (("metallurgy", metallurgy), ("research", research), ("advind", advind)):
         n = _num(v, 0, 5)

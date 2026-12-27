@@ -70,7 +70,7 @@ def _pick(sel: str, id: int, posts: list) -> tuple[str, object]:
 
 
 @router.get("")
-async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, db: Session = Depends(get_db)):
+async def messages(request: Request, sel: str = "", id: int = 0, edit: int = 0, db: Session = Depends(get_db, scope="function")):
     """Messages: the command centre. The rail lists everything the bot says; the right side
     edits the one picked, with a live preview."""
     from app.services.hauling_v2 import announce, bot_texts
@@ -127,7 +127,7 @@ async def text_preview(key: str, request: Request):
 
 
 @router.post("/texts/{key}")
-async def text_save(key: str, request: Request, db: Session = Depends(get_db)):
+async def text_save(key: str, request: Request, db: Session = Depends(get_db, scope="function")):
     """Save a reply or DM, or (action=reset) go back to the built-in wording."""
     from app.services.hauling_v2 import bot_texts
     form = await request.form()
@@ -152,7 +152,7 @@ async def text_save(key: str, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/quips")
-def quips_save(request: Request, csrf: str = Form(""), quips: str = Form(""), action: str = Form("save"), db: Session = Depends(get_db)):
+def quips_save(request: Request, csrf: str = Form(""), quips: str = Form(""), action: str = Form("save"), db: Session = Depends(get_db, scope="function")):
     """The haul phrases, one per line; reset goes back to the built-in ones."""
     from app.services.hauling_v2 import bot_texts
     require_csrf(request, csrf)
@@ -165,7 +165,7 @@ def quips_save(request: Request, csrf: str = Form(""), quips: str = Form(""), ac
 # ------------------------------------------------------------------ announcements
 
 @router.post("/announce/preview")
-async def announce_preview(request: Request, db: Session = Depends(get_db)):
+async def announce_preview(request: Request, db: Session = Depends(get_db, scope="function")):
     from app.services.hauling_v2 import announce
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -173,7 +173,7 @@ async def announce_preview(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/announce")
-async def announce_send(request: Request, db: Session = Depends(get_db)):
+async def announce_send(request: Request, db: Session = Depends(get_db, scope="function")):
     """action: send (a new message), update (edit one already sent), draft (keep it for later)."""
     from app.services.hauling_v2 import announce
     form = await request.form()
@@ -202,7 +202,7 @@ async def announce_remove(aid: int, request: Request, csrf: str = Form("")):
 
 
 @router.post("/preview")
-async def preview(request: Request, db: Session = Depends(get_db)):
+async def preview(request: Request, db: Session = Depends(get_db, scope="function")):
     """The editor's live preview: the text with its variables filled in, and anything wrong."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -211,7 +211,7 @@ async def preview(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/messages")
-def new_message(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def new_message(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     dp.ensure(db)
     last = db.scalar(select(DiscordPost.position).order_by(DiscordPost.position.desc()).limit(1)) or 0
@@ -245,7 +245,7 @@ def _channel(raw: str) -> int | None:
 
 
 @router.post("/messages/{pid}")
-async def save_message(pid: int, request: Request, db: Session = Depends(get_db)):
+async def save_message(pid: int, request: Request, db: Session = Depends(get_db, scope="function")):
     """Save the draft, and with `action`: publish (edit where it is), anew (post again at the
     bottom), remove (take it down), revert (back to what's live), delete (yours only)."""
     form = await request.form()
@@ -324,7 +324,7 @@ def _hub_ctx(db: Session) -> dict:
 
 
 @router.get("/customers")
-def customers_page(request: Request, c: int = 0, db: Session = Depends(get_db)):
+def customers_page(request: Request, c: int = 0, db: Session = Depends(get_db, scope="function")):
     """The customer hub: every customer in one list, the picked one beside it, and the inbox."""
     from app.models import HaulCustomerGroup
     from app.services.hauling_v2 import hub, linking, setup
@@ -339,7 +339,7 @@ def customers_page(request: Request, c: int = 0, db: Session = Depends(get_db)):
 
 
 @router.get("/customers/{gid}")
-def customer_detail(request: Request, gid: int, db: Session = Depends(get_db)):
+def customer_detail(request: Request, gid: int, db: Session = Depends(get_db, scope="function")):
     """One customer's panel, swapped in beside the list."""
     from fastapi import HTTPException
 
@@ -352,7 +352,7 @@ def customer_detail(request: Request, gid: int, db: Session = Depends(get_db)):
 
 
 @router.get("/quotes")
-def quotes_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+def quotes_page(request: Request, days: int = 30, db: Session = Depends(get_db, scope="function")):
     from app.web.routes.hauling_v2 import winloss_page
     return winloss_page(request, days, db)
 
@@ -360,13 +360,13 @@ def quotes_page(request: Request, days: int = 30, db: Session = Depends(get_db))
 # ------------------------------------------------------------------ Notifications (your own DMs)
 
 @router.get("/notifications")
-def notifications_page(request: Request, db: Session = Depends(get_db)):
+def notifications_page(request: Request, db: Session = Depends(get_db, scope="function")):
     from app.web.routes.settings import notifications
     return notifications(request, db)
 
 
 @router.post("/notifications")
-async def notifications_save(request: Request, db: Session = Depends(get_db)):
+async def notifications_save(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, form.get("csrf"))
     await run_in_threadpool(prefs.save, db, {k: str(v) for k, v in form.items()})
@@ -456,7 +456,7 @@ RECENT = 25
 
 
 @router.get("/dm/{dm_id}/window")
-def dm_window(request: Request, dm_id: int, db: Session = Depends(get_db)):
+def dm_window(request: Request, dm_id: int, db: Session = Depends(get_db, scope="function")):
     """A customer's DM as they got it, for the pop-up: the card is built as it is when sent."""
     import json
 
@@ -477,7 +477,7 @@ def dm_window(request: Request, dm_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/logs")
-def logs_page(request: Request, db: Session = Depends(get_db)):
+def logs_page(request: Request, db: Session = Depends(get_db, scope="function")):
     """Logs: how many DMs you get and from what (to judge alert fatigue), the customers' DMs,
     and the latest of each, trimmed. Kept 30 days (yours) and 90 days (customers')."""
     from sqlalchemy import func

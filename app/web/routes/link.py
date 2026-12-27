@@ -69,7 +69,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
 
 
 @router.post("/confirm")
-async def confirm(request: Request, db: Session = Depends(get_db)):
+async def confirm(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     p = linking.read_slip(str(form.get("slip") or ""))
     if not linking.ready() or p is None:

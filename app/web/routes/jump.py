@@ -41,7 +41,7 @@ def _level(v: str) -> int:
 
 @router.get("")
 async def planner(request: Request, ship: int = 0, frm: str = "", to: str = "",
-                  jdc: str = "", jfc: str = "", jf: str = "", db: Session = Depends(get_db)):
+                  jdc: str = "", jfc: str = "", jf: str = "", db: Session = Depends(get_db, scope="function")):
     from urllib.parse import urlencode
 
     from app.services.hauling_v2 import board, pricing
@@ -84,7 +84,7 @@ async def planner(request: Request, ship: int = 0, frm: str = "", to: str = "",
 
 
 @router.get("/systems")
-def systems(q: str = "", db: Session = Depends(get_db)):
+def systems(q: str = "", db: Session = Depends(get_db, scope="function")):
     """Autocomplete: systems matching what's typed, best match first (fuzzy)."""
     return JSONResponse(svc.search_systems(db, q))
 
@@ -124,7 +124,7 @@ async def import_kickouts(request: Request, csrf: str = Form("")):
 
 
 @router.post("/map/import")
-async def map_import(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+async def map_import(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     if svc.map_status(db).get("state") == "running":
         flash(request, "The star map is already downloading.")
@@ -138,7 +138,7 @@ async def map_import(request: Request, csrf: str = Form(""), db: Session = Depen
 
 @router.post("/pilots/add")
 async def add_pilot(request: Request, csrf: str = Form(""), character_id: int = Form(0),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
     if char and db.get(JumpPilot, character_id) is None:
@@ -172,7 +172,7 @@ async def refresh_ships(db: Session) -> None:
 
 
 @router.post("/pilots/refresh")
-async def refresh(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+async def refresh(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     await refresh_ships(db)
     db.commit()
@@ -187,7 +187,7 @@ def _num(v: str) -> float | None:
 
 
 @router.post("/pilots/{character_id}")
-async def save_pilot(request: Request, character_id: int, db: Session = Depends(get_db)):
+async def save_pilot(request: Request, character_id: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     jp = db.get(JumpPilot, character_id)
@@ -229,7 +229,7 @@ async def save_pilot(request: Request, character_id: int, db: Session = Depends(
 
 
 @router.post("/bonuses")
-async def save_bonuses(request: Request, db: Session = Depends(get_db)):
+async def save_bonuses(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     values = {}

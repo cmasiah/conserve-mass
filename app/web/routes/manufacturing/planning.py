@@ -22,7 +22,7 @@ router = APIRouter()
 
 @router.post("/haul")
 def set_haul(request: Request, csrf: str = Form(""), haul: str = Form("0"),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     """Use what's in the other watched places (hauled to the build stockpile) before buying."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -35,7 +35,7 @@ def set_haul(request: Request, csrf: str = Form(""), haul: str = Form("0"),
 
 @router.post("/haul/hide")
 def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     """Hide (or show again) the haul plan for this build."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -47,7 +47,7 @@ def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
 
 
 @router.post("/haul/buy")
-async def haul_buy(request: Request, db: Session = Depends(get_db)):
+async def haul_buy(request: Request, db: Session = Depends(get_db, scope="function")):
     """Buy instead of hauling: leave these items where they are (one place) and buy that much
     more, or (on=0) count them again. Kept with the build, per item and place."""
     form = await request.form()
@@ -73,7 +73,7 @@ async def haul_buy(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/tasks-clear")
-def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Clear every open task at once (override)."""
     from app.services import mfg_tasks
     require_csrf(request, csrf)
@@ -88,7 +88,7 @@ def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depend
 
 @router.post("/tasks/{tid}")
 def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Form(""),
-              db: Session = Depends(get_db)):
+              db: Session = Depends(get_db, scope="function")):
     from app.models import MfgTask
     require_csrf(request, csrf)
     t = db.get(MfgTask, tid)
@@ -106,7 +106,7 @@ def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Fo
 
 @router.post("/slots")
 def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0),
-              on: str = Form(""), db: Session = Depends(get_db)):
+              on: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Who builds this one (leave characters out), and whether busy slots count."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -122,7 +122,7 @@ def set_slots(request: Request, csrf: str = Form(""), character_id: int = Form(0
 
 @router.post("/assign")
 def set_assign(request: Request, csrf: str = Form(""), type_id: int = Form(0), character_id: str = Form(""),
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     """Give an item's jobs to this character (or back to automatic with an empty character)."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -143,7 +143,7 @@ def set_assign(request: Request, csrf: str = Form(""), type_id: int = Form(0), c
 
 @router.post("/assign-bulk")
 def set_assign_bulk(request: Request, csrf: str = Form(""), ids: str = Form(""), character_id: str = Form(""),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db, scope="function")):
     """Give a whole group of items to one character: `ids` are the items they can build."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -165,7 +165,7 @@ def set_assign_bulk(request: Request, csrf: str = Form(""), ids: str = Form(""),
 
 @router.post("/hubs/planning")
 def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db, scope="function")):
     """Mark a hub as a monthly window: compared for planning, never built in."""
     require_csrf(request, csrf)
     cur = set(mfg.settings(db).get("planning_hubs") or [])
@@ -177,7 +177,7 @@ def set_planning_hub(request: Request, csrf: str = Form(""), name: str = Form(""
 
 @router.post("/hubs/supers")
 def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), on: str = Form(""),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     """Mark a hub as where supercarriers and titans are built (the final hull only)."""
     require_csrf(request, csrf)
     # The alliance has one place for them: switching one on switches any other off.
@@ -187,7 +187,7 @@ def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), 
 
 
 @router.post("/window")
-async def set_window(request: Request, db: Session = Depends(get_db)):
+async def set_window(request: Request, db: Session = Depends(get_db, scope="function")):
     """Window build: hub, opening time and the items that run there (or switch it off)."""
     form = await request.form()
     require_csrf(request, form.get("csrf", ""))
@@ -221,7 +221,7 @@ async def set_window(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/build-in/reset")
-def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Undo every move: everything is built in the default hub again."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -234,7 +234,7 @@ def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends
 
 @router.post("/build-in")
 def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0), system_id: str = Form(""),
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_db, scope="function")):
     """Build this item in another hub (or back in the default one)."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -255,7 +255,7 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
 
 @router.post("/compressed")
 def set_compressed(request: Request, csrf: str = Form(""), type_id: int = Form(0), on: str = Form(""),
-                   db: Session = Depends(get_db)):
+                   db: Session = Depends(get_db, scope="function")):
     """Buy this gas compressed (and decompress it) instead of raw."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -272,7 +272,7 @@ def set_compressed(request: Request, csrf: str = Form(""), type_id: int = Form(0
 
 @router.post("/alchemy")
 def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), on: str = Form(""),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db, scope="function")):
     """Make this reaction product the unrefined way (alchemy) instead."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
@@ -290,7 +290,7 @@ def set_alchemy(request: Request, csrf: str = Form(""), type_id: int = Form(0), 
 @router.post("/note")
 def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
              value: str = Form(""), note: str = Form(""), back: str = Form(""),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     """Set a product's sell price or a blueprint copy's cost per run by hand (kept with
     history). An empty value goes back to the market price / no copy cost."""
     require_csrf(request, csrf)
@@ -309,7 +309,7 @@ def add_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_
 
 @router.post("/note/undo")
 def undo_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
-              db: Session = Depends(get_db)):
+              db: Session = Depends(get_db, scope="function")):
     """Take back the newest hand-set price, so the one before it (or the market) counts again."""
     require_csrf(request, csrf)
     hist = supply.history(db, kind, type_id, 1)
@@ -321,7 +321,7 @@ def undo_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type
 
 @router.post("/note/purge")
 def purge_note(request: Request, csrf: str = Form(""), kind: str = Form(""), type_id: int = Form(0),
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     """Delete every hand-set price (and its history) for one item."""
     require_csrf(request, csrf)
     from sqlalchemy import delete
@@ -333,7 +333,7 @@ def purge_note(request: Request, csrf: str = Form(""), kind: str = Form(""), typ
 
 
 @router.post("/prices/refresh")
-async def refresh_prices(request: Request, db: Session = Depends(get_db)):
+async def refresh_prices(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     data = mfg.project_data(mfg.draft(db))
@@ -351,7 +351,7 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db)):
     return _back(request, anchor="buy")
 
 @router.post("/clear")
-def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """New build: empty the build list and what belongs to it; keep your choices."""
     require_csrf(request, csrf)
     from app.services import mfg_tasks
@@ -370,7 +370,7 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db))
 @router.post("/hubs")
 def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
              reaction_hub: str = Form(""), all_here: str = Form(""), products_in: str = Form(""),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     """Where this build's jobs run. all_here: every item is built in the build system again
     (the moves to other hubs are undone), for "build it all in this hub". products_in (a
     system id): every product on the build list is built there, every part in the build

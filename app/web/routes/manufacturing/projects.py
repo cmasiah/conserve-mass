@@ -23,7 +23,7 @@ router = APIRouter()
 @router.post("/projects/save")
 def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
                  description: str = Form(""), project_id: int = Form(0),
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     d = mfg.draft(db)
     from app.services import mfg_tasks
@@ -52,7 +52,7 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
 
 
 @router.post("/projects/{pid}/load")
-def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     p = _mine(db, pid)
     if p is None or p.is_draft:
@@ -67,7 +67,7 @@ def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session =
 
 
 @router.post("/projects/{pid}/delete")
-def delete_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+def delete_project(request: Request, pid: int, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     p = _mine(db, pid)
     if p is not None and not p.is_draft:

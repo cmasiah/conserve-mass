@@ -62,7 +62,7 @@ def _draft(db: Session):
 # ------------------------------------------------------------------ the Build page
 
 @router.get("")
-async def build_page(request: Request, db: Session = Depends(get_db)):
+async def build_page(request: Request, db: Session = Depends(get_db, scope="function")):
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(_build_page, loop, request, db)
 
@@ -261,7 +261,7 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
 # ------------------------------------------------------------------ the Plan page
 
 @router.get("/plan")
-async def plan_page(request: Request, db: Session = Depends(get_db)):
+async def plan_page(request: Request, db: Session = Depends(get_db, scope="function")):
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(_plan_page, loop, request, db)
 
@@ -365,7 +365,7 @@ def _plan_page(loop, request: Request, db: Session):
 
 
 @router.get("/item")
-def item(type_id: int, db: Session = Depends(get_db)):
+def item(type_id: int, db: Session = Depends(get_db, scope="function")):
     """What the add box needs to know about an item: its defaults, and for a reaction what a
     run makes and how long it takes."""
     from fastapi.responses import JSONResponse
@@ -384,7 +384,7 @@ def item(type_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/add")
-async def add(request: Request, db: Session = Depends(get_db)):
+async def add(request: Request, db: Session = Depends(get_db, scope="function")):
     """Add an item. Reactions are entered in runs (the way reactor cycles are counted); the
     units they make are worked out here."""
     form = await request.form()
@@ -407,7 +407,7 @@ async def add(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/row/{i}")
-async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
+async def edit_row(request: Request, i: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     row, data = _draft(db)
@@ -438,7 +438,7 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
 
 
 @router.post("/start")
-async def start_build(request: Request, db: Session = Depends(get_db)):
+async def start_build(request: Request, db: Session = Depends(get_db, scope="function")):
     """Mark the build on screen as started: what it still needs is held back from later plans."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -459,7 +459,7 @@ async def start_build(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/started/{bid}/finish")
-async def finish_build(request: Request, bid: str, db: Session = Depends(get_db)):
+async def finish_build(request: Request, bid: str, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     if not planner.finish(db, bid):
@@ -503,7 +503,7 @@ def _own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
 
 
 @router.post("/targets/build")
-async def build_targets(request: Request, db: Session = Depends(get_db)):
+async def build_targets(request: Request, db: Session = Depends(get_db, scope="function")):
     """Stock to keep: put what is short of it on the build list, one line per item you can
     make (reactions in whole runs). What you cannot make stays for the buy list."""
     form = await request.form()
@@ -528,7 +528,7 @@ async def build_targets(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/targets")
-async def set_targets(request: Request, db: Session = Depends(get_db)):
+async def set_targets(request: Request, db: Session = Depends(get_db, scope="function")):
     """Items to keep on hand. A pasted list ("Item name 20" per line) is added to what is there;
     one item with keep 0 is dropped."""
     form = await request.form()
@@ -562,7 +562,7 @@ def _line_view(ctx, ln: dict, fuel: set[int]) -> dict:
 
 
 @router.get("/reactions")
-async def reactions_page(request: Request, db: Session = Depends(get_db)):
+async def reactions_page(request: Request, db: Session = Depends(get_db, scope="function")):
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(_reactions_page, loop, request, db)
 
@@ -576,7 +576,8 @@ def _reactions_page(loop, request: Request, db: Session):
     ctx_page = {"tab": "reactions", "ps": ps, "s": s, "sde": st, "hub": hub, "hubs": hubs}
     if not st.get("blueprints"):
         return render(request, "planner_reactions.html", **ctx_page)
-    planner.observe(db)
+    if planner.observe(db):
+        db.commit()                 # saved at once: the write lock is not held while the page is worked out
     products, ids = pj.reaction_ids(db)
     ctx = pj.context(db, ids)
     fuel = pj.fuel_ids(db, ids)
@@ -644,7 +645,7 @@ def _reactions_page(loop, request: Request, db: Session):
 
 
 @router.post("/settings")
-async def save_planner_settings(request: Request, db: Session = Depends(get_db)):
+async def save_planner_settings(request: Request, db: Session = Depends(get_db, scope="function")):
     """Only the fields a form sends are changed."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -678,7 +679,7 @@ async def save_planner_settings(request: Request, db: Session = Depends(get_db))
 
 
 @router.post("/cap")
-async def set_cap(request: Request, db: Session = Depends(get_db)):
+async def set_cap(request: Request, db: Session = Depends(get_db, scope="function")):
     """How many of an item corp takes per cycle at JBV (blank: no cap set)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -723,7 +724,7 @@ def _cand_rows(ctx, jobs: list, extra=None) -> list[dict]:
 
 
 @router.get("/window")
-async def window_page(request: Request, db: Session = Depends(get_db)):
+async def window_page(request: Request, db: Session = Depends(get_db, scope="function")):
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(_window_page, loop, request, db)
 
@@ -776,7 +777,7 @@ def _window_page(loop, request: Request, db: Session):
 
 
 @router.get("/finder")
-async def finder_page(request: Request, db: Session = Depends(get_db)):
+async def finder_page(request: Request, db: Session = Depends(get_db, scope="function")):
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(_finder_page, loop, request, db)
 

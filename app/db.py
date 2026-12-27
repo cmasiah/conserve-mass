@@ -69,14 +69,25 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 BUSY_TIMEOUT_S = 8
+# Connections kept open, no ceiling on extra ones, and a wait that could only ever be a bug
+# kept short (see _make_engine).
+POOL = {"pool_size": 10, "max_overflow": -1, "pool_timeout": 5}
 
 
 def _make_engine(url: str):
     # timeout = how long a statement waits for another writer before giving up. Writes are
     # kept short (see module docstring), so a long wait means something is wrong; better
     # to fail, show "busy, try again" and retry than to freeze the app for 30s.
+    # The pool must never run dry. A page holds one connection for its own session and takes
+    # a second for the side menu's counts, and every scheduled job works on the event loop: with
+    # the default limit (15 at once) a burst of page loads left each request holding one
+    # connection and waiting for another that could never come, and the jobs then waited for
+    # one ON the event loop, 30 seconds at a time, which froze the whole app until a restart.
+    # SQLite connections are cheap and its own lock already orders the writers, so the pool
+    # keeps a few open and hands out as many more as are asked for (closed again on return).
     engine = create_engine(url, connect_args={"check_same_thread": False,
-                                              "timeout": BUSY_TIMEOUT_S})
+                                              "timeout": BUSY_TIMEOUT_S},
+                           **({} if ":memory:" in url else POOL))
 
     if url.startswith("sqlite"):
 
@@ -263,7 +274,10 @@ def session_scope() -> Iterator[Session]:
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency."""
+    """FastAPI dependency. Always asked for as Depends(get_db, scope="function"): the session
+    is closed, and its connection handed back, as soon as the page is worked out and before the
+    answer is sent. Left at FastAPI's default it stays open until the last byte has gone out,
+    which holds a connection (and any write lock) for as long as the client takes to read."""
     session = SessionLocal()
     session.info["memo_on"] = True      # see app/services/memo.py
     try:

@@ -275,7 +275,7 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 @router.get("/assets")
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
-                kind: str = "", skip: str = "", ships: str = "", db: Session = Depends(get_db)):
+                kind: str = "", skip: str = "", ships: str = "", db: Session = Depends(get_db, scope="function")):
     from app.web import timing
     with timing.span("places"):
         ctx = _context(db)
@@ -570,7 +570,7 @@ def ship_exports(db: Session, ship_type_id: int, ship_id: int, fit_name: str | N
 
 
 @router.get("/ships/{item_id}/fit")
-async def ship_fit(request: Request, item_id: int, doctrine: str = "", db: Session = Depends(get_db)):
+async def ship_fit(request: Request, item_id: int, doctrine: str = "", db: Session = Depends(get_db, scope="function")):
     """The fit pop-up for one assembled ship (loaded into a dialog on the Ships page). When a
     doctrine is for this hull, the modules it doesn't ask for are crossed out: `doctrine` picks
     which one (the Doctrines tab), else the closest."""
@@ -595,7 +595,7 @@ async def ship_fit(request: Request, item_id: int, doctrine: str = "", db: Sessi
 
 @router.get("/ships")
 def ships_page(request: Request, q: str = "", cyno: str = "", who: str = "", system: str = "",
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     """Ship browser: every assembled ship with where it is and what's fitted; cyno ships."""
     ctx = _context(db)
     all_ships = ship_list(db, ctx, who)
@@ -652,7 +652,7 @@ async def _doctrine_status(db: Session) -> tuple[dict, dict]:
 
 
 @router.get("/ships/doctrines")
-async def doctrines_page(request: Request, edit: str = "", db: Session = Depends(get_db)):
+async def doctrines_page(request: Request, edit: str = "", db: Session = Depends(get_db, scope="function")):
     from app.services import doctrines
     st, _ctx = await _doctrine_status(db)
     editing = next((it for it in doctrines.listing(db) if it["key"] == edit), None) if edit and edit != "new" else None
@@ -662,7 +662,7 @@ async def doctrines_page(request: Request, edit: str = "", db: Session = Depends
 
 @router.post("/ships/doctrines/save")
 def doctrine_save(request: Request, csrf: str = Form(""), key: str = Form(""), name: str = Form(""),
-                  need: int = Form(1), eft: str = Form(""), db: Session = Depends(get_db)):
+                  need: int = Form(1), eft: str = Form(""), db: Session = Depends(get_db, scope="function")):
     from app.services import doctrines
     require_csrf(request, csrf)
     try:
@@ -676,7 +676,7 @@ def doctrine_save(request: Request, csrf: str = Form(""), key: str = Form(""), n
 
 
 @router.post("/ships/doctrines/delete")
-def doctrine_delete(request: Request, csrf: str = Form(""), key: str = Form(""), db: Session = Depends(get_db)):
+def doctrine_delete(request: Request, csrf: str = Form(""), key: str = Form(""), db: Session = Depends(get_db, scope="function")):
     from app.services import doctrines
     require_csrf(request, csrf)
     doctrines.remove(db, key)
@@ -728,7 +728,7 @@ def whereabouts(db: Session, ctx: dict, rows, ships: set[int]) -> list[dict]:
 
 @router.get("/assets/item/{type_id}/window")
 def asset_where(request: Request, type_id: int, bpc: int = 0, site: int = 0, owner: str = "", division: str = "",
-                container: int = 0, watched: int = 0, who: str = "", ships: str = "", db: Session = Depends(get_db)):
+                container: int = 0, watched: int = 0, who: str = "", ships: str = "", db: Session = Depends(get_db, scope="function")):
     """Where an item is, for the pop-up on the Assets page: each station, the character or corp
     hangar holding it, and the container or ship it's in. Follows the page's filters; what the
     page leaves out for being inside a ship is listed too, marked."""
@@ -750,7 +750,7 @@ def asset_where(request: Request, type_id: int, bpc: int = 0, site: int = 0, own
 @router.get("/assets/export.txt", response_class=PlainTextResponse)
 def assets_export(request: Request, q: str = "", site: int = 0, owner: str = "", division: str = "",
                   container: int = 0, watched: int = 0, who: str = "", kind: str = "",
-                  skip: str = "", ships: str = "", db: Session = Depends(get_db)):
+                  skip: str = "", ships: str = "", db: Session = Depends(get_db, scope="function")):
     """The same selection as the page, as `Name Quantity` lines (for other tools)."""
     if ships not in ("show", "hide"):
         ships = request.cookies.get(SHIPS_COOKIE, "hide")
@@ -767,7 +767,7 @@ def _quiet(request: Request) -> bool:
 @router.post("/assets/watch")
 def watch(request: Request, csrf: str = Form(""), kind: str = Form(""), target: int = Form(0),
           owner_id: int = Form(0), division: str = Form(""), label: str = Form(""),
-          back: str = Form("/industry/assets"), db: Session = Depends(get_db)):
+          back: str = Form("/industry/assets"), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     if kind not in ("system", "site", "division", "personal", "container") or not target:
         if _quiet(request):
@@ -786,7 +786,7 @@ def watch(request: Request, csrf: str = Form(""), kind: str = Form(""), target: 
 
 @router.post("/assets/pin")
 def pin(request: Request, csrf: str = Form(""), system: str = Form(""),
-        back: str = Form("/industry/assets"), db: Session = Depends(get_db)):
+        back: str = Form("/industry/assets"), db: Session = Depends(get_db, scope="function")):
     """Pin a system to the top of the places list (or unpin it)."""
     require_csrf(request, csrf)
     pins = pinned(db)
@@ -984,7 +984,7 @@ _price_tasks: set = set()
 
 @router.get("/materials")
 async def materials_page(request: Request, scope: str = "watched", mode: str = "",
-                         db: Session = Depends(get_db)):
+                         db: Session = Depends(get_db, scope="function")):
     sections, every = material_lines(db, scope)
     where = material_places(db, scope, _context(db))
     cats = svc.categories(db, {ln.type_id for ln in every})
@@ -1030,7 +1030,7 @@ RESTOCK_AUTO_KEY = "restock:auto_tasks"
 
 @router.post("/materials/restock")
 def restock_action(request: Request, csrf: str = Form(""), action: str = Form(""),
-                   db: Session = Depends(get_db)):
+                   db: Session = Depends(get_db, scope="function")):
     """Create haul tasks for stockpiles under their minimum, or switch doing it
     automatically (after each asset sync) on or off."""
     from app.models import Setting
@@ -1052,7 +1052,7 @@ def restock_action(request: Request, csrf: str = Form(""), action: str = Form(""
 
 @router.post("/materials/janice")
 def materials_janice(request: Request, csrf: str = Form(""), scope: str = Form("watched"),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db, scope="function")):
     """The buy list (what Copy buy list copies) as a saved Janice appraisal at Jita buy, as a link."""
     from app.services import janice_usage, prices
     from app.services.hauling_v2 import janice
@@ -1087,7 +1087,7 @@ def _export_text(db: Session, list: str, scope: str) -> str:
 
 
 @router.get("/materials/export.txt", response_class=PlainTextResponse)
-def materials_export(list: str = "all", scope: str = "watched", db: Session = Depends(get_db)):
+def materials_export(list: str = "all", scope: str = "watched", db: Session = Depends(get_db, scope="function")):
     return _export_text(db, list, scope)
 
 
@@ -1098,7 +1098,7 @@ def _qty(v: str) -> int | None:
 
 
 @router.post("/materials/targets")
-async def save_targets(request: Request, db: Session = Depends(get_db)):
+async def save_targets(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     changed = 0
