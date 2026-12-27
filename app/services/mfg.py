@@ -1351,6 +1351,7 @@ def _compute(db: Session, data: dict) -> Result:
     args = dict(buy=(set(data["buy"]) | never) - always, row_buy=set(data["buy"]) - always,
                 default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"],
+                make_total={int(t): int(n) for t, n in (data.get("make_total") or {}).items() if n},
                 split_days=None if data.get("_nosplit") else
                 {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)})
     before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)

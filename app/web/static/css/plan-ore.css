@@ -125,3 +125,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ore-hud .pn-sub { transition: none; }
 }
+
+/* How many: a number and Set, in the menu. */
+.ore-hud .pn-make { display: flex; gap: .3rem; padding: .2rem .5rem .4rem; }
+.ore-hud .pn-make-q { flex: 1 1 auto; width: 100%; min-width: 0; background: #0f1114; border: 1px solid var(--line); color: var(--bone); padding: .3rem .5rem; font: inherit; font-size: .82rem; }
+.ore-hud .pn-make-q:focus { outline: none; border-color: var(--amber); }
+.ore-hud .pn-menu button.pn-opt.pn-make-b { flex: 0 0 auto; width: auto; padding: .3rem .7rem; border: 1px solid var(--amber); color: var(--amber); }

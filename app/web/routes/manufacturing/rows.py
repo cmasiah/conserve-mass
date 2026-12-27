@@ -127,6 +127,9 @@ async def price_skip(request: Request, type_id: int, db: Session = Depends(get_d
     return _back(request, anchor="list")
 
 
+MAKE_MORE_MAX = 100_000        # the most units "How many" will make of one part
+
+
 @router.post("/step/{type_id}")
 async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db)):
     """An intermediate: build or buy it, its ME/TE, copy or original, runs per job."""
@@ -146,6 +149,15 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
             _count_buys(db, [type_id])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
         data["buy"] = sorted(buy)
+    if "make" in form:
+        # "How many": make this part up to a number, more than the build needs; empty goes back.
+        n = min(_int(form.get("make")) or 0, MAKE_MORE_MAX)
+        made = dict(data.get("make_total") or {})
+        if n > 0:
+            made[str(type_id)] = n
+        else:
+            made.pop(str(type_id), None)
+        data["make_total"] = made
     ov = data["overrides"].get(str(type_id), {})
     for k in ("me", "te", "runs_per_job"):
         if k in form:

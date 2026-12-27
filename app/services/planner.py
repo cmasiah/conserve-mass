@@ -127,6 +127,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
         return {"key": f"f{t}" if kind == "final" else str(t), "type_id": t, "name": res.names.get(t, f"Type {t}"),
                 "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
                 "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
+                "more": int(res.before.more.get(t, 0)),      # made on top of what the build needs ("How many")
                 "short": left_after.get(t, 0) if kind != "final" else qty,
                 "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
                 "outs": outs.get(t, []) if kind != "final" else [],
@@ -181,7 +182,10 @@ def says(t: dict) -> dict:
         whole, part = f"{verb.capitalize()} {amount(short)}", f"To {verb}"
     jobs = min(100.0, coming * 100 / qty) if qty else 0.0
     stock = max(0.0, min(100.0 - jobs, (qty - short - coming) * 100 / qty)) if qty and not final else 0.0
-    rows = [["Need", f"{qty:,}", "whole build"]]
+    more = t.get("more", 0)
+    rows = [["Need", f"{qty:,}", f"{qty - more:,} for the build" if more else "whole build"]]
+    if more:
+        rows.append(["Spare", f"{more:,}", "made on top, kept as stock"])
     if covered:
         rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],

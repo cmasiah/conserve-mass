@@ -823,3 +823,41 @@ def test_the_industry_overview_says_what_needs_you_now(client, seeded, monkeypat
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
     page = client.get("/industry/overview").text
     assert "Pair" in page and "Still to install" in page
+
+
+def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seeded, monkeypatch):
+    """"How many" on a part: the build needs 20 plates; ask for 30 and the one job makes 30.
+    The 10 spare are kept as stock (and valued as spare), their materials are bought, and the
+    tree says so. A number at or under the need, or clearing it, goes back to what it needs."""
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        return mfg.compute(seeded, data), data
+    base, _ = now()
+    step0 = next(st for st in base.plan.steps if st.type_id == PART)
+    assert base.plan.demand[PART] == 20 and not base.plan.more and step0.excess == 0
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "30"})
+    res, data = now()
+    assert data["make_total"] == {str(PART): 30}
+    st = next(x for x in res.plan.steps if x.type_id == PART)
+    assert sum(1 for x in res.plan.steps if x.type_id == PART) == 1                 # one step, not two
+    assert st.runs * st.recipe.units_per_run >= 30 and st.runs > step0.runs
+    assert res.plan.demand[PART] == 30 and res.plan.more == {PART: 10} and st.excess >= 10
+    assert res.plan.buy[TRIT] > base.plan.buy[TRIT] and res.material_cost > base.material_cost   # the spare's materials are bought
+    assert res.spare_value >= st.excess * res.price[PART] > 0                        # and the spare counts as stock made
+    page = client.get("/industry/planner/plan").text
+    tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
+    assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
+    assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["card"][0] == ["Need", "30", "20 for the build"]
+    js = Path("app/web/static/plan.js").read_text()
+    assert "How many" in js and "pn-make-q" in js and "{ make: mk.value }" in js
+    # Under what the build needs: nothing changes. Cleared: back to the need.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "15"})
+    res, _ = now()
+    assert not res.plan.more and res.plan.demand[PART] == 20 and res.material_cost == pytest.approx(base.material_cost)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": ""})
+    _, data = now()
+    assert data["make_total"] == {}

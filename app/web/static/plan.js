@@ -226,6 +226,12 @@
       if (t.made && !t.never) {
         h += '<div class="pn-menu-l">Build or buy</div>' + opt(t.act === 'reaction' ? 'React it' : 'Build it', !buying, [step, { buy: '0' }]);
         for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && t.source === v && !t.fixed, [step, { source: v }]);
+        if (!buying) {
+          // How many: make more of this part than the build needs, in the same job; the rest is kept
+          const own = t.qty - (t.more || 0);
+          h += '<div class="pn-menu-l">How many</div>' + opt('What the build needs · ' + n(own), !t.more, [step, { make: '' }]);
+          h += `<div class="pn-make"><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="Make more: total" aria-label="How many to make in all"><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
+        }
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
         // Automatic: its category's price, and the Fountain market by itself when that
@@ -265,6 +271,13 @@
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;
     menu.dataset.path = el.dataset.path;
     root.append(menu);
+    const mk = menu.querySelector('.pn-make-q');
+    if (mk) {
+      const b = menu.querySelector('.pn-make-b');
+      const set = () => { b.dataset.post = JSON.stringify([step, { make: mk.value }]); };
+      mk.addEventListener('input', set); set();
+      mk.addEventListener('keydown', e => { if (e.key === 'Enter' && mk.value) { e.preventDefault(); send(b); } });
+    }
     const q = menu.querySelector('.pn-who-q');
     if (q) {
       const list = menu.querySelector('.pn-who-l');
