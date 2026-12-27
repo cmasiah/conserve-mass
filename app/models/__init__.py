@@ -5,7 +5,7 @@ from app.models.couriers import (  # noqa: F401
     BulkCost, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, Contract, ContractEvent, ContractItem, Customer,
 )
 from app.models.industry import (  # noqa: F401
-    Asset, AssetNode, AssetWatch, Blueprint, CharacterSkill, IndustryJob, MarketGroup,
+    Asset, AssetNode, AssetWatch, Blueprint, CharacterSkill, IndustryJob, JobHistory, MarketGroup,
     MarketPrice, MaterialTarget, PlaceTarget, SkillQueue, TypeInfo,
 )  # noqa: F401
 from app.models.cherry import (  # noqa: F401

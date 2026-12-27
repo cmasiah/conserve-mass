@@ -122,8 +122,11 @@ def _build_page(loop, request: Request, db: Session):
         db.commit()
     builds = planner.started(db)
     held = planner.reserved(db)
+    past = planner.past(db)
+    act = planner.actuals(db, builds + past)          # what each really cost so far, beside its plan
     ctx = {"tab": "build", "s": s, "sde": st, "data": data, "now": utcnow(),
-           "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b))} for b in builds],
+           "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b)), "a": act[b["id"]]} for b in builds],
+           "past": [{**b, "p": planner.progress(b), "a": act[b["id"]]} for b in past],
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},

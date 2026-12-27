@@ -671,3 +671,76 @@ def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left
     css = Path("app/web/static/css/planner-ore.css").read_text()
     assert ".pl-level.is-buys { border-top: 0; }" in css and "flex-start" not in css.split(".pl-level.is-buys")[1].split("\n")[0]
     assert ".pn-sub .pn-row" not in Path("app/web/static/css/plan-ore.css").read_text()   # opened rows are centred like the rest
+
+
+def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seeded, monkeypatch):
+    """Jobs are kept after the game stops listing them, with the build they count towards, so
+    a build has its actual job fees; market buys and sales in any wallet since it started are
+    counted up to what it planned. Releasing it moves it to the past builds with all of that."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob, JobHistory, WalletTransaction
+    from app.services import industry, mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})
+    seeded.expire_all()
+    b = planner.started(seeded)[0]
+    # The plan of the day is stored with the build.
+    assert b["plan"]["fees"] == pytest.approx(res.job_cost) and b["plan"]["buy"] == pytest.approx(res.material_cost)
+    assert b["plan"]["profit"] == pytest.approx(res.profit) and b["plan"]["sell_units"] == {str(HULL): 2}
+    assert b["plan"]["buy_units"][str(TRIT)] == res.plan.buy[TRIT] == 2752
+    # The jobs sync keeps every job it is shown.
+    now = utcnow()
+    def job(jid, product, runs, cost, ends):
+        return {"job_id": jid, "installer_id": 1, "activity_id": 1, "blueprint_type_id": product + 1000,
+                "product_type_id": product, "runs": runs, "cost": cost, "status": "active", "facility_id": 60,
+                "start_date": (now + timedelta(minutes=1)).isoformat(), "end_date": ends.isoformat()}
+    plates = job(501, PART, 30, 900_000.0, now - timedelta(seconds=1))        # 30 runs; the build only needs 20
+    hull = job(502, HULL, 2, 4_000_000.0, now + timedelta(days=9))
+    industry._replace_jobs(seeded, "character", 1, [plates, hull])
+    seeded.commit()
+    assert {h.job_id: (h.status, h.closed_at, h.build_id) for h in seeded.scalars(select(JobHistory))} == \
+        {501: ("active", None, None), 502: ("active", None, None)}
+    # Counted towards the build: each job carries the build's id.
+    assert planner.observe(seeded)
+    seeded.commit()
+    assert {h.job_id: h.build_id for h in seeded.scalars(select(JobHistory))} == {501: b["id"], 502: b["id"]}
+    # The game stops listing them: one had ended (delivered), one was pulled early (cancelled). Both stay.
+    industry._replace_jobs(seeded, "character", 1, [])
+    seeded.commit()
+    assert not seeded.scalars(select(IndustryJob)).all()
+    assert {h.job_id: h.status for h in seeded.scalars(select(JobHistory))} == {501: "delivered", 502: "cancelled"}
+    assert all(h.closed_at is not None and h.cost for h in seeded.scalars(select(JobHistory)))
+    # Wallets: 2,000 tritanium bought on a personal wallet and 1,500 on a corp wallet (the plan
+    # was 2,752, so 752 of the second count); a buy from before the build started does not.
+    seeded.add_all([
+        WalletTransaction(transaction_id=1, owner_type="character", owner_id=1, division=0, type_id=TRIT, quantity=2000,
+                          unit_price=5.0, is_buy=True, date=now + timedelta(hours=1)),
+        WalletTransaction(transaction_id=2, owner_type="corporation", owner_id=9, division=1, type_id=TRIT, quantity=1500,
+                          unit_price=6.0, is_buy=True, date=now + timedelta(hours=2)),
+        WalletTransaction(transaction_id=3, owner_type="character", owner_id=1, division=0, type_id=TRIT, quantity=9999,
+                          unit_price=1.0, is_buy=True, date=now - timedelta(days=2)),
+        WalletTransaction(transaction_id=4, owner_type="character", owner_id=1, division=0, type_id=HULL, quantity=1,
+                          unit_price=3.1e9, is_buy=False, date=now + timedelta(days=10))])
+    seeded.commit()
+    b = planner.started(seeded)[0]
+    a = planner.actuals(seeded, [b])[b["id"]]
+    assert a["jobs"] == 2 and a["fees"] == pytest.approx(900_000 * 20 / 30 + 4_000_000)     # only the build's share of the plates job
+    assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
+    assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
+    page = client.get("/industry/planner").text
+    assert "Job fees paid" in page and "Bought on market" in page and "Past builds" not in page
+    # Released: it is a past build, with the same figures.
+    client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not planner.started(seeded)
+    old = planner.past(seeded)
+    assert [x["id"] for x in old] == [b["id"]] and old[0]["closed"] and old[0]["plan"]["profit"] == pytest.approx(res.profit)
+    assert planner.actuals(seeded, old)[b["id"]]["fees"] == pytest.approx(a["fees"])
+    page = client.get("/industry/planner").text
+    assert "Past builds · 1" in page and "Two Naglfars" in page and "Fees paid" in page
+    # A build started before plans were kept still shows its fees.
+    assert planner.actuals(seeded, [{**old[0], "plan": None}])[b["id"]]["bought"] == 0

@@ -43,6 +43,33 @@ class IndustryJob(Base):
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class JobHistory(Base):
+    """Every industry job the app has seen, kept after the game stops listing it: what it
+    made, who ran it, what the game charged and how it ended. A job counted towards a started
+    build (Planner) carries that build's id, which is what a build's actual job fees are
+    added up from."""
+
+    __tablename__ = "industry_job_history"
+
+    job_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    owner_type: Mapped[str] = mapped_column(String(12))       # character | corporation
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    installer_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    activity_id: Mapped[int] = mapped_column(Integer)
+    blueprint_type_id: Mapped[int] = mapped_column(BigInteger)
+    product_type_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    runs: Mapped[int] = mapped_column(Integer, default=1)
+    cost: Mapped[float | None] = mapped_column(Float)         # ISK the game charged to install it
+    location_id: Mapped[int | None] = mapped_column(BigInteger)
+    facility_id: Mapped[int | None] = mapped_column(BigInteger)
+    start_date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    end_date: Mapped[datetime] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(16))           # active | ready | paused, then delivered | cancelled
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)   # when the game stopped listing it
+    build_id: Mapped[str | None] = mapped_column(String(16), index=True)   # the started build it counts towards
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class Blueprint(Base):
     __tablename__ = "blueprints"
 

@@ -25,7 +25,7 @@ from app.services.notifier import enqueue
 from app.services import places
 from app.services.type_info import resolve_market_groups, resolve_types
 from app.models import (
-    Blueprint, Character, CharacterSkill, Corporation, EntityName, EsiToken, IndustryJob,
+    Blueprint, Character, CharacterSkill, Corporation, EntityName, EsiToken, IndustryJob, JobHistory,
     Setting, SkillQueue, SyncState, TypeInfo,
 )
 
@@ -442,8 +442,33 @@ def store_skill_queue(db: Session, cid: int, entries: list[dict]) -> SkillQueue:
 
 # ---------------------------------------------------------------- jobs
 
+def _remember_jobs(db: Session, owner_type: str, owner_id: int, rows: list[dict], now) -> None:
+    """Keep every listed job in the history, and close the ones this owner no longer lists:
+    delivered when its end time has passed, cancelled when it went before that."""
+    listed = {j["job_id"]: j for j in rows if j.get("status") in ("active", "ready", "paused")}
+    known = {h.job_id: h for h in db.scalars(select(JobHistory).where(
+        JobHistory.owner_type == owner_type, JobHistory.owner_id == owner_id,
+        JobHistory.closed_at.is_(None) | JobHistory.job_id.in_(list(listed) or [0])))}
+    for jid, j in listed.items():
+        h = known.get(jid)
+        if h is None:
+            h = JobHistory(job_id=jid, owner_type=owner_type, owner_id=owner_id, first_seen_at=now)
+            db.add(h)
+        h.installer_id, h.activity_id = j["installer_id"], j["activity_id"]
+        h.blueprint_type_id, h.product_type_id = j["blueprint_type_id"], j.get("product_type_id")
+        h.runs, h.cost, h.status = j.get("runs", 1), j.get("cost"), j["status"]
+        h.location_id = j.get("output_location_id") or j.get("location_id") or j.get("station_id")
+        h.facility_id = j.get("facility_id")
+        h.start_date, h.end_date, h.closed_at = _dt(j["start_date"]), _dt(j["end_date"]), None
+    for jid, h in known.items():
+        if jid not in listed and h.closed_at is None:
+            end = h.end_date if h.end_date.tzinfo else h.end_date.replace(tzinfo=now.tzinfo)
+            h.status, h.closed_at = ("delivered" if end <= now else "cancelled"), now
+
+
 def _replace_jobs(db: Session, owner_type: str, owner_id: int, rows: list[dict]) -> int:
     now = utcnow()
+    _remember_jobs(db, owner_type, owner_id, rows, now)
     db.execute(delete(IndustryJob).where(IndustryJob.owner_type == owner_type,
                                          IndustryJob.owner_id == owner_id))
     kept = 0
