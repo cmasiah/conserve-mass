@@ -157,8 +157,9 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["buffer_pct"] = pct
         grp = supply.groups_for(db, set(res.plan.buy))
         cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
-        ctx["buffered"] = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t)))
-                           for t, n in res.plan.buy.items()}
+        from app.web.routes.manufacturing._common import typed_amounts
+        ctx["buffered"] = typed_amounts(data, {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t)))
+                                               for t, n in res.plan.buy.items()})      # amounts typed on the Buy step win
         ctx["buffer_isk"] = sum((ctx["buffered"][t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items())
         ctx["shop_sections"] = _shop_sections(res, ctx["buffered"], cat_of)
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in ctx["shop_sections"])

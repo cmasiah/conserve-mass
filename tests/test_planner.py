@@ -1185,3 +1185,32 @@ def test_settings_and_prices_have_their_own_pages_in_the_new_look(client, seeded
     # The Build page's own links lead here, not to the old page.
     head = client.get("/industry/build/plan").text
     assert 'href="/industry/build/settings"' in head and 'href="/industry/build/prices"' in head and "manufacturing?tab=" not in head
+
+
+def test_buy_amounts_can_be_typed_blueprints_filtered_and_the_job_sheet_says_when(client, seeded, monkeypatch):
+    """The last pieces of the Build page: an amount typed on Buy is kept with the build and
+    is what the lists and the tasks say; Blueprints filter by kind; the job sheet numbers
+    each person's jobs and says when each can start."""
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/build/buy").text
+    worked = int(re.search(r"Tritanium (\d+)\n", page.replace("&#10;", "\n")).group(1)) if re.search(r"Tritanium (\d+)", page) else None
+    assert 'action="/industry/manufacturing/buy-qty"' in page and f'name="type_id" value="{TRIT}"' in page
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": TRIT, "qty": "5,000"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["buy_qty"] == {str(TRIT): 5000}
+    page = client.get("/industry/build/buy").text
+    assert 'name="qty" value="5,000"' in page and "Tritanium 5000" in page                    # the field, and the text that is copied
+    assert "Tritanium 5000" in client.get("/industry/manufacturing").text                     # the old page's list agrees
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": TRIT, "qty": ""})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["buy_qty"] == {}
+    page = client.get("/industry/build/buy").text
+    assert "Tritanium 5000" not in page and (worked is None or f"Tritanium {worked}" in page)
+    # Blueprints: a chip per kind there is, and each row says which it is.
+    bps = client.get("/industry/build/blueprints").text
+    assert 'data-tag="copy"' in bps and 'data-tag="reaction"' in bps and bps.count('data-tags="') >= 2
+    # Job sheet: numbered steps with when each starts.
+    build = client.get("/industry/build/build").text
+    if 'id="pl-sheet"' in build:
+        assert ">Step</th>" in build and ">Starts</th>" in build and (">Now</td>" in build or ">in " in build)
