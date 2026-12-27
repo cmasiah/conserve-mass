@@ -26,3 +26,62 @@
 @media (max-width: 1100px) {
   .ore-hud .bw-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Projects and bulk add; the extra % presets; small switches in a step's head. */
+.ore-hud .bw-projects { margin-bottom: .9rem; }
+.ore-hud .bw-proj { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: .6rem; }
+.ore-hud .bw-proj-c { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-content: flex-start; align-items: center; }
+.ore-hud .bw-paste { width: 100%; min-height: 5rem; resize: vertical; font-family: "JetBrains Mono", monospace; font-size: .8rem; }
+.ore-hud .bw-pct { display: inline-flex; align-items: center; gap: .25rem; }
+.ore-hud .bw-pct .ore-chip[aria-pressed="true"] { background: var(--amber); color: #0b0c0f; border-color: var(--amber); }
+.ore-hud .bw-pct input { width: 3.6rem; }
+.ore-hud .bw-bar { display: flex; width: 7rem; height: 4px; background: #20232a; }
+.ore-hud .bw-bar i { display: block; height: 100%; }
+.ore-hud .bw-whatif tr.is-now td { color: var(--bone); }
+.ore-hud .bw-whatif tr.is-now td:first-child { border-left: 2px solid var(--amber); }
+@media (max-width: 1100px) { .ore-hud .bw-proj { grid-template-columns: 1fr; } }
+
+/* Overview: the task list. Kind, what, size and value, then Done / Clear. */
+.ore-hud .pl-g.bw-task { grid-template-columns: 6.2rem minmax(0, 1fr) auto auto; }
+.ore-hud .bw-task a { color: inherit; text-decoration: none; }
+.ore-hud .bw-task a:hover { color: var(--amber); }
+.ore-hud .pl-g .bw-task-t { display: flex; flex-direction: column; white-space: normal; overflow: visible; min-width: 0; }   /* a long title takes a second line */
+.ore-hud .bw-task small { color: var(--steel); font-size: .8rem; }
+.ore-hud .bw-task-m { color: var(--steel); font-variant-numeric: tabular-nums; font-size: .85rem; }
+.ore-hud .bw-task.is-done { opacity: .6; }
+.ore-hud .bw-task-done { margin-top: .5rem; }
+
+/* Two-way choices (raw / compressed, normal / unrefined) and chip rows. */
+.ore-hud .bw-seg { display: inline-flex; align-items: center; gap: .25rem; }
+.ore-hud .bw-seg .ore-chip[aria-pressed="true"], .ore-hud .bw-often .ore-chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
+.ore-hud .bw-often { display: flex; flex-wrap: wrap; gap: .4rem; padding: .3rem 0; }
+.ore-hud .bw-often .ore-chip { display: inline-flex; align-items: center; gap: .35rem; }
+.ore-hud .bw-often small { color: var(--steel); }
+.ore-hud .bw-av { border-radius: 2px; border: 1px solid var(--line); flex: none; }
+/* Characters as tiles: who, how many jobs, a dot per slot, leave out. */
+.ore-hud .bw-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .5rem; }
+.ore-hud .bw-char { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "av n b" "d d d"; align-items: center; gap: .35rem .6rem; padding: .55rem .65rem; background: rgba(255, 255, 255, .02); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .bw-char.is-out { opacity: .55; }
+.ore-hud .bw-char > .bw-av { grid-area: av; }
+.ore-hud .bw-char-n { grid-area: n; min-width: 0; display: flex; flex-direction: column; }
+.ore-hud .bw-char-n b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ore-hud .bw-char-n small { color: var(--steel); font-size: .8rem; }
+.ore-hud .bw-char > form { grid-area: b; }
+.ore-hud .bw-dots { grid-area: d; display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
+.ore-hud .bw-dots span { display: inline-flex; align-items: center; gap: .18rem; }
+.ore-hud .bw-dots em { font-style: normal; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--steel); margin-right: .2rem; }
+.ore-hud .bw-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 1px; background: transparent; border: 1px solid var(--steel); }
+.ore-hud .bw-dot.is-used { background: var(--amber); border-color: var(--amber); }
+.ore-hud .bw-dot.is-busy { background: var(--steel); }
+.ore-hud .bw-dot.is-kept { border-style: dashed; border-color: var(--amber); }
+.ore-hud .bw-who > summary { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; }
+.ore-hud .bw-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .55rem; color: var(--steel); font-size: .8rem; }
+.ore-hud .bw-legend span { display: inline-flex; align-items: center; gap: .3rem; }
+.ore-hud .bw-who > summary .hv-pill { justify-self: start; }
+
+/* ISK tied up: one block per wave, as wide as it runs and as tall as the money held. */
+.ore-hud .bw-tied { display: flex; align-items: flex-end; gap: 2px; height: 6.5rem; padding-top: .4rem; border-bottom: 1px solid var(--line); }
+.ore-hud .bw-tied > i { min-width: 1.1rem; min-height: 1.25rem; background: linear-gradient(180deg, rgba(245, 158, 11, .55), rgba(245, 158, 11, .14)); border-top: 2px solid var(--amber); display: flex; align-items: flex-end; justify-content: center; }
+.ore-hud .bw-tied > i:hover { background: linear-gradient(180deg, rgba(245, 158, 11, .8), rgba(245, 158, 11, .25)); }
+.ore-hud .bw-tied b { font-style: normal; font-weight: 600; font-size: .7rem; color: var(--bone); padding-bottom: .15rem; }
+.ore-hud .bw-scale { margin-top: 1rem; }

@@ -312,7 +312,8 @@ class Plan:
     need: dict[int, int] = field(default_factory=dict)       # bought materials before stock
     from_stock: dict[int, int] = field(default_factory=dict) # taken from the stockpile
     from_jobs: dict[int, int] = field(default_factory=dict)  # covered by jobs already running
-    demand: dict[int, int] = field(default_factory=dict)     # made items: needed before stock
+    demand: dict[int, int] = field(default_factory=dict)     # made items: needed before stock (with any extra asked for)
+    more: dict[int, int] = field(default_factory=dict)       # made items: units made on top of what the build needs, kept as stock
 
     def step_for(self, type_id: int) -> Step | None:
         return next((s for s in self.steps if s.type_id == type_id and s.row is None), None)
@@ -323,7 +324,8 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
          buy: set[int] = frozenset(), default: Settings | None = None,
          reaction_runs: int = 250, skills: dict[str, int] | None = None,
          stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None,
-         split_days: dict[str, float] | None = None, row_buy: set[int] | None = None) -> Plan:
+         split_days: dict[str, float] | None = None, row_buy: set[int] | None = None,
+         make_total: dict[int, int] | None = None) -> Plan:
     """Expand the build list into steps, all the way down.
 
     rows: [{"type_id", "units", "me", "te", "bpo", "runs_per_job"}] (the build list; each
@@ -336,6 +338,9 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     stock / in_production: units already on hand / coming out of running jobs. They cover
     intermediates and bought materials (stock first, then jobs), never the build-list rows
     themselves; whatever they cover isn't made or bought.
+    make_total: {part: units to make in all}. A part the build needs fewer of than that is
+    made up to that number in the same job; the rest is kept as stock (Plan.more, and the
+    step's excess). A number at or under what the build needs changes nothing.
     """
     default = default or Settings()
     levels = skills if skills is not None else PLAN_SKILLS
@@ -415,10 +420,16 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
         if tid in done or tid not in demand:
             continue
         done.add(tid)
-        out.demand[tid] = demand[tid]
-        units = cover(tid, demand[tid])
+        extra = max(0, int((make_total or {}).get(tid, 0)) - demand[tid])
+        out.demand[tid] = demand[tid] + extra
+        units = cover(tid, demand[tid]) + extra          # stock covers the build's own need; the extra is made on top
+        if extra:
+            out.more[tid] = extra
         if units > 0:
+            before = len(out.steps)
             make(tid, recipes[tid], units, settings.get(tid, default), level=depth.get(tid, 1))
+            if extra and len(out.steps) > before:
+                out.steps[-1].excess += extra             # spare units, valued like any other spare
     for tid, n in out.need.items():
         rest = cover(tid, n)
         if rest > 0:

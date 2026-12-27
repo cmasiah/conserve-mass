@@ -1351,8 +1351,10 @@ def _compute(db: Session, data: dict) -> Result:
     args = dict(buy=(set(data["buy"]) | never) - always, row_buy=set(data["buy"]) - always,
                 default=calc.Settings(s["me"], s["te"]),
                 reaction_runs=s["reaction_runs"],
+                make_total={int(t): int(n) for t, n in (data.get("make_total") or {}).items() if n},
                 split_days=None if data.get("_nosplit") else
-                {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)})
+                ({"reaction": float(data["_split"]), "manufacturing": float(data["_split"])} if data.get("_split") else
+                 {"reaction": float(s.get("reaction_split_days") or 0), "manufacturing": float(s.get("mfg_split_days") or 0)}))
     before = calc.plan(rows, rec, over, facility_for, adjusted, price, **args)
     # Who already holds the materials where a hub can build: that character builds it, and
     # the item is built in their hub unless you picked a place yourself (or moved it back).
@@ -1823,7 +1825,121 @@ def hub_plans(db: Session, res: Result, data: dict, cmp_rows: list[dict] | None 
         rows.append({"system_id": h.system_id, "name": h.name, "now": False, "jobs": jobs, "delta": jobs - here,
                      "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"], "trips": f["trips"],
                      "net": jobs - here + ((f["isk"] - now["isk"]) if priced else 0.0)})
+    # The products alone in another hub, every part in the build system: the parts are hauled
+    # over once made, the hulls are assembled there.
+    home = next((h for h in hubs if h.name == default), None)
+    finals = {int(r["type_id"]) for r in data.get("rows") or []} & {c["type_id"] for c in cmp_rows}
+    for h in hubs if home is not None and finals else []:
+        if h.system_id == home.system_id:
+            continue
+        pick = {c["type_id"]: next((o for o in c["options"]
+                                    if o["system_id"] == (h.system_id if c["type_id"] in finals else home.system_id)), None)
+                for c in cmp_rows}
+        if any(o is None or not o["structure"] for o in pick.values()) or all(o["current"] for o in pick.values()):
+            continue
+        jobs = sum(o["cost"] for o in pick.values())
+        f = flows.with_moves({t: o["system_id"] for t, o in pick.items()})
+        priced = not (f["unpriced"] or now["unpriced"])
+        rows.append({"system_id": h.system_id, "name": h.name, "now": False, "split": True, "parts_in": home.name,
+                     "jobs": jobs, "delta": jobs - here, "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"],
+                     "trips": f["trips"], "net": jobs - here + ((f["isk"] - now["isk"]) if priced else 0.0)})
     best = min((r for r in rows if not r["now"]), key=lambda r: r["net"], default=None)
     if best is not None and best["net"] < -0.5:
         best["best"] = True
     return rows if len(rows) > 1 else []
+
+
+
+def what_ifs(db: Session, data: dict) -> list[dict]:
+    """The build costed with its jobs not split, and split so that none runs longer than
+    one, two or three days: profit beside time. More, shorter jobs finish sooner and need
+    you back sooner, and cost more because each job rounds its materials up. Each row:
+    {days (0 = not split), profit, cost, jobs, longest (seconds, the longest job), extra
+    (cost against not splitting), now (this is what Settings does today)}."""
+    s = settings(db)
+    mine = {float(s.get("reaction_split_days") or 0), float(s.get("mfg_split_days") or 0)}
+    rows = []
+    for days in (0, 1, 2, 3):
+        res = _costed_once(db, {**data, "_nosplit": True} if not days else {**data, "_split": days})
+        rows.append({"days": days, "profit": res.profit, "cost": res.total_before,
+                     "jobs": sum(len(st.jobs) for st in res.plan.steps), "longest": _longest(res.plan),
+                     "now": mine == {float(days)}})
+    for r in rows:
+        r["extra"] = r["cost"] - rows[0]["cost"]
+    return rows
+
+
+def build_or_buy(db: Session, res: Result, data: dict, limit: int = 12) -> list[dict]:
+    """For each part the build makes: what a unit costs to build here (its materials at
+    this build's prices plus the job fee) against what it would cost bought the way you buy
+    that kind of item, for the amount needed. Rows where buying is cheaper come first, by
+    what it saves; then the closest calls. {type_id, name, units, build_each, buy_each,
+    saves (ISK by buying; negative: building is cheaper), source}. Build-list rows are not
+    judged: you asked for those."""
+    s = settings(db)
+    steps = [st for st in res.before.steps if st.row is None and st.runs]
+    if not steps:
+        return []
+    made = {st.type_id: st.runs * st.recipe.units_per_run for st in steps}
+    hub = (res.hubs or {}).get("manufacturing")
+    ids = set(made)
+    price, detail = supply.material_prices(db, ids, s, hub.name if hub is not None else s["build_hub"],
+                                           adjusted_prices(db, ids), dict(made))
+    rows = []
+    for st in steps:
+        units = made[st.type_id]
+        buy_each = price.get(st.type_id) or 0.0
+        if not units or not buy_each or str((detail.get(st.type_id) or {}).get("short") or "").startswith("CCP avg"):
+            continue                                   # no real market price: nothing to compare with
+        build_each = (sum(q * res.price.get(m, 0) for m, q in st.materials.items()) + (st.fee.total if st.fee else 0.0)) / units
+        rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "units": units,
+                     "build_each": build_each, "buy_each": buy_each, "saves": (build_each - buy_each) * units,
+                     "source": (detail.get(st.type_id) or {}).get("short") or ""})
+    rows.sort(key=lambda r: -r["saves"])
+    return rows[:limit]
+
+
+def fit_as_lines(text: str) -> str | None:
+    """A ship fit copied from the game or a fitting tool ("[Hull, Name]" then a module a
+    line, "Drone x5" for stacks) as "name quantity" lines for Bulk add: the hull and every
+    module, rig and drone, counted. Loaded charges ("Module, Charge") and empty slots are
+    left out. None when the text is not a fit."""
+    import re
+    lines = [ln.strip() for ln in (text or "").splitlines()]
+    head = next((ln for ln in lines if ln), "")
+    m = re.match(r"^\[([^,\]]+),\s*[^\]]*\]$", head)
+    if not m:
+        return None
+    counts: dict[str, int] = {m.group(1).strip(): 1}
+    for ln in lines[lines.index(head) + 1:]:
+        if not ln or ln.lower().startswith("[empty "):
+            continue
+        stack = re.match(r"^(.*?)\s+x(\d+)$", ln)
+        name, n = (stack.group(1).strip(), int(stack.group(2))) if stack else (ln.split(",")[0].strip(), 1)
+        if name:
+            counts[name] = counts.get(name, 0) + n
+    return "\n".join(f"{k} {v}" for k, v in counts.items())
+
+
+def other_hubs(db: Session, res: Result, floor: float = 0.02) -> dict:
+    """What on the buy list sells for less at another trade hub (Amarr, Dodixie, Rens, Hek)
+    than this plan pays for it, from the prices last asked for (prices.ensure_hubs: by hand,
+    kept an hour). It only advises: the plan keeps buying where you set it to, and getting
+    the goods home from there is not priced, so each row says how much there is to carry.
+    {rows: [{type_id, name, qty, here, hub, there, saves, m3}] by saving, checked: when,
+    or None when nothing has been asked for}. Savings under `floor` of the line are left out."""
+    from app.models import SdeType
+    from app.services import prices
+    buy = {t: n for t, n in res.plan.buy.items() if n > 0}
+    sells, checked = prices.hub_sells(set(buy))
+    vol = {v.type_id: (v.packaged_volume or v.volume or 0) for v in db.scalars(select(SdeType).where(SdeType.type_id.in_(sells)))} if sells else {}
+    rows = []
+    for t, by_hub in sells.items():
+        here = res.price.get(t) or 0
+        hub, there = min(by_hub.items(), key=lambda kv: kv[1])
+        saves = (here - there) * buy[t]
+        if here <= 0 or saves <= here * buy[t] * floor:
+            continue
+        rows.append({"type_id": t, "name": res.names.get(t, str(t)), "qty": buy[t], "here": here, "hub": hub,
+                     "there": there, "saves": saves, "m3": vol.get(t, 0) * buy[t]})
+    return {"rows": sorted(rows, key=lambda r: -r["saves"]), "checked": checked}

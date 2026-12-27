@@ -264,39 +264,11 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                 ctx["react_label"] = supply.site_info(db, {res.react_site})[res.react_site]["name"]
     lap("window")
     res = ctx.get("res")
+    from app.services import mfg_tasks
     if res is not None:
-        from app.services import mfg_tasks
-        proj = next((p for p in ctx["projects"] if p.id == data.get("project_id")), None)
-        scope_ = (proj.id if proj else None, proj.name if proj else mfg_tasks.UNSAVED)
-        mfg_tasks.prune(db)
-        buy = [{"type_id": t, "name": res.names.get(t, str(t)), "qty": ctx["buffered"][t]}
-               for t, n in sorted(res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0]
-        bp_missing = [d for d in res.coverage if d["status"] not in ("original", "covered")]
-        bp_names = mfg.names(db, {d["blueprint_type_id"] for d in bp_missing})
-        bps = [{"type_id": d["blueprint_type_id"], "name": bp_names.get(d["blueprint_type_id"], str(d["blueprint_type_id"])),
-                "qty": d["short_runs"]} for d in bp_missing]
-        mfg_tasks.sync_plan_tasks(db, scope_, buy,
-                                  res.material_cost + (ctx.get("buffer_isk") or 0), bps)
-        held_at: dict[int, dict[int, int]] = {}
-        for (_w, site_id), d in supply.stock_by_site(db).items():
-            acc = held_at.setdefault(site_id, {})
-            for k, v in d.items():
-                acc[k] = acc.get(k, 0) + v
-        mfg_tasks.sync_move_tasks(db, scope_, [h for h in res.hauls if not h.get("suggest")],
-                                  (ctx.get("handover") or {}).get("moves") or [], held_at)
-        db.flush()
-    # Tasks belong to the build on screen: another project's (or an emptied list's) stay out of sight.
-    from sqlalchemy import and_, or_
-    from app.services import mfg_tasks as _mt
-    pid = next((p.id for p in ctx["projects"] if p.id == data.get("project_id")), None)
-    # Yours for this build, plus the corp-wide restock tasks (no project).
-    tasks = list(db.scalars(select(MfgTask).where(or_(
-        and_(*_mt.scope(pid)) if data["rows"] else False, MfgTask.project == ""))
-        .order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
-    ctx["tasks_open"] = sorted((t for t in tasks if t.status == "open"), key=_mt.rank)   # in the order they're done
-    ctx["task_how"] = {t.id: json.loads(t.baseline or "{}").get("how", "") for t in tasks}
-    ctx["tasks_done"] = [t for t in tasks if t.status == "done"][:10]
-    ctx["task_items"] = {t.id: json.loads(t.items or "[]") for t in tasks}
+        mfg_tasks.sync_build(db, res, data, ctx["projects"], ctx["buffered"], ctx.get("buffer_isk") or 0,
+                             (ctx.get("handover") or {}).get("moves") or [])
+    ctx.update(mfg_tasks.view(db, data, ctx["projects"]))
     ctx["local_ship"] = supply.local_ship
     db.commit()
     lap("tasks")

@@ -4,19 +4,26 @@
 <section class="ore-panel" id="pl-where">
   <div class="pl-th"><h2>Where to build{% set worth = elsewhere | selectattr('worth') | list %}{% if worth %} <span class="ore-tag">{{ worth | sum(attribute='save') | isk }} to save</span>{% endif %}</h2>
     {% if moved %}<form method="post" action="/industry/manufacturing/build-in/reset" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="ore-chip dim" {{ tc('Moved', [['Items moved', moved | length, '']]) }}>Undo {{ moved | length }} move{{ 's' if moved | length != 1 }}</button></form>{% endif %}</div>
+      <button class="ore-chip dim">Undo all {{ moved | length }}</button></form>{% endif %}</div>
+  {% if moved %}
+  <div class="pl-moved" aria-label="Moved by you">
+    {% for m in moved %}<form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ m.type_id }}"><input type="hidden" name="system_id" value="">
+      <span class="pl-mv">{{ ic(m.type_id) }} {{ m.name }} <i class="hv-pill hv-pill-front">{{ m.hub }}</i><button class="ore-chip dim" {{ tc('Move back', [['Now built in', m.hub, 'your choice'], ['Goes back to', 'the build system', '']]) }}>Move back</button></span></form>{% endfor %}
+  </div>
+  {% endif %}
   {% if hub_plans %}
   <table class="ore-t pl-hubs" data-nosort>
     <thead><tr><th>Whole build</th><th class="num">Jobs + materials</th><th class="num">Hauled</th><th class="num">Round trips</th><th class="num">Jump fuel</th><th class="num">Against now</th><th></th></tr></thead>
     <tbody>{% for r in hub_plans %}
-      <tr class="{{ 'is-now' if r.now }}"><td>{% if r.now %}As planned <i class="hv-pill">{{ r.hub }}{% if r.moved %} · {{ r.moved }} elsewhere{% endif %}</i>{% else %}Everything in {{ r.name }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}{% endif %}</td>
+      <tr class="{{ 'is-now' if r.now }}"><td>{% if r.now %}As planned <i class="hv-pill">{{ r.hub }}{% if r.moved %} · {{ r.moved }} elsewhere{% endif %}</i>{% elif r.split %}Products in {{ r.name }}, parts in {{ r.parts_in }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}{% else %}Everything in {{ r.name }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}{% endif %}</td>
         <td class="num {{ 'dim' if r.now }}">{% if r.now %}{{ r.jobs | isk }}{% else %}{{ ('+' if r.delta > 0 else '−') ~ (r.delta | abs | isk) if r.delta | abs > 0.5 else 'same' }}{% endif %}</td>
         <td class="num">{{ r.m3 | m3 if r.m3 >= 1 else '—' }}</td>
         <td class="num">{{ r.trips or ('—' if r.haul is not none else '?') }}</td>
         <td class="num">{% if r.haul is none %}<span class="dim" {{ tc('Not priced', [['Needs', 'a jump pilot', 'Jump Planner'], ['And', 'a route', 'between the hubs']]) }}>not priced</span>{% else %}{{ r.haul | isk if r.haul > 0.5 else '—' }}{% endif %}</td>
         <td class="num {{ 'pos' if r.net < -0.5 else ('neg' if r.net > 0.5 else 'dim') }}">{% if r.now %}—{% else %}{{ ('+' if r.net > 0 else '−') ~ (r.net | abs | isk) if r.net | abs > 0.5 else 'same' }}{% endif %}</td>
         <td class="num">{% if not r.now %}<form method="post" action="/industry/manufacturing/hubs" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="build_hub" value="{{ r.name }}"><input type="hidden" name="all_here" value="1"><button class="ore-chip">Build it all here</button></form>{% endif %}</td></tr>{% endfor %}
+          {% if r.split %}<input type="hidden" name="build_hub" value="{{ r.parts_in }}"><input type="hidden" name="all_here" value="1"><input type="hidden" name="products_in" value="{{ r.system_id }}"><button class="ore-chip">Do this</button>
+          {% else %}<input type="hidden" name="build_hub" value="{{ r.name }}"><input type="hidden" name="all_here" value="1"><button class="ore-chip">Build it all here</button>{% endif %}</form>{% endif %}</td></tr>{% endfor %}
     </tbody></table>
   {% endif %}
   {% if elsewhere %}

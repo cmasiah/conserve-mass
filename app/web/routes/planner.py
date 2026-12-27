@@ -128,8 +128,10 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
             "ready": not (hauls or moves or bps or buy_n), "shop": shop}
 
 
-def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None):
-    """The Build tab, and (with another template) the build workspace: one set of figures for both."""
+def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
+                more=None):
+    """The Build tab, and (with another template) the build workspace: one set of figures for
+    both. more(db, ctx): adds what only one page needs, once the build is costed."""
     s = mfg.settings(db)
     st = sde.status(db)
     row, data = _draft(db)
@@ -172,7 +174,11 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         shop = _shop_sections(res, buffered, cat_of)
         ctx["buffer_pct"] = pct
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
-        ctx["gate"] = _gate(res, mfg_handover.plan(db, res, slots), shop)
+        hand = mfg_handover.plan(db, res, slots)
+        ctx["gate"] = _gate(res, hand, shop)
+        # what the task list is kept in step with (the workspace's Overview ticks them off)
+        ctx["_tasks"] = (buffered, sum((buffered[t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items()),
+                         [dict(m, how=mfg_handover.how(m)) for m in hand["moves"]])
         ctx["sell"] = res.sell
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         flows = mfg.hub_flows(db, res, data)
@@ -189,8 +195,8 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
         # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
         hub_cmp = {c["type_id"]: c for c in cmp_rows}
-        model = _plan_model(db, s, res, data, rec, _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s)),
-                            hub_cmp, tree)
+        view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
+        model = _plan_model(db, s, res, data, rec, view, hub_cmp, tree)
         for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
             t["m"] = model["tiles"][t["key"]]
         units: dict[int, int] = {}
@@ -212,6 +218,8 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
     if deep:
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     ctx.update(extra or {})
+    if more is not None:
+        more(db, ctx)
     return render(request, template, **ctx)
 
 
@@ -248,7 +256,7 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
         away = next((o for o in (hub["options"] if hub else []) if o["current"] and not o["default"]), None)
         tiles[t["key"]] = {
             "key": t["key"], "id": tid, "name": t["name"], "kind": t["kind"], "act": t["activity"],
-            "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"],
+            "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"], "more": t["more"],
             "coming": int(res.plan.from_jobs.get(tid, 0)) if t["kind"] != "final" else 0,
             "ins": [str(x) for x in t["ins"]], "takes": takes.get(t["key"], {}),
             "share": {str(k): v for k, v in t["share"].items()},
@@ -456,6 +464,31 @@ def _own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
             if r is not None and r.activity == "reaction" and left > 0 and not b["done"]:
                 need[int(t)] = need.get(int(t), 0) + left
     return need
+
+
+@router.post("/targets/build")
+async def build_targets(request: Request, db: Session = Depends(get_db)):
+    """Stock to keep: put what is short of it on the build list, one line per item you can
+    make (reactions in whole runs). What you cannot make stays for the buy list."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row, data = _draft(db)
+    rec = mfg.recipes(db)
+    listed = {r["type_id"] for r in data["rows"]}
+    added = 0
+    for t in planner.targets_view(db, pj.settings(db)["targets"]):
+        if not t["short"] or t["type_id"] not in rec or t["type_id"] in listed:
+            continue
+        units = t["runs"] * t["per_run"] if t["reaction"] else t["short"]
+        mfg.new_row(db, data, t["type_id"], units)
+        added += 1
+    if added and not too_big(request, db, data):
+        mfg.save_project_data(row, data)
+        db.commit()
+        flash(request, f"Added {added} item{'s' if added != 1 else ''} you are short of to the build list.")
+    elif not added:
+        flash(request, "Nothing you can make is short of what you keep.")
+    return _back(request=request)
 
 
 @router.post("/targets")

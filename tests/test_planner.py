@@ -251,9 +251,17 @@ def test_jita_volume_is_a_thirty_day_average():
     assert pj.daily_average(rows) == 100.0 and pj.daily_average([]) == 0.0
 
 
-def test_the_planner_is_in_the_sidebar_and_manufacturing_keeps_its_place(client, seeded):
-    page = client.get("/industry/planner").text
-    assert 'href="/industry/planner"' in page and 'href="/industry/manufacturing"' in page
+def test_one_strip_leads_round_the_workspace_and_manufacturing_keeps_its_place(client, seeded):
+    """The side menu has Overview, Build and Manufacturing (Planner is folded into Build);
+    every page of the workspace carries the same strip, with its own entry filled."""
+    for url, me in (("/industry/overview", "/industry/overview"), ("/industry/build/plan", "/industry/build"),
+                    ("/industry/planner/reactions", "/industry/planner/reactions"), ("/industry/invention", "/industry/invention"),
+                    ("/industry/planner/window", "/industry/planner/window"), ("/industry/planner/finder", "/industry/planner/finder"),
+                    ("/industry/planner", "/industry/build"), ("/industry/planner/plan", "/industry/build")):
+        page = client.get(url).text
+        assert f'href="{me}" aria-pressed="true"' in page, url
+        assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 6, url
+        assert 'href="/industry/manufacturing"' in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
 
 
 def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, monkeypatch):
@@ -330,7 +338,7 @@ def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, see
     page = client.get("/industry/planner/plan").text
     assert "has no sale price" not in page
     assert 'class="ore-hud pl plan"' in page and "plan-ore.css" in page and "/static/plan.js" in page
-    assert 'href="/industry/planner/plan" aria-pressed="true"' in page
+    assert 'href="/industry/build" aria-pressed="true"' in page                 # the old tab lights up Build in the strip
     for label in ("Profit", "Sells for", "Costs", "Still to buy"):
         assert f'k-l">{label}</span>' in page
     seeded.expire_all()
@@ -480,7 +488,8 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
     buy0, plates0 = res.plan.buy.get(TRIT, 0), res.plan.from_stock[PART]
     page = client.get("/industry/planner").text
     row = page[page.index('<details class="pl-gx">'):]
-    assert "R3W-XU → AC2E-3" in row and "2 items" in row                         # the line
+    assert f"{haul['label']} → {haul['to_label']}" in row and "2 items" in row      # the line: place to place
+    assert 'class="hv-pill pl-ship' in row and haul["ship"] in ("Blockade runner", "Jump freighter", "Freighter", "Deep space transport")   # the ship that flies it, first
     assert 'data-tip-rows=' in row and "Capital Armor Plates" in row and "for Naglfar" in row  # its hover: what, and what for
     assert 'action="/industry/manufacturing/haul/buy"' in row and "Buy instead" in row and "Buy all 2 instead" in row
     # leave the Tritanium in R3W: it is bought, the plates still come over
@@ -823,3 +832,298 @@ def test_the_industry_overview_says_what_needs_you_now(client, seeded, monkeypat
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
     page = client.get("/industry/overview").text
     assert "Pair" in page and "Still to install" in page
+
+
+def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seeded, monkeypatch):
+    """"How many" on a part: the build needs 20 plates; ask for 30 and the one job makes 30.
+    The 10 spare are kept as stock (and valued as spare), their materials are bought, and the
+    tree says so. A number at or under the need, or clearing it, goes back to what it needs."""
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        return mfg.compute(seeded, data), data
+    base, _ = now()
+    step0 = next(st for st in base.plan.steps if st.type_id == PART)
+    assert base.plan.demand[PART] == 20 and not base.plan.more and step0.excess == 0
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "30"})
+    res, data = now()
+    assert data["make_total"] == {str(PART): 30}
+    st = next(x for x in res.plan.steps if x.type_id == PART)
+    assert sum(1 for x in res.plan.steps if x.type_id == PART) == 1                 # one step, not two
+    assert st.runs * st.recipe.units_per_run >= 30 and st.runs > step0.runs
+    assert res.plan.demand[PART] == 30 and res.plan.more == {PART: 10} and st.excess >= 10
+    assert res.plan.buy[TRIT] > base.plan.buy[TRIT] and res.material_cost > base.material_cost   # the spare's materials are bought
+    assert res.spare_value >= st.excess * res.price[PART] > 0                        # and the spare counts as stock made
+    page = client.get("/industry/planner/plan").text
+    tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
+    assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
+    assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["card"][0] == ["Need", "30", "20 for the build"]
+    js = Path("app/web/static/plan.js").read_text()
+    assert "How many" in js and "pn-make-q" in js and "{ make: mk.value }" in js
+    # Under what the build needs: nothing changes. Cleared: back to the need.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "15"})
+    res, _ = now()
+    assert not res.plan.more and res.plan.demand[PART] == 20 and res.material_cost == pytest.approx(base.material_cost)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": ""})
+    _, data = now()
+    assert data["make_total"] == {}
+
+
+def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchard(client, seeded, monkeypatch):
+    """Feedback on the first Build page: a buy list opens to its items; the steps only say
+    what applies; Blueprints shows what is short (in copies), folds the covered ones away and
+    can ask the Orchard for the copies as your main."""
+    from types import SimpleNamespace
+    from app.models import Account, Character, OrchardMember
+    from app.services import mfg, orchard, owner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    buy = client.get("/industry/build/buy").text
+    assert 'data-sort-key="build-buy-items"' in buy and ">Tritanium</td>" in buy          # the items, one click away
+    assert "Open a list to see its items" in buy and "Keepstar" not in buy.split('class="bw-todo"')[1].split("</div>")[0]   # no Fountain list: no Fountain line
+    bps = client.get("/industry/build/blueprints").text
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    miss = [d for d in res.coverage if d["short_runs"]]
+    assert miss and f"{sum(d['short_jobs'] for d in miss)} cop" in bps and "Copies short" in bps
+    assert 'action="/industry/build/orchard-request"' in bps and "Ask the Orchard" in bps
+    have = [d for d in res.coverage if not d["short_runs"]]
+    assert ('id="bw-bps-have"' in bps) == bool(have)
+    # Asking: the short copies go to the Orchard as a normal request from this account's main.
+    asked = {}
+    monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: (asked.setdefault("text", text) and [
+        {"id": 9001, "name": "Naglfar Blueprint", "asked": 2, "available": True, "runs": 2, "copies": 2},
+        {"id": 9002, "name": "Gone Blueprint", "asked": 1, "available": False, "runs": 1, "copies": 1}], ["what is this 3"]))
+    monkeypatch.setattr(orchard, "place_order", lambda db, member, wanted, note="", **k: asked.update(member=member.name, wanted=wanted, note=note) or SimpleNamespace(id=7))
+    me = seeded.scalars(select(Character).where(Character.account_id == "test-account").order_by(Character.name)).first()
+    r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/industry/build/blueprints"
+    assert asked["text"] == "Naglfar\t2\n" and asked["wanted"] == [{"id": 9001, "runs": 2}] and asked["note"] == "From the Build page"
+    assert me is not None and asked["member"] == me.name and seeded.get(OrchardMember, me.character_id) is not None
+    page = client.get("/industry/build/blueprints").text
+    assert "Asked the Orchard for 2 copies of 1 blueprint" in page and "Gone Blueprint" in page
+    # Nothing it can supply: it says so and places nothing.
+    asked.clear()
+    monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: ([], ["Naglfar 2"]))
+    after = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}).text
+    assert "wanted" not in asked and "Nothing to ask for" in after
+    js = Path("app/web/static/plan.js").read_text()
+    assert 'role="group" hidden' in js and "q.addEventListener('focus', show)" in js     # the pilot list opens only when asked for
+
+
+def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seeded, monkeypatch):
+    """What the Build page gained after its first version: the finish time beside profit, an
+    extra % you can set and an exact list on Buy, prices on Sell, what-ifs on request, a
+    build-or-buy advisor, projects and a pasted fit, and restocking into the build."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import MarketPrice
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        return mfg.compute(seeded, data), data
+    res, data = now()
+    # The verdict says when it finishes, on every step.
+    assert "Finishes in" in Path("app/web/templates/partials/build/plan_verdict.html").read_text()   # shown once the slot plan has a length
+    # Buy: the extra % is a click or any number; the exact list has no extra.
+    buy = client.get("/industry/build/buy").text
+    assert buy.count('name="buy_buffer_pct"') == 6 and "Copy exact" in buy and f"Tritanium {res.plan.buy[TRIT]}" in buy
+    assert "Build needs" in buy and 'class="bw-bar"' in buy                                   # each line: need, stock and its bar
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_buffer_pct": "5"}, headers={"X-Requested-With": "fetch"})
+    assert re.search(r'aria-pressed="true">\+5%', client.get("/industry/build/buy").text)
+    # Sell: the list's prices and channels are on the step; what-ifs only when asked for.
+    sell = client.get("/industry/build/sell").text
+    assert 'id="bw-prices"' in sell and 'action="/industry/planner/note"' in sell or 'name="value"' in sell
+    assert "Work out job splitting" in sell and "Longest job" not in sell
+    rows = mfg.what_ifs(seeded, data)
+    assert [r["days"] for r in rows] == [0, 1, 2, 3] and rows[0]["extra"] == 0 and sum(r["now"] for r in rows) == 1
+    assert rows[0]["profit"] == pytest.approx(res.profit) and all(r["jobs"] >= rows[0]["jobs"] for r in rows)
+    assert all(r["longest"] <= rows[0]["longest"] + 1 for r in rows) and all(r["extra"] >= -1 for r in rows)
+    asked = client.get("/industry/build/sell?whatif=1").text
+    assert "Longest job" in asked and "Not split" in asked and asked.count("Use this</button>") == 3
+    assert "One build or two" in asked and "One build or two" not in sell                    # the build twice over, also only on request
+    # Plan: the advisor prices each part as if bought, and says when buying it is cheaper.
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=100.0, jita_sell=110.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    res, data = now()
+    adv = {r["type_id"]: r for r in mfg.build_or_buy(seeded, res, data)}
+    st = next(x for x in res.before.steps if x.type_id == PART)
+    assert adv[PART]["units"] == 20 and adv[PART]["buy_each"] > 0
+    assert adv[PART]["build_each"] == pytest.approx((sum(q * res.price[m] for m, q in st.materials.items()) + st.fee.total) / 20)
+    assert adv[PART]["saves"] == pytest.approx((adv[PART]["build_each"] - adv[PART]["buy_each"]) * 20) and adv[PART]["saves"] > 0
+    plan = client.get("/industry/build/plan").text
+    assert 'id="bw-advice"' in plan and "cheaper bought" in plan and f'action="/industry/manufacturing/step/{PART}"' in plan
+    assert HULL not in adv                                                                    # what you put on the list is not judged
+    # Build: who has slots, and leaving someone out of this build.
+    from app.models import Character, CharacterSkill, EntityName
+    seeded.merge(EntityName(entity_id=3380, name="Industry", category="inventory_type"))
+    seeded.add(Character(character_id=9001, name="Slot Tester"))
+    seeded.add(CharacterSkill(character_id=9001, skill_id=3380, trained_level=5, active_level=5))
+    seeded.commit()
+    page = client.get("/industry/build/build").text
+    assert 'id="bw-people"' in page and "Slot Tester" in page and "Leave out</button>" in page and "left out" not in page
+    client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": ""})
+    page = client.get("/industry/build/build").text
+    assert "1 left out" in page and "Bring back</button>" in page
+    client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": "1"})
+    assert "left out" not in client.get("/industry/build/build").text
+    # Projects: save this build, see it on the overview, open it again.
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Two Naglfars"})
+    over = client.get("/industry/overview").text
+    assert "Two Naglfars" in over and 'class="bw-track"' in over and "/projects/" in over and "1 saved" in over
+    # A pasted fit counts its hull, modules, rigs and drones; loaded charges and empty slots are left out.
+    fit = "[Naglfar, Siege]\nCapital Armor Plates\nCapital Armor Plates\n[Empty Low slot]\n\nSiege Module II, Fusion XL\nHornet II x5\n"
+    assert mfg.fit_as_lines(fit) == "Naglfar 1\nCapital Armor Plates 2\nSiege Module II 1\nHornet II 5"
+    assert mfg.fit_as_lines("Naglfar 2\nTritanium 5") is None and mfg.fit_as_lines("") is None
+    n0 = len(data["rows"])
+    client.post("/industry/manufacturing/bulk-add", data={"csrf": csrf, "lines": fit})
+    _, data = now()
+    added = {r["type_id"]: r["units"] for r in data["rows"][n0:]}
+    assert added == {HULL: 1, PART: 2}                                                        # what it can build; the rest is reported
+    # Stock to keep: what is short and can be made goes onto the build list in one click.
+    client.post("/industry/planner/targets", data={"csrf": csrf, "text": "Titanium Carbide\t1,000"})
+    _, data = now()
+    n1 = len(data["rows"])
+    assert "Build what is short" in client.get("/industry/build/buy").text
+    client.post("/industry/planner/targets/build", data={"csrf": csrf})
+    _, data = now()
+    assert len(data["rows"]) == n1 + 1 and data["rows"][-1]["type_id"] == GEL and data["rows"][-1]["units"] >= 1000
+    client.post("/industry/planner/targets/build", data={"csrf": csrf})                       # already on the list: not added twice
+    _, data = now()
+    assert len(data["rows"]) == n1 + 1
+
+
+def test_the_overview_keeps_the_task_list_and_ticks_it_off(client, seeded, monkeypatch):
+    """The tasks the Manufacturing page keeps (buy, blueprints, hauls, trades) are brought in
+    step with the plan by the Overview too, and are ticked off there."""
+    from sqlalchemy import select
+    from app.models import MfgTask
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/overview").text
+    seeded.expire_all()
+    tasks = list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
+    assert tasks and 'id="ov-tasks"' in page and f"{len(tasks)} to do" in page
+    shop = next(t for t in tasks if t.kind == "shop")
+    assert shop.title in page and f'action="/industry/manufacturing/tasks/{shop.id}"' in page
+    # Done from the Overview comes back to the Overview, and the task moves to the done list.
+    r = client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "done"},
+                    headers={"referer": "http://testserver/industry/overview"})
+    assert str(r.url).endswith("/industry/overview")
+    page = r.text
+    assert f"{len(tasks) - 1} to do" in page or "Nothing" in page
+    assert "Done · 1" in page and "Reopen</button>" in page
+    client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "open"})
+    assert f"{len(tasks)} to do" in client.get("/industry/overview").text
+    client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf})
+    page = client.get("/industry/overview").text
+    assert 'hv-pill-ok">Nothing' in page and f"Done · {len(tasks)}" in page
+
+
+def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch):
+    """Gas raw or compressed and reactions normal or unrefined on Buy, the parts you often
+    buy on Plan, a group of jobs given to one character on Build: each posts to the same
+    action the Manufacturing page uses."""
+    from app.db import utcnow
+    from app.models import AdjustedPrice, Character, CharacterSkill, EntityName, MarketPrice
+    from app.services import mfg
+    from tests.test_manufacturing import CGAS, PYE
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.add(MarketPrice(type_id=CGAS, jita_buy=55.0, jita_sell=58.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.add(MarketPrice(type_id=PYE, jita_buy=1.0, jita_sell=1.1, source="fuzzwork", updated_at=utcnow()))
+    seeded.add(AdjustedPrice(type_id=PYE, adjusted=1.0, average=1.0, updated_at=utcnow()))
+    seeded.commit()
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "cs_gas": "buy"})
+    mfg.clear_caches()
+
+    def res():
+        seeded.expire_all()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    buy = client.get("/industry/build/buy").text
+    assert 'id="bw-gas"' in buy and "1 of 1 compressed" in buy and 'action="/industry/manufacturing/compressed"' in buy
+    assert 'id="bw-alchemy"' in buy and 'action="/industry/manufacturing/alchemy"' in buy and "Refresh prices" in buy
+    assert res().gas[0]["use"]
+    client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "1"})
+    assert res().alchemy[0]["use"] and "1 of 1 unrefined" in client.get("/industry/build/buy").text
+    client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "0"})
+    client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "0"})
+    buy = client.get("/industry/build/buy").text
+    assert "0 of 1 compressed" in buy and "0 of 1 unrefined" in buy and not res().gas[0]["use"] and not res().alchemy[0]["use"]
+    # Plan: a part switched to buy by hand shows under Often bought, with Clear buys.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    plan = client.get("/industry/build/plan").text
+    assert 'id="bw-often"' in plan and "Clear buys" in plan and 'action="/industry/manufacturing/buy-bulk"' in plan
+    client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "clear": "1"})
+    assert PART not in mfg.project_data(mfg.draft(seeded)).get("buy", []) or not res().plan.buy.get(PART)
+    # Build: characters are tiles with a dot per slot; a group of jobs can go to one of them.
+    seeded.merge(EntityName(entity_id=3380, name="Industry", category="inventory_type"))
+    seeded.add(Character(character_id=9001, name="Slot Tester"))
+    seeded.add(CharacterSkill(character_id=9001, skill_id=3380, trained_level=5, active_level=5))
+    seeded.commit()
+    page = client.get("/industry/build/build").text
+    assert 'class="bw-chars"' in page and 'class="bw-dot is-' in page and "Slot Tester" in page
+    if 'id="bw-who"' in page:
+        assert 'action="/industry/manufacturing/assign-bulk"' in page and ">Automatic</button>" in page
+    assert "Window build" in client.get("/industry/build/sell").text
+
+
+def test_other_hubs_are_asked_only_on_a_click_and_only_advise(client, seeded, monkeypatch):
+    """S5: the Buy step can say what is cheaper at Amarr, Dodixie, Rens or Hek. Nothing is
+    fetched until the button is pressed; the answer is kept and the plan is left alone."""
+    from app.services import mfg, prices
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    asked = []
+
+    async def fake(type_ids, station=prices.JITA_STATION):
+        asked.append((station, tuple(type_ids)))
+        # Tritanium sells for a tenth at Amarr and dearer everywhere else; nothing else is listed.
+        return {TRIT: (None, 0.5 if station == prices.OTHER_HUBS["Amarr"] else 99.0)} if TRIT in type_ids else {}
+    monkeypatch.setattr(prices, "_fuzzwork", fake)
+    monkeypatch.setattr(prices, "_HUB_SELL", {})
+    page = client.get("/industry/build/buy").text
+    assert 'id="bw-hubs"' in page and "Check Amarr, Dodixie, Rens, Hek" in page and not asked    # a page load asks nobody
+    seeded.expire_all()
+    before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    r = client.post("/industry/build/hubs-check", data={"csrf": csrf})
+    assert "/industry/build/buy" in str(r.url) and {s for s, _ in asked} == set(prices.OTHER_HUBS.values())
+    page = r.text
+    row = mfg.other_hubs(seeded, before)["rows"][0]
+    assert row["type_id"] == TRIT and row["hub"] == "Amarr" and row["there"] == 0.5 and row["qty"] == before.plan.buy[TRIT]
+    assert row["saves"] == pytest.approx((before.price[TRIT] - 0.5) * row["qty"]) and row["saves"] > 0
+    assert "Check again" in page and ">Amarr</i>" in page and "Saves before hauling" in page
+    n = len(asked)
+    client.get("/industry/build/buy")                                                           # read from what is kept
+    client.post("/industry/build/hubs-check", data={"csrf": csrf})                              # under an hour old: not asked again
+    assert len(asked) == n
+    seeded.expire_all()
+    after = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert after.plan.buy == before.plan.buy and after.material_cost == pytest.approx(before.material_cost)
+
+
+def test_isk_tied_up_runs_from_the_first_purchase_to_the_sale(client, seeded, monkeypatch):
+    """S8: Sell says how much money the build holds and for how long: materials and stock at
+    the start, each wave's job fees as it goes in, and what the profit is for each day held."""
+    from app.services import mfg, planner
+    from app.web.routes import planner as routes
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    waves = routes._waves(res, routes._build_order(res), None)
+    T = planner.tied_up(res, waves, res.profit)
+    start = res.material_cost + res.stock_used + res.bpc_cost + res.haul_cost
+    assert T["start"] == pytest.approx(start) and T["peak"] == pytest.approx(start + res.job_cost)
+    assert [st["n"] for st in T["steps"]] == [w["n"] for w in waves] and T["steps"][0]["at"] == 0
+    assert T["steps"][0]["total"] == pytest.approx(start + sum(r["fee"] for r in waves[0]["rows"]))
+    assert T["steps"][-1]["total"] == pytest.approx(T["peak"]) and T["steps"][-1]["pct"] == 100
+    assert T["seconds"] == sum(w["seconds"] for w in waves) and T["days"] == pytest.approx(T["seconds"] / 86400)
+    assert T["per_day"] == pytest.approx(res.profit / T["days"])
+    assert T["month_pct"] == pytest.approx(100 * res.profit / T["peak"] * 30 / T["days"])
+    assert planner.tied_up(res, [], res.profit) is None and planner.tied_up(res, waves, None)["per_day"] is None
+    page = client.get("/industry/build/sell").text
+    assert 'id="bw-tied"' in page and "at the peak" in page and "a day</i>" in page and page.count('class="bw-tied"') == 1

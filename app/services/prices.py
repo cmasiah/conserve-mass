@@ -53,16 +53,55 @@ def parse_fuzzwork(data: dict) -> dict[int, tuple[float | None, float | None]]:
     return out
 
 
-async def _fuzzwork(type_ids: list[int]) -> dict[int, tuple]:
+async def _fuzzwork(type_ids: list[int], station: int = JITA_STATION) -> dict[int, tuple]:
     out = {}
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "conserve-mass-ops"}) as c:
         for i in range(0, len(type_ids), CHUNK):
             chunk = type_ids[i:i + CHUNK]
-            r = await c.get(FUZZWORK_URL, params={"station": JITA_STATION,
+            r = await c.get(FUZZWORK_URL, params={"station": station,
                                                   "types": ",".join(map(str, chunk))})
             r.raise_for_status()
             out.update(parse_fuzzwork(r.json()))
     return out
+
+
+# The other trade hubs (their main stations). Never read on a page load: asked for by hand,
+# for the items of one buy list, and kept in memory for an hour.
+OTHER_HUBS = {"Amarr": 60008494, "Dodixie": 60011866, "Rens": 60004588, "Hek": 60005686}
+_HUB_SELL: dict[tuple[int, int], tuple[float | None, object]] = {}
+
+
+async def ensure_hubs(type_ids: set[int], force: bool = False) -> None:
+    """Fetch the sell price of these items at each other hub, unless it is under an hour old.
+    A hub that fails keeps what it had: the others still answer."""
+    now = utcnow()
+    for name, station in OTHER_HUBS.items():
+        want = sorted(t for t in type_ids
+                      if force or (station, t) not in _HUB_SELL or now - _HUB_SELL[(station, t)][1] > MAX_AGE)
+        if not want:
+            continue
+        try:
+            got = await _fuzzwork(want, station)
+        except Exception as e:                                   # noqa: BLE001 (one hub down is not an error)
+            log.warning("prices at %s failed: %s", name, e)
+            continue
+        for t in want:
+            _HUB_SELL[(station, t)] = ((got.get(t) or (None, None))[1], now)
+
+
+def hub_sells(type_ids: set[int]) -> tuple[dict[int, dict[str, float]], object]:
+    """What is kept: ({type_id: {hub: sell price}}, when the oldest of it was read; None when
+    nothing has been asked for yet). Prices over an hour old are left out."""
+    now, out, oldest = utcnow(), {}, None
+    for name, station in OTHER_HUBS.items():
+        for t in type_ids:
+            hit = _HUB_SELL.get((station, t))
+            if hit is None or now - hit[1] > MAX_AGE:
+                continue
+            oldest = hit[1] if oldest is None or hit[1] < oldest else oldest
+            if hit[0]:
+                out.setdefault(t, {})[name] = hit[0]
+    return out, oldest
 
 
 JANICE_KEY = "prices:janice_key"     # settings row; JANICE_API_KEY in .env works too

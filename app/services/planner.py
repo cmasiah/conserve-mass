@@ -127,6 +127,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
         return {"key": f"f{t}" if kind == "final" else str(t), "type_id": t, "name": res.names.get(t, f"Type {t}"),
                 "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
                 "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
+                "more": int(res.before.more.get(t, 0)),      # made on top of what the build needs ("How many")
                 "short": left_after.get(t, 0) if kind != "final" else qty,
                 "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
                 "outs": outs.get(t, []) if kind != "final" else [],
@@ -181,7 +182,10 @@ def says(t: dict) -> dict:
         whole, part = f"{verb.capitalize()} {amount(short)}", f"To {verb}"
     jobs = min(100.0, coming * 100 / qty) if qty else 0.0
     stock = max(0.0, min(100.0 - jobs, (qty - short - coming) * 100 / qty)) if qty and not final else 0.0
-    rows = [["Need", f"{qty:,}", "whole build"]]
+    more = t.get("more", 0)
+    rows = [["Need", f"{qty:,}", f"{qty - more:,} for the build" if more else "whole build"]]
+    if more:
+        rows.append(["Spare", f"{more:,}", "made on top, kept as stock"])
     if covered:
         rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
@@ -542,3 +546,30 @@ def targets_view(db: Session, targets: dict) -> list[dict]:
                     "reaction": bool(r and r.activity == "reaction"), "per_run": per,
                     "runs": -(-short // per) if short else 0})
     return sorted(out, key=lambda x: (-bool(x["short"]), x["name"]))
+
+
+def tied_up(res, waves: list[dict], profit: float | None) -> dict | None:
+    """The money this build holds from the first purchase to the sale, wave by wave. It
+    starts with what you still buy, the stock it uses (at today's price: that has to be
+    bought again), paid blueprint copies and jump fuel; each wave adds its job fees when it
+    goes in; the sale gives all of it back. {steps: [{n, at, seconds, adds, total, pct, w}],
+    start, peak, seconds, days, per_day: profit for each day the money is held, month_pct:
+    that profit as a share of the peak, scaled to 30 days}. None for a build with no jobs."""
+    seconds = sum(w["seconds"] for w in waves)
+    if not waves or seconds <= 0:
+        return None
+    start = res.material_cost + res.stock_used + res.bpc_cost + res.haul_cost
+    total, at, steps = start, 0.0, []
+    for w in waves:
+        adds = sum(r.get("fee") or 0 for r in w["rows"])
+        total += adds
+        steps.append({"n": w["n"], "at": at, "seconds": w["seconds"], "adds": adds, "total": total})
+        at += w["seconds"]
+    peak = total
+    for st in steps:
+        st["pct"] = round(100 * st["total"] / peak, 1) if peak else 0
+        st["w"] = max(1, round(100 * st["seconds"] / seconds))
+    days = seconds / 86400
+    return {"steps": steps, "start": start, "peak": peak, "seconds": seconds, "days": days,
+            "per_day": (profit / days) if profit is not None else None,
+            "month_pct": (100 * profit / peak * 30 / days) if profit is not None and peak else None}

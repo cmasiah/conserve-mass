@@ -26,7 +26,9 @@
     // A page with a tree is drawn by script, so it is read again whole; any other page
     // (the steps of the build workspace) swaps its content in place.
     const inPlace = window.oreSwap && !document.getElementById('pn-tree') && !document.getElementById('pl-tree');
-    fetch(f.action, { method: 'POST', body: new FormData(f), headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+    const body = new FormData(f);
+    if (e.submitter && e.submitter.name) body.append(e.submitter.name, e.submitter.value);   // the button that was pressed counts
+    fetch(f.action, { method: 'POST', body, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
       .then(() => (inPlace ? window.oreSwap() : location.reload()));
   });
   // A field that saves when you leave it or press Enter.

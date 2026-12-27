@@ -369,9 +369,12 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db))
 
 @router.post("/hubs")
 def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
-             reaction_hub: str = Form(""), all_here: str = Form(""), db: Session = Depends(get_db)):
+             reaction_hub: str = Form(""), all_here: str = Form(""), products_in: str = Form(""),
+             db: Session = Depends(get_db)):
     """Where this build's jobs run. all_here: every item is built in the build system again
-    (the moves to other hubs are undone), for "build it all in this hub"."""
+    (the moves to other hubs are undone), for "build it all in this hub". products_in (a
+    system id): every product on the build list is built there, every part in the build
+    system."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
     data = mfg.project_data(row)
@@ -379,6 +382,9 @@ def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
         data["build_hub"] = build_hub
         if all_here:
             data["build_in"] = {}
+    there = _int(products_in)
+    if there and there in {h.system_id for h in mfg.hub_systems(db)}:
+        data["build_in"] = {str(r["type_id"]): there for r in data["rows"]}
     if reaction_hub:
         data["reaction_hub"] = reaction_hub
     mfg.save_project_data(row, data)

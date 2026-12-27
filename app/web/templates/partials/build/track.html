@@ -1,0 +1,27 @@
+{#- The six steps of a build as a track: where you are, what each has waiting, which is next. -#}
+{% macro track(steps, status, todo, next, here='') -%}
+<nav class="bw-track" aria-label="Steps">
+  {% for k, label in steps %}
+  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}" href="/industry/build/{{ k }}" {{ 'aria-current="step"' | safe if k == here }}>
+    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s">{{ status[k] }}</i></a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+{#- Saved builds: open one, save this one, start again; and a list or a ship fit pasted in. -#}
+{% macro projects_drawer(projects, csrf, has_build) -%}
+<details class="ore-drawer bw-projects" id="bw-projects" data-keep="bw-projects">
+  <summary>Projects and bulk add{% if projects %} · {{ projects | length }} saved{% endif %}</summary>
+  <div class="bw-proj">
+    <div class="bw-proj-c">
+      {% if has_build %}<form method="post" action="/industry/manufacturing/projects/save" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <input class="ore-find" name="name" placeholder="Name to save this build as" aria-label="Project name"><button class="ore-chip">Save</button></form>
+      <form method="post" action="/industry/manufacturing/clear" class="pl-inline" data-confirm="Clear the build list?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim">New build</button></form>{% endif %}
+      {% for p in projects %}<form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <span class="pl-mv">{{ p.name }} <i class="hv-pill">{{ p.updated_at.strftime('%d %b') }}</i><button class="ore-chip">Open</button></span></form>{% endfor %}
+    </div>
+    <form method="post" action="/industry/manufacturing/bulk-add" class="bw-proj-c"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="lines" rows="4" class="ore-find bw-paste" placeholder="Paste a list (Name 10 per line) or a ship fit" aria-label="Paste a list or a fit"></textarea>
+      <button class="ore-chip">Add to the build list</button></form>
+  </div>
+</details>
+{%- endmacro %}

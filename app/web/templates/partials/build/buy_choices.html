@@ -1,0 +1,39 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic with context %}
+{#- Two ways to get the same thing, side by side: gas raw or compressed, a reaction product
+    the normal or the unrefined way. The cheaper one is picked for you; a click overrides it. -#}
+{% macro pick(action, type_id, on, a, b, auto) -%}
+<span class="bw-seg">{% for v, label in ((0, a), (1, b)) %}<form method="post" action="/industry/manufacturing/{{ action }}" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ type_id }}"><input type="hidden" name="on" value="{{ v }}">
+  <button class="ore-chip" aria-pressed="{{ 'true' if (v == 1 and on) or (v == 0 and not on) else 'false' }}">{{ label }}</button></form>{% endfor %}{% if auto %}<i class="hv-pill">Auto</i>{% endif %}</span>
+{%- endmacro %}
+{% if res.gas %}
+<section class="ore-panel" id="bw-gas">
+  <div class="pl-th"><h2>Gas</h2><i class="hv-pill">{{ res.gas | selectattr('use') | list | length }} of {{ res.gas | length }} compressed</i></div>
+  <table class="ore-t sortable" data-sort-key="build-gas">
+    <thead><tr><th data-sort="text">Gas</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Raw</th><th class="num" data-sort="num">Compressed</th><th class="num" data-sort="num" data-default="desc">Compressed saves</th><th data-nosort></th></tr></thead>
+    <tbody>{% for o in res.gas %}
+      <tr><td data-v="{{ res.names.get(o.raw, o.raw) }}">{{ ic(o.raw) }} {{ res.names.get(o.raw, o.raw) }}</td>
+        <td class="num" data-v="{{ o.need }}">{{ '{:,}'.format(o.need) }}</td>
+        <td class="num {{ 'pos' if o.best == 'raw' else 'dim' }}" data-v="{{ o.raw_cost or 0 }}">{{ o.raw_cost | isk if o.raw_cost is not none else '—' }}</td>
+        <td class="num {{ 'pos' if o.best == 'compressed' else 'dim' }}" data-v="{{ o.comp_cost or 0 }}" {{ tc('Compressed', [['To buy', '{:,}'.format(o.need_c), 'compressed'], ['Decompressed at', s.decompress_yield ~ '%', '']]) }}>{{ o.comp_cost | isk if o.comp_cost is not none else '—' }}</td>
+        <td class="num {{ 'pos' if o.saving and o.saving > 0 else 'dim' }}" data-v="{{ o.saving or 0 }}">{{ o.saving | isk if o.saving is not none else '—' }}</td>
+        <td class="num">{{ pick('compressed', o.raw, o.use, 'Raw', 'Compressed', o.auto) }}</td></tr>{% endfor %}
+    </tbody></table>
+</section>
+{% endif %}
+{% if res.alchemy %}
+<section class="ore-panel" id="bw-alchemy">
+  <div class="pl-th"><h2>Unrefined reactions</h2><i class="hv-pill">{{ res.alchemy | selectattr('use') | list | length }} of {{ res.alchemy | length }} unrefined</i>
+    {% if res.alchemy_credit %}<i class="hv-pill hv-pill-ok">{{ res.alchemy_credit | isk }} back</i>{% endif %}</div>
+  <table class="ore-t sortable" data-sort-key="build-alchemy">
+    <thead><tr><th data-sort="text">Product</th><th class="num" data-sort="num">Needed</th><th class="num" data-sort="num">Normal each</th><th class="num" data-sort="num">Unrefined each</th><th class="num" data-sort="num" data-default="desc">Unrefined saves</th><th data-nosort></th></tr></thead>
+    <tbody>{% for o in res.alchemy %}{% set n = o.normal %}{% set a = o.alchemy %}
+      <tr><td data-v="{{ res.names.get(o.product, o.product) }}">{{ ic(o.product) }} {{ res.names.get(o.product, o.product) }}</td>
+        <td class="num" data-v="{{ o.units }}">{{ '{:,}'.format(o.units) }}</td>
+        <td class="num {{ 'pos' if o.best == 'normal' else 'dim' }}" data-v="{{ n.per_unit or 0 }}" {{ tc('Normal formula', [['Runs', n.runs, '{:,.0f}'.format(n.made) ~ ' made'], ['Materials', n.material_cost | isk, ''], ['Job fees', n.fee | isk, '']]) }}>{{ n.per_unit | isk if n.per_unit else '—' }}</td>
+        <td class="num {{ 'pos' if o.best == 'alchemy' else 'dim' }}" data-v="{{ a.per_unit or 0 }}" {{ tc(res.names.get(o.unrefined, 'Unrefined'), [['Runs', a.runs, '{:,.0f}'.format(a.made) ~ ' made'], ['Each run gives', '%.1f' | format(o.per_run_x), 'after reprocessing at ' ~ s.alchemy_yield ~ '%'], ['Materials', a.material_cost | isk, ''], ['Job fees', a.fee | isk, ''], ['Byproducts back', a.credit | isk, '']] + ([['No price yet', a.missing_prices | length, 'inputs']] if a.missing_prices else [])) }}>{{ a.per_unit | isk if a.per_unit else '—' }}</td>
+        <td class="num {{ 'pos' if o.saving and o.saving > 0 else 'dim' }}" data-v="{{ o.saving or 0 }}">{{ o.saving | isk if o.saving is not none else '—' }}</td>
+        <td class="num">{{ pick('alchemy', o.product, o.use, 'Normal', 'Unrefined', o.auto) }}</td></tr>{% endfor %}
+    </tbody></table>
+</section>
+{% endif %}

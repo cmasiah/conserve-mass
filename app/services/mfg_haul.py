@@ -197,6 +197,9 @@ def price_hauls(db: Session, hauls: list[dict]) -> tuple[float, list[dict]]:
         moved = (out_m3 + back_m3) or 1.0
         for h in hs:
             h["ship"], h["trips"], h["fuel_isk"] = c["ship"], c["trips"], c["isk"] * h["m3"] / moved
+            if c["trips"]:                             # the round trips this haul rides on, with the others the same way
+                h["leg"] = {"trips": c["trips"], "fuel": c["fuel"], "isk": c["isk"], "out_m3": out_m3, "back_m3": back_m3,
+                            "hauls": len(hs), "pilot": t.pilot, "hull": t.ship, "ly": t.ly}
         total += c["isk"]
         if not c["trips"]:
             continue                                   # a blockade runner's worth: no fuel, no line
@@ -311,6 +314,10 @@ class Flows:
     def _touching(self, t: int, at: int | None, where: dict):
         yield from self._into(t, at, where)
         yield from self._out_of(t, at, where)
+
+    def with_moves(self, where: dict[int, int]) -> dict:
+        """The whole build's fuel with these items built where `where` says (the rest as now)."""
+        return self.total(self._all({**self.where, **where}))
 
     def everything_in(self, to: int, which: set[int]) -> dict:
         """The whole build's fuel with every item in `which` built in `to`."""

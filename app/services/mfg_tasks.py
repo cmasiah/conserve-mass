@@ -225,3 +225,42 @@ def adopt_unsaved(db: Session, project_id: int, name: str) -> None:
 def rename(db: Session, project_id: int, name: str) -> None:
     for t in db.scalars(select(MfgTask).where(*scope(project_id))):
         t.project = name[:120]
+
+
+def sync_build(db: Session, res, data: dict, projects: list, buffered: dict, buffer_isk: float, moves: list[dict]) -> None:
+    """Bring the tasks of the build on screen in step with its plan: what to buy (with the
+    extra), the blueprint copies it is short of, every haul and every trade. Called by each
+    page that shows the build, so the tasks are the same wherever you look."""
+    from app.services import mfg, mfg_supply as supply
+    proj = next((p for p in projects if p.id == data.get("project_id")), None)
+    scope_ = (proj.id if proj else None, proj.name if proj else UNSAVED)
+    prune(db)
+    buy = [{"type_id": t, "name": res.names.get(t, str(t)), "qty": buffered[t]}
+           for t, n in sorted(res.plan.buy.items(), key=lambda kv: res.names.get(kv[0], "")) if n > 0]
+    bp_missing = [d for d in res.coverage if d["status"] not in ("original", "covered")]
+    bp_names = mfg.names(db, {d["blueprint_type_id"] for d in bp_missing})
+    bps = [{"type_id": d["blueprint_type_id"], "name": bp_names.get(d["blueprint_type_id"], str(d["blueprint_type_id"])),
+            "qty": d["short_runs"]} for d in bp_missing]
+    sync_plan_tasks(db, scope_, buy, res.material_cost + (buffer_isk or 0), bps)
+    held_at: dict[int, dict[int, int]] = {}
+    for (_w, site_id), d in supply.stock_by_site(db).items():
+        acc = held_at.setdefault(site_id, {})
+        for k, v in d.items():
+            acc[k] = acc.get(k, 0) + v
+    sync_move_tasks(db, scope_, [h for h in res.hauls if not h.get("suggest")], moves, held_at)
+    db.flush()
+
+
+def view(db: Session, data: dict, projects: list) -> dict:
+    """The tasks a page shows: the build on screen's (another project's, or an emptied list's,
+    stay out of sight) plus the corp-wide restock ones. {tasks_open (in the order they are
+    done), tasks_done (latest ten), task_items, task_how}."""
+    from sqlalchemy import and_, or_
+    pid = next((p.id for p in projects if p.id == data.get("project_id")), None)
+    tasks = list(db.scalars(select(MfgTask).where(or_(
+        and_(*scope(pid)) if data.get("rows") else False, MfgTask.project == ""))
+        .order_by(MfgTask.status.desc(), MfgTask.created_at.desc())))
+    return {"tasks_open": sorted((t for t in tasks if t.status == "open"), key=rank),
+            "tasks_done": [t for t in tasks if t.status == "done"][:10],
+            "task_how": {t.id: json.loads(t.baseline or "{}").get("how", "") for t in tasks},
+            "task_items": {t.id: json.loads(t.items or "[]") for t in tasks}}

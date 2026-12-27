@@ -95,11 +95,18 @@ async def bulk_add(request: Request, db: Session = Depends(get_db)):
     """Paste a list: one `name quantity [ME] [TE]` per line, TE 0 unless given."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    rows, bad = mfg.parse_bulk(db, str(form.get("lines", "")))
+    text = str(form.get("lines", ""))
+    fit = mfg.fit_as_lines(text)                    # a pasted ship fit: its hull and modules, counted
+    if fit:
+        text = "\n".join("{} | {} | 0".format(*ln.rsplit(" ", 1)) for ln in fit.splitlines())
+    rows, bad = mfg.parse_bulk(db, text)
+    if fit:
+        bad = [b.split(" | ")[0] for b in bad]       # the names it cannot build, as they were pasted
     row = mfg.draft(db)
     data = mfg.project_data(row)
     for tid, units, me, te in rows:
-        mfg.new_row(db, data, tid, units, me, te)
+        # a fit carries no ME / TE: each item gets the ones it would get added by hand
+        mfg.new_row(db, data, tid, units, None if fit else me, None if fit else te)
     if too_big(request, db, data):
         return _back(request, anchor="list")
     mfg.save_project_data(row, data)
@@ -107,7 +114,8 @@ async def bulk_add(request: Request, db: Session = Depends(get_db)):
     msg = f"Added {len(rows)} item{'s' if len(rows) != 1 else ''} to the build." if rows else ""
     if bad:
         shown = "; ".join(bad[:5]) + (f" and {len(bad) - 5} more" if len(bad) > 5 else "")
-        msg += (" " if msg else "") + (f"Couldn't read {len(bad)} line{'s' if len(bad) != 1 else ''}: {shown}. "
+        msg += (" " if msg else "") + (f"Not something you can build: {shown}." if fit else
+                                       f"Couldn't read {len(bad)} line{'s' if len(bad) != 1 else ''}: {shown}. "
                                        "Each needs: Item | Quantity | ME (TE optional).")
     if msg:
         flash(request, msg, "error" if bad else "ok")
@@ -125,6 +133,9 @@ async def price_skip(request: Request, type_id: int, db: Session = Depends(get_d
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="list")
+
+
+MAKE_MORE_MAX = 100_000        # the most units "How many" will make of one part
 
 
 @router.post("/step/{type_id}")
@@ -146,6 +157,15 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
             _count_buys(db, [type_id])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
         data["buy"] = sorted(buy)
+    if "make" in form:
+        # "How many": make this part up to a number, more than the build needs; empty goes back.
+        n = min(_int(form.get("make")) or 0, MAKE_MORE_MAX)
+        made = dict(data.get("make_total") or {})
+        if n > 0:
+            made[str(type_id)] = n
+        else:
+            made.pop(str(type_id), None)
+        data["make_total"] = made
     ov = data["overrides"].get(str(type_id), {})
     for k in ("me", "te", "runs_per_job"):
         if k in form:

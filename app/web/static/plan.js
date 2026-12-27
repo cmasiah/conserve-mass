@@ -226,6 +226,12 @@
       if (t.made && !t.never) {
         h += '<div class="pn-menu-l">Build or buy</div>' + opt(t.act === 'reaction' ? 'React it' : 'Build it', !buying, [step, { buy: '0' }]);
         for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && t.source === v && !t.fixed, [step, { source: v }]);
+        if (!buying) {
+          // How many: make more of this part than the build needs, in the same job; the rest is kept
+          const own = t.qty - (t.more || 0);
+          h += '<div class="pn-menu-l">How many</div>' + opt('What the build needs · ' + n(own), !t.more, [step, { make: '' }]);
+          h += `<div class="pn-make"><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="Make more: total" aria-label="How many to make in all"><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
+        }
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
         // Automatic: its category's price, and the Fountain market by itself when that
@@ -259,12 +265,19 @@
       const mine = t.who_opts.find(o => o.id === t.picked);
       h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }], t.picked ? '' : t.who.slice(0, 2).join(', '));
       if (mine) h += opt(mine.name, true, ['/industry/manufacturing/assign', { type_id: t.id, character_id: mine.id }]);
-      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group"></div></div>`;
+      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot who can ${t.act === 'reaction' ? 'react' : 'build'} it" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group" hidden></div></div>`;
     }
     menu = document.createElement('div');
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;
     menu.dataset.path = el.dataset.path;
     root.append(menu);
+    const mk = menu.querySelector('.pn-make-q');
+    if (mk) {
+      const b = menu.querySelector('.pn-make-b');
+      const set = () => { b.dataset.post = JSON.stringify([step, { make: mk.value }]); };
+      mk.addEventListener('input', set); set();
+      mk.addEventListener('keydown', e => { if (e.key === 'Enter' && mk.value) { e.preventDefault(); send(b); } });
+    }
     const q = menu.querySelector('.pn-who-q');
     if (q) {
       const list = menu.querySelector('.pn-who-l');
@@ -275,13 +288,16 @@
           || '<div class="pn-menu-n">No pilot matches</div>';
         list.scrollTop = 0;
       };
-      q.addEventListener('input', fill);
+      // the list stays shut until the box is clicked or typed in
+      const show = () => { list.hidden = false; fill(); };
+      q.addEventListener('input', show);
+      q.addEventListener('focus', show);
+      q.addEventListener('click', show);
       q.addEventListener('keydown', e => {
         const first = list.querySelector('.pn-opt');
         if (e.key === 'Enter' && first) { e.preventDefault(); send(first); }
         else if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); }
       });
-      fill();
     }
     el.classList.add('is-menu');
     // inside the page, never off the screen
