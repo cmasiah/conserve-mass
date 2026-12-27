@@ -214,7 +214,7 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     page = client.get("/industry/build/plan").text
     assert "Atmospheric Gases has no price" in page and 'href="/industry/build/settings#st-buying"' in page
     assert "Atmospheric Gases has no price" in client.get("/industry/build/buy").text       # on every step
-    assert "1 material with no price" in client.get("/industry/overview").text
+    assert "1 material with no price" in client.get("/").text                             # Home's "Needs you" list
     prices_page = client.get("/industry/build/prices").text
     assert "1 with no price" in prices_page and "Counted as 0" in prices_page
     assert "1 material with no price" in client.get("/industry/manufacturing").text      # never "set a sale price"
@@ -458,8 +458,7 @@ def _same_page_both_ways(client, monkeypatch, paths):
         assert "hubs;dur=" not in lean.headers["server-timing"] and "hubs;dur=" in full.headers["server-timing"], path
 
 
-LEAN_PAGES = ("/industry/build/blueprints", "/industry/build/haul", "/industry/build/sell", "/industry/build/sell?whatif=1",
-              "/industry/overview")
+LEAN_PAGES = ("/industry/build/blueprints", "/industry/build/haul", "/industry/build/sell", "/industry/build/sell?whatif=1")
 
 
 def test_steps_that_skip_the_tree_and_hub_work_draw_the_same_page(client, seeded, monkeypatch):
@@ -471,7 +470,7 @@ def test_steps_that_skip_the_tree_and_hub_work_draw_the_same_page(client, seeded
     from app.services import industry
     from app.web.routes import workspace
     from tests.test_manufacturing import HULL, PART, _naglfar_x2
-    assert workspace.LEAN == {"blueprints", "haul", "sell", "overview"}
+    assert workspace.LEAN == {"blueprints", "haul", "sell"}
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
     _same_page_both_ways(client, monkeypatch, LEAN_PAGES)

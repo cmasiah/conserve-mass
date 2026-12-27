@@ -1,0 +1,28 @@
+{% from "partials/tipcard.html" import tc %}
+{#- The build's tasks (buy, blueprints, hauls, trades), kept in step with the plan and ticked
+    off here: a drawer on every step of the Build page. -#}
+{% if tasks_open or tasks_done %}
+{% set KIND = {'shop': ['Buy', 'hv-pill-front', '/industry/build/buy'], 'bp': ['Blueprints', 'hv-pill-cap', '/industry/build/blueprints'], 'haul': ['Haul', 'hv-pill-front', '/industry/build/haul'], 'hand': ['Trade', 'pl-trade', '/industry/build/haul']} %}
+<details class="ore-drawer bw-tasks" id="bw-tasks" data-keep="bw-tasks">
+  <summary>Tasks · {{ (tasks_open | length ~ ' to do') if tasks_open else 'nothing to do' }}</summary>
+  {% if tasks_open %}<div class="pl-th"><form method="post" action="/industry/manufacturing/tasks-clear" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim">Clear all</button></form></div>{% endif %}
+  <div class="pl-gate">
+  {% for t in tasks_open %}{% set k = KIND.get(t.kind, ['Task', '', '/industry/build']) %}{% set items = task_items[t.id] %}
+    {% set rows = namespace(v=[]) %}{% for r in items[:10] %}{% set rows.v = rows.v + [[r.name, '{:,}'.format(r.qty), '']] %}{% endfor %}
+    {% if items | length > 10 %}{% set rows.v = rows.v + [['and ' ~ (items | length - 10) ~ ' more', '', '']] %}{% endif %}
+    <div class="pl-g bw-task" {{ tc(t.title, rows.v, task_how[t.id]) }}>
+      <i class="hv-pill {{ k[1] }}">{{ k[0] }}</i>
+      <span class="bw-task-t"><a href="{{ k[2] }}">{{ t.title }}</a>{% if t.kind in ('haul', 'hand') %}<small>{{ t.from_label }} → {{ t.to_label }}</small>{% endif %}</span>
+      <span class="bw-task-m">{% if t.volume %}{{ '{:,.0f}'.format(t.volume) }} m³{% endif %}{% if t.volume and t.value %} · {% endif %}{% if t.value %}{{ t.value | isk }}{% endif %}</span>
+      <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="ore-chip" name="action" value="done">Done</button><button class="ore-chip dim" name="action" value="clear" data-tip="It stays away until it asks for more">Clear</button></form>
+    </div>
+  {% endfor %}
+  </div>
+  {% if tasks_done %}<details class="pl-gx bw-task-done"><summary><span class="pl-gx-s">Done · {{ tasks_done | length }}</span></summary>
+    <div class="pl-gate">{% for t in tasks_done %}<div class="pl-g bw-task is-done"><i class="hv-pill">{{ {'arrived': 'Arrived', 'covered': 'Not needed', 'cleared': 'Cleared'}.get(t.done_how, 'Done') }}</i>
+      <span class="bw-task-t">{{ t.title }}</span><span class="bw-task-m">{{ t.done_at | delta(now) if t.done_at else '' }}</span>
+      <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim" name="action" value="open">Reopen</button></form></div>{% endfor %}</div>
+  </details>{% endif %}
+</details>
+{% endif %}

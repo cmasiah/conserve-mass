@@ -146,9 +146,18 @@ def _price_note(res: mfg.Result, stale: set[int], deep: set[int], now) -> dict:
 def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
                 more=None, lean: bool = False):
     """The Build tab, and (with another template) the build workspace: one set of figures for
-    both. more(db, ctx): adds what only one page needs, once the build is costed. lean: the
-    page draws neither the tree's tiles nor the hub comparison, so they are not worked out
-    (no "model", "plan_view", "elsewhere" or "hub_plans" for it)."""
+    both (build_ctx)."""
+    return render(request, template, **build_ctx(loop, request, db, extra, more, lean))
+
+
+def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, more=None, lean: bool = False,
+              fetch: bool = True) -> dict:
+    """Everything a page about the build on your list is drawn from: the Build tab, the build
+    workspace, and Home's "Needs you" list. more(db, ctx): adds what only one page needs,
+    once the build is costed. lean: the page draws neither the tree's tiles nor the hub
+    comparison, so they are not worked out (no "model", "plan_view", "elsewhere" or
+    "hub_plans" for it). fetch=False: nothing is asked of Jita or ESI in the background; the
+    page shows what is already kept (Home reloads itself, and must not keep prices fetching)."""
     from app.web import timing
     lap = timing.laps()                 # where this page's time goes (Server-Timing header)
     s = mfg.settings(db)
@@ -252,17 +261,19 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
         ctx["price_note"] = _price_note(res, stale, deep, ctx["now"])
-        fetch_home_orders(loop, db, res, s)
+        if fetch:
+            fetch_home_orders(loop, db, res, s)
     db.commit()
-    _refresh_prices(loop, stale)
-    if deep:
-        _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
+    if fetch:
+        _refresh_prices(loop, stale)
+        if deep:
+            _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     ctx.update(extra or {})
     lap("prices")
     if more is not None:
         more(db, ctx)
     lap("step")
-    return render(request, template, **ctx)
+    return ctx
 
 
 # ------------------------------------------------------------------ the Plan page

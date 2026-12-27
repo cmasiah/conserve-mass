@@ -4,8 +4,10 @@
 {% from "partials/clip.html" import copy_button, clip_script, watch_btn, type_icon %}
 {% block title %}Assets · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="hud flat">
+{{ section_tabs('assets', 'assets') }}
 {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') -%}
 {%- macro link(site=0, owner='', division='', container=0) -%}
 /industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ kind }}&skip={{ skip }}&q={{ q | urlencode }}

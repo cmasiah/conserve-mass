@@ -2,8 +2,10 @@
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Blueprints · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="hud flat">
+{{ section_tabs('assets', 'blueprints') }}
 <div class="toolbar">
   <h1 style="margin:0">Blueprint Library</h1>
   <span class="muted">{{ total }} blueprint{{ 's' if total != 1 }}{% if combine and lines != total %} · {{ lines }} unique{% endif %}</span>

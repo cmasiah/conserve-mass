@@ -30,7 +30,7 @@ router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bin
 # Pages that draw neither the tree's tiles nor the hub comparison: they are not worked out for
 # these (see planner._build_page, lean). Plan draws both, Buy the bought tiles, Build the cards.
 # A test renders each of these both ways and holds the pages against each other.
-LEAN = {"blueprints", "haul", "sell", "overview"}
+LEAN = {"blueprints", "haul", "sell"}
 
 
 def step_of(referer: str) -> str | None:
@@ -38,8 +38,6 @@ def step_of(referer: str) -> str | None:
     from urllib.parse import urlparse
     path = urlparse(referer or "").path.rstrip("/")
     if path.startswith(BASE + "/") and path[len(BASE) + 1:] in (*KEYS, *PAGES):
-        return path
-    if path == "/industry/overview":
         return path
     return None
 
@@ -112,7 +110,7 @@ def _projects(db: Session) -> list:
 def _step_extras(db: Session, ctx: dict, step: str) -> None:
     """What one step shows that the others do not: only worked out on that step."""
     from app.services import mfg
-    ctx["projects"] = _projects(db)
+    _tasks(db, ctx)                      # the task list, in step with the plan: a drawer on every step
     res, data = ctx.get("res"), ctx.get("data") or {}
     if not res:
         return
@@ -167,7 +165,7 @@ def _needs_you(db: Session) -> dict:
 
 def _tasks(db: Session, ctx: dict) -> None:
     """The task list of the build on screen, brought in step with its plan first (the same
-    tasks the Manufacturing page keeps): to tick off on the Overview."""
+    tasks the Manufacturing page keeps): to tick off on any step of the Build page."""
     from app.services import mfg_supply, mfg_tasks
     ctx["projects"] = _projects(db)
     data = ctx.get("data") or {}
@@ -179,11 +177,10 @@ def _tasks(db: Session, ctx: dict) -> None:
 
 
 @overview.get("")
-async def overview_page(request: Request, db: Session = Depends(get_db)):
-    extra = {"tab": "overview", "steps": STEPS, "needs": _needs_you(db)}
-    loop = asyncio.get_running_loop()
-    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra, _tasks,
-                                   "overview" in LEAN)
+def overview_page():
+    """The Industry Overview is part of Home now: its "Needs you" list and the build's step
+    track are there, and its task list is a drawer on the Build page."""
+    return RedirectResponse("/", status_code=307)
 
 
 @router.post("/hubs-check")

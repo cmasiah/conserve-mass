@@ -52,6 +52,7 @@
 <div class="bw-todo" aria-label="What to do here">
   {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
 </div>
+{% include "partials/build/tasks.html" %}
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}

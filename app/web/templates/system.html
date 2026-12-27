@@ -2,8 +2,10 @@
 {% from "partials/tipcard.html" import tc %}
 {% block title %}System · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/system-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="ore-hud">
+{{ section_tabs('system', 'system') }}
 <header class="ore-head"><h1>System</h1><span class="ore-sub">version · updates · Discord · ESI · backups</span></header>
 
 <div id="updating" class="ore-bar sys-updating" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>

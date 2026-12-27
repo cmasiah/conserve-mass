@@ -23,6 +23,7 @@ from app.services.backup import run_backup
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
 from app.services import structures as structures_svc
 from app.services.notifier import enqueue
+from app.web.routes.manufacturing._common import bind_owner
 from app.web.templating import flash, render
 
 router = APIRouter(dependencies=[Depends(require_user)])
@@ -32,12 +33,35 @@ def _redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url, status_code=303)
 
 
-@router.get("/")
-def home(request: Request, db: Session = Depends(get_db)):
+@router.get("/", dependencies=[Depends(bind_owner)])        # the build on your list belongs to your account
+async def home(request: Request, db: Session = Depends(get_db)):
+    from fastapi.concurrency import run_in_threadpool
+    return await run_in_threadpool(_home_page, asyncio.get_running_loop(), request, db)
+
+
+def _home_page(loop, request: Request, db: Session):
     info = version.cached()
     data = home_svc.build(db, bot_configured=bot.configured, bot_ready=bot.is_ready_for_dm(),
                           update_available=info.update_available, latest=info.latest_label)
+    data["needs"] = _needs_you(loop, request, db, data["hauling"])
+    from app.web.routes.workspace import STEPS
+    data["steps"] = STEPS
     return render(request, "home.html", **data)
+
+
+def _needs_you(loop, request: Request, db: Session, hauling) -> dict:
+    """Home's "Needs you" list and the build's step track, from the figures the Build page
+    draws. Kept for a moment (needs_you.kept): any saved change builds it again at once."""
+    from app.db import write_generation
+    from app.services import needs_you, owner
+    from app.web import timing
+
+    def make() -> dict:
+        from app.web.routes import planner as planner_routes
+        with timing.span("needs"):
+            ctx = planner_routes.build_ctx(loop, request, db, {"tab": "home"}, None, True, fetch=False)
+            return needs_you.build(db, ctx, needs_you.jobs(db), hauling)
+    return needs_you.kept((owner.current(), write_generation()), make)
 
 
 BREAKDOWNS = {

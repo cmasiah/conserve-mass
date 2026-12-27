@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "partials/tipcard.html" import tc %}
+{% from "partials/build/track.html" import track %}
 {% block head %}<meta http-equiv="refresh" content="120">
-<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}">{% endblock %}
+<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/haul-site.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/home.css?v={{ ASSET_V }}">{% endblock %}
 {% block title %}Home · {{ APP_NAME }}{% endblock %}
 {% macro pct(a, b) %}{{ [[(100 * a / b) if b else 0, 0] | max, 100] | min | round(0) | int }}{% endmacro %}
 {% macro meter(value, of, tone='') %}<span class="meter {{ tone }}"><span style="width: {{ pct(value, of) }}%"></span></span>{% endmacro %}
@@ -38,6 +39,22 @@
   {% for a in attention %}<a class="hv-pill {{ 'hv-pill-cap' if a.level == 'bad' else 'hv-pill-front' if a.level == 'warn' else '' }}" href="{{ a.href }}">{{ a.text }}</a>{% endfor %}
 </div>
 {% endif %}
+
+{#- Needs you: one row for each thing waiting on you across the app, each with one place to
+    go, and the six steps of the build on your list (what the Industry Overview held). -#}
+<section class="ore-panel home-needs" id="needs">
+  <div class="pl-th"><h2>Needs you</h2>
+    {% if not needs.rows %}<i class="hv-pill hv-pill-ok">Nothing</i>{% else %}<i class="hv-pill hv-pill-front">{{ needs.rows | length }}</i>{% endif %}
+    {% if needs.started %}<a class="hv-pill" href="/industry/build/build" {{ tc('Started builds', [['Open', needs.started, ''], ['Least along', needs.least ~ '%', 'of its jobs installed']]) }}>{{ needs.started }} build{{ 's' if needs.started != 1 }} started</a>{% endif %}</div>
+  {% if needs.rows %}
+  <div class="pl-gate">
+    {% for r in needs.rows %}<div class="pl-g" {% if r.tip %}{{ tc(r.tip[0], r.tip[1]) }}{% endif %}>
+      <i class="hv-pill {{ {'front': 'hv-pill-front', 'cap': 'hv-pill-cap', 'ok': 'hv-pill-ok'}.get(r.tone, '') }}">{{ r.kind }}</i><span>{{ r.text }}</span><a class="ore-chip" href="{{ r.href }}">{{ r.chip }}</a></div>{% endfor %}
+  </div>
+  {% endif %}
+  {% if needs.track %}{{ track(steps, needs.track.status, needs.track.todo, needs.track.next) }}
+  {% else %}<a class="ore-chip home-start" href="/industry/build">Start a build</a>{% endif %}
+</section>
 
 {#- Each tile: the number, a bar, and a second line only when it says something (not "0 …"). -#}
 <div class="ore-kpis home-kpis">

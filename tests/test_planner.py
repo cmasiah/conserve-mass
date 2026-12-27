@@ -252,16 +252,19 @@ def test_jita_volume_is_a_thirty_day_average():
 
 
 def test_one_strip_leads_round_the_workspace_and_the_old_pages_are_folded_into_build(client, seeded):
-    """The side menu has Overview and Build (Planner and Manufacturing are folded into Build,
-    and still answer at their addresses); every page of the workspace carries the same
-    strip, with its own entry filled."""
-    for url, me in (("/industry/overview", "/industry/overview"), ("/industry/build/plan", "/industry/build"),
+    """The side menu has Build (Planner and Manufacturing are folded into it, and still answer
+    at their addresses; the Overview is part of Home); every page of the workspace carries
+    the same strip, with its own entry filled."""
+    r = client.get("/industry/overview", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/"
+    for url, me in (("/industry/build/plan", "/industry/build"),
                     ("/industry/planner/reactions", "/industry/planner/reactions"), ("/industry/invention", "/industry/invention"),
                     ("/industry/planner/window", "/industry/planner/window"), ("/industry/planner/finder", "/industry/planner/finder"),
                     ("/industry/planner", "/industry/build"), ("/industry/planner/plan", "/industry/build")):
         page = client.get(url).text
         assert f'href="{me}" aria-pressed="true"' in page, url
-        assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 6, url
+        assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 5, url
+        assert 'href="/industry/overview"' not in page, url
         assert 'data-tip="Manufacturing"' not in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
 
 
@@ -806,15 +809,15 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     assert "Start a build" in empty and '<a class="bw-step' not in empty
 
 
-def test_the_industry_overview_says_what_needs_you_now(client, seeded, monkeypatch):
-    """One page across everything: jobs ready to deliver, free slots, the next step of the
-    build on your list, started builds, and who has a slot free."""
+def test_home_says_what_needs_you_now(client, seeded, monkeypatch):
+    """Home's list across everything (what the Industry Overview held): jobs ready to deliver,
+    the next step of the build on your list as a track, and started builds."""
     from datetime import timedelta
     from app.db import utcnow
     from app.models import IndustryJob
-    from app.web.routes import workspace
-    empty = client.get("/industry/overview").text
-    assert "Needs you" in empty and "Start a build" in empty and 'id="ov-people"' in empty
+    from app.services import needs_you
+    empty = client.get("/").text
+    assert "Needs you" in empty and 'hv-pill-ok">Nothing' in empty and "Start a build" in empty and 'class="bw-track"' not in empty
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     now = utcnow()
     for jid, status, ends in ((701, "ready", now - timedelta(hours=1)), (702, "active", now - timedelta(minutes=1)),
@@ -823,16 +826,48 @@ def test_the_industry_overview_says_what_needs_you_now(client, seeded, monkeypat
                                blueprint_type_id=PART + 1000, product_type_id=PART, runs=1, status=status,
                                start_date=now - timedelta(days=1), end_date=ends))
     seeded.commit()
-    n = workspace._needs_you(seeded)
-    assert (n["ready"], n["running"]) == (2, 1) and n["next_end"] is not None      # ended counts as ready, whatever ESI still says
-    page = client.get("/industry/overview").text
-    assert "2 jobs finished" in page and 'href="/industry/jobs"' in page
-    # The build on the list: its first waiting step is where the card and the list send you.
-    assert 'href="/industry/build/blueprints"' in page and "blueprints short" in page and "items to buy" not in page.split("On your list")[1].split("</a>")[0]
-    assert ">Buy</a>" in page and "Started builds" in page
+    assert needs_you.jobs(seeded) == {"ready": 2, "running": 1}       # ended counts as ready, whatever ESI still says
+    page = client.get("/").text
+    assert "2 jobs finished" in page and 'href="/industry/jobs">Jobs</a>' in page
+    # The build on the list: every waiting step is a row, and the track marks the first one.
+    needs = page.split('id="needs"')[1].split("</section>")[0]
+    assert 'href="/industry/build/blueprints">Blueprints</a>' in needs and "short ·" in needs and ">Buy</a>" in needs
+    assert 'class="bw-track"' in needs and 'class="bw-step is-next" href="/industry/build/blueprints"' in needs
+    assert "started</a>" not in needs
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
-    page = client.get("/industry/overview").text
-    assert "Pair" in page and "Still to install" in page
+    needs = client.get("/").text.split('id="needs"')[1].split("</section>")[0]
+    assert "Pair" in needs and "Still to install" in needs and "1 build started</a>" in needs
+
+
+def test_homes_list_is_built_again_as_soon_as_something_is_saved(client, seeded, monkeypatch):
+    """The list is kept for a moment so Home stays fast, but only while nothing was written:
+    a change shows on the very next load."""
+    from app.services import needs_you
+    made = []
+    real = needs_you.build
+    monkeypatch.setattr(needs_you, "build", lambda *a, **k: made.append(1) or real(*a, **k))
+    client.get("/")                                                   # the first visit sets the account up
+    made.clear()
+    client.get("/")
+    client.get("/")
+    assert len(made) == 1                                             # nothing written in between: shown as it was
+    csrf = _naglfar_x2(client, seeded, monkeypatch)                   # a build goes on the list
+    page = client.get("/").text
+    assert len(made) == 2 and 'class="bw-track"' in page
+
+
+def test_home_never_sets_off_a_price_or_order_fetch(client, seeded, monkeypatch):
+    """Home reloads itself every two minutes. It shows the build from what is already kept and
+    asks nothing of Jita or ESI; the Build page is where prices are brought up to date."""
+    from app.web.routes import planner as routes
+    _naglfar_x2(client, seeded, monkeypatch)
+    asked = []
+    monkeypatch.setattr(routes, "_refresh_prices", lambda *a, **k: asked.append("prices"))
+    monkeypatch.setattr(routes, "_fetch_once", lambda *a, **k: asked.append("depth"))
+    monkeypatch.setattr(routes, "fetch_home_orders", lambda *a, **k: asked.append("orders"))
+    assert 'class="bw-track"' in client.get("/").text and asked == []
+    client.get("/industry/build/buy")
+    assert "prices" in asked and "orders" in asked
 
 
 def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seeded, monkeypatch):
@@ -976,7 +1011,7 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     assert "left out" not in client.get("/industry/build/build").text
     # Projects: save this build, see it on the overview, open it again.
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Two Naglfars"})
-    over = client.get("/industry/overview").text
+    over = client.get("/industry/build/plan").text
     assert "Two Naglfars" in over and 'class="bw-track"' in over and "/projects/" in over and "1 saved" in over
     # A pasted fit counts its hull, modules, rigs and drones; loaded charges and empty slots are left out.
     fit = "[Naglfar, Siege]\nCapital Armor Plates\nCapital Armor Plates\n[Empty Low slot]\n\nSiege Module II, Fusion XL\nHornet II x5\n"
@@ -1000,30 +1035,31 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     assert len(data["rows"]) == n1 + 1
 
 
-def test_the_overview_keeps_the_task_list_and_ticks_it_off(client, seeded, monkeypatch):
+def test_the_build_page_keeps_the_task_list_and_ticks_it_off(client, seeded, monkeypatch):
     """The tasks the Manufacturing page keeps (buy, blueprints, hauls, trades) are brought in
-    step with the plan by the Overview too, and are ticked off there."""
+    step with the plan by the Build page too, and are ticked off in a drawer on every step."""
     from sqlalchemy import select
     from app.models import MfgTask
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    page = client.get("/industry/overview").text
+    page = client.get("/industry/build/buy").text
     seeded.expire_all()
     tasks = list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
-    assert tasks and 'id="ov-tasks"' in page and f"{len(tasks)} to do" in page
+    assert tasks and 'id="bw-tasks"' in page and f"Tasks · {len(tasks)} to do" in page
+    assert all('id="bw-tasks"' in client.get(f"/industry/build/{k}").text for k in ("plan", "blueprints", "haul", "build", "sell"))
     shop = next(t for t in tasks if t.kind == "shop")
     assert shop.title in page and f'action="/industry/manufacturing/tasks/{shop.id}"' in page
-    # Done from the Overview comes back to the Overview, and the task moves to the done list.
+    # Done on a step comes back to that step, and the task moves to the done list.
     r = client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "done"},
-                    headers={"referer": "http://testserver/industry/overview"})
-    assert str(r.url).endswith("/industry/overview")
+                    headers={"referer": "http://testserver/industry/build/haul"})
+    assert str(r.url).endswith("/industry/build/haul")
     page = r.text
-    assert f"{len(tasks) - 1} to do" in page or "Nothing" in page
+    assert f"Tasks · {len(tasks) - 1} to do" in page or "Tasks · nothing to do" in page
     assert "Done · 1" in page and "Reopen</button>" in page
     client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "open"})
-    assert f"{len(tasks)} to do" in client.get("/industry/overview").text
+    assert f"Tasks · {len(tasks)} to do" in client.get("/industry/build/buy").text
     client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf})
-    page = client.get("/industry/overview").text
-    assert 'hv-pill-ok">Nothing' in page and f"Done · {len(tasks)}" in page
+    page = client.get("/industry/build/buy").text
+    assert "Tasks · nothing to do" in page and f"Done · {len(tasks)}" in page
 
 
 def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch):
