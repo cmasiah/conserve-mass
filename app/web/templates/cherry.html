@@ -44,7 +44,7 @@
 {% macro tools() %}
   {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <button type="button" class="ore-preset small" id="rep-open">Report</button>
-  <a class="ore-preset small" href="{{ R }}/export.txt">Export</a>
+  <button type="button" class="ore-preset small" id="exp-open">Export</button>
 {% endmacro %}
 <header class="ore-head{{ ' ch-head-tools' if not ADMIN }}">
   <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
@@ -435,6 +435,24 @@
   <textarea id="rep-text" rows="18" readonly aria-label="Report" style="width:100%"></textarea>
   <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button><span class="small muted" id="rep-note"></span></div>
 </div></dialog>
+{#- Export: a pop-up, never another page. Pick what to export; it is shown here, copied with a
+    click, or saved as a file. Nothing on the page behind it changes. -#}
+<dialog id="exp-dlg" class="ch-dlg ch-exp" data-base="{{ R }}" aria-label="Export"><div class="ch-dlg-body">
+  <div class="ch-dlg-head"><span>Export</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  <div class="ch-exp-pick" role="group" aria-label="What to export">
+    <button type="button" class="ore-preset" data-exp="needed" aria-pressed="false"><b>Needed</b><span>Out, low and flagged</span></button>
+    <button type="button" class="ore-preset" data-exp="all" aria-pressed="false"><b>All</b><span>Every blueprint and part</span></button>
+    <button type="button" class="ore-preset" data-exp="backup" aria-pressed="false"><b>By container</b><span>To paste back in</span></button>
+  </div>
+  <div class="ch-exp-out" data-exp-out hidden>
+    <div class="ch-exp-bar"><span class="ore-sub" data-exp-sum></span><span class="spacer"></span>
+      <button type="button" class="ore-preset small" data-exp-copy>Copy</button>
+      <a class="ore-chip" data-exp-dl="txt" download>Download .txt</a>
+      <a class="ore-chip" data-exp-dl="csv" download>Download .csv</a></div>
+    <div class="ch-exp-box" data-exp-box tabindex="0" aria-label="Export list: click to copy"></div>
+    <span class="ch-exp-note" data-exp-note role="status"></span>
+  </div>
+</div></dialog>
 <script nonce="{{ csp_nonce() }}">
 (function () {
   var d = document.getElementById('rep-dlg'), t = document.getElementById('rep-text'), note = document.getElementById('rep-note');
@@ -725,6 +743,7 @@
 })();
 </script>
 <script src="/static/cherry-dock.js?v={{ ASSET_V }}"></script>
+<script src="/static/cherry-export.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
 </div>

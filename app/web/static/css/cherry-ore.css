@@ -145,6 +145,25 @@
 /* Header buttons sit at the right edge: open their hover text leftwards so it isn't cut off */
 .ore-hud .ch-bar-top .spacer ~ [data-tip]:hover::after { left: auto; right: 0; }
 .ore-hud .ch-rep { max-width: 720px; width: 90vw; }
+/* Export pop-up: three choices, then the list with Copy and the two downloads above it. */
+.ore-hud .ch-exp { max-width: 860px; width: 92vw; }
+.ore-hud .ch-exp-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.ore-hud .ch-exp-pick .ore-preset { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; padding: .6rem .8rem; text-align: left; }
+.ore-hud .ch-exp-pick .ore-preset b { font-size: 1.05rem; }
+.ore-hud .ch-exp-pick .ore-preset span { font-family: inherit; font-size: .72rem; letter-spacing: .06em; color: var(--steel); text-transform: none; }
+.ore-hud .ch-exp-pick .ore-preset[aria-pressed="true"] { border-color: var(--amber); box-shadow: inset 0 -2px 0 var(--amber); }
+.ore-hud .ch-exp-pick .ore-preset[aria-pressed="true"] b { color: var(--amber); }
+.ore-hud .ch-exp-out { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.ore-hud .ch-exp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .6rem; }
+.ore-hud .ch-exp-bar .spacer { flex: 1; }
+.ore-hud .ch-exp-bar a.ore-chip { text-decoration: none; }
+.ore-hud .ch-exp-box { max-height: 52vh; overflow: auto; border: 1px solid var(--line); }
+.ore-hud .ch-exp-box .ore-t { margin: 0; }
+.ore-hud .ch-exp-box thead th { position: sticky; top: 0; z-index: 1; }
+.ore-hud .ch-exp-box tbody { cursor: copy; }
+.ore-hud .ch-exp-box .ore-empty { display: block; padding: .9rem; }
+.ore-hud .ch-exp-note { display: block; min-height: 1.2rem; margin-top: .45rem; color: var(--green); font-size: .8rem; }
+@media (max-width: 640px) { .ore-hud .ch-exp-pick { grid-template-columns: 1fr; } }
 
 /* Search hint: quiet, so it reads as a hint and not as content */
 .ore-hud .ch-find input::placeholder { color: var(--steel); opacity: .45; font-size: .92rem; font-style: italic; }

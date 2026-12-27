@@ -36,7 +36,7 @@ app.mount("/static/fonts", StaticFiles(directory=STATIC / "fonts"), name="fonts"
 
 
 # The few files of the main app that the officers' Stock page uses; nothing else is served.
-SHARED = {"app.css", "dock.css", "dock.js", "cherry-dock.js", "tables.js", "pager.js", "tips.js", "ui.js",
+SHARED = {"app.css", "dock.css", "dock.js", "cherry-dock.js", "cherry-export.js", "tables.js", "pager.js", "tips.js", "ui.js",
           "css/ore.css", "css/cherry-ore.css", "css/hover-card.css"}
 
 
@@ -322,6 +322,12 @@ def stock_report(_m: OrchardMember = Depends(officer), db: Session = Depends(get
 def stock_export(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     from app.services import cherry
     return cherry.export_text(db)
+
+
+@app.get("/stock/export/{what}.{fmt}")
+def stock_export_as(what: str, fmt: str, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
+    from app.web.routes.cherry import export_answer
+    return export_answer(db, what, fmt)
 
 
 @app.get("/stock/contracts/{contract_id}")

@@ -266,6 +266,7 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     from app.services import cherry, orchard
     _sign_in(portal, monkeypatch)
     assert portal.get("/stock", follow_redirects=False).headers["location"] == "/"
+    assert portal.get("/stock/export/all.json", follow_redirects=False).status_code in (303, 403)     # members: no export either
     csrf = re.search(r'data-csrf="([^"]+)"', portal.get("/").text).group(1)
     assert portal.post("/stock/mark", data={"csrf": csrf, "type_id": "9001", "unavailable": "1"}).status_code == 403
     orchard.set_role(db, 555, "officer")
@@ -273,7 +274,15 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     page = portal.get("/stock").text
     assert "Large" in page and "Squish" in page and 'data-mark="9001"' in page and "Recent history" in page
     assert "Containers<" not in page and 'name="cat_name"' not in page and "Leave out" not in page
-    assert 'href="/stock/export.txt"' in page and "/cherry/" not in page
+    # Export is a pop-up on this page (never a link away from it), fed from the officers' own address.
+    assert 'id="exp-open">Export</button>' in page and 'id="exp-dlg" class="ch-dlg ch-exp" data-base="/stock"' in page
+    assert 'href="/stock/export.txt"' not in page and "/cherry/" not in page
+    assert portal.get("/static/cherry-export.js").status_code == 200
+    got = portal.get("/stock/export/needed.json").json()
+    assert got["label"] == "Needed" and [c["label"] for c in got["cols"]] == ["Item", "Have", "Refill", "Level", "Category"]
+    saved = portal.get("/stock/export/all.csv")
+    assert saved.headers["content-disposition"].startswith('attachment; filename="cherry-orchard-all-') and saved.text.startswith("Item,Have,Refill,Level,Category\n")
+    assert portal.get("/stock/export/everything.txt").status_code == 404
     assert portal.get("/static/app.css").status_code == 200 and portal.get("/static/css/cherry-ore.css").status_code == 200
     assert portal.get("/static/bulk.js").status_code == 404 and portal.get("/static/../config.py").status_code == 404
     r = portal.post("/stock/mark", data={"csrf": csrf, "type_id": "9001", "unavailable": "1"})
@@ -606,7 +615,7 @@ def test_an_officer_gets_the_stock_tour_once_on_their_first_visit(portal, db, mo
     assert s[5]["at"][0] == "summary .ch-markcat >> summary .ch-eye" and s[5]["show"] == [".ch-tile .ch-mark", ".ch-tile .ch-eye"]
     assert 'class="dock-tab" data-dock="cherry-set"' in page and "ch-markcat" in page and "ch-eye" in page
     for sel in ('id="ch-wrap"', 'data-size="squish"', 'data-filter="low"', 'id="ch-exact"', 'data-dock="cherry-alerts"',
-                'data-dock="cherry-hist"', 'id="rep-open"', "/export.txt"):
+                'data-dock="cherry-hist"', 'id="rep-open"', 'id="exp-open"'):
         assert sel in page                                                         # what the steps point at is on the page
     assert portal.post("/tour/done", json={"csrf": cfg["csrf"], "tour": "stock"}).json() == {"ok": True}
     db.expire_all()
