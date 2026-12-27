@@ -25,7 +25,7 @@ def _no_market_history(monkeypatch):
         return 0
     monkeypatch.setattr(planner_jobs, "ensure_volumes", nothing)
 
-PAGES = ["industry_build.html", "planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+PAGES = ["industry_build.html", "industry_overview.html", "planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
 
 
 def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
@@ -794,3 +794,32 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
         client.post(f"/industry/planner/row/{i}", data={"csrf": csrf, "delete": "1"})
     empty = client.get("/industry/build/buy").text
     assert "Start a build" in empty and '<a class="bw-step' not in empty
+
+
+def test_the_industry_overview_says_what_needs_you_now(client, seeded, monkeypatch):
+    """One page across everything: jobs ready to deliver, free slots, the next step of the
+    build on your list, started builds, and who has a slot free."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    from app.web.routes import workspace
+    empty = client.get("/industry/overview").text
+    assert "Needs you" in empty and "Start a build" in empty and 'id="ov-people"' in empty
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    now = utcnow()
+    for jid, status, ends in ((701, "ready", now - timedelta(hours=1)), (702, "active", now - timedelta(minutes=1)),
+                              (703, "active", now + timedelta(hours=5))):
+        seeded.add(IndustryJob(job_id=jid, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                               blueprint_type_id=PART + 1000, product_type_id=PART, runs=1, status=status,
+                               start_date=now - timedelta(days=1), end_date=ends))
+    seeded.commit()
+    n = workspace._needs_you(seeded)
+    assert (n["ready"], n["running"]) == (2, 1) and n["next_end"] is not None      # ended counts as ready, whatever ESI still says
+    page = client.get("/industry/overview").text
+    assert "2 jobs finished" in page and 'href="/industry/jobs"' in page
+    # The build on the list: its first waiting step is where the card and the list send you.
+    assert 'href="/industry/build/blueprints"' in page and "blueprints short" in page and "items to buy" not in page.split("On your list")[1].split("</a>")[0]
+    assert ">Buy</a>" in page and "Started builds" in page
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
+    page = client.get("/industry/overview").text
+    assert "Pair" in page and "Still to install" in page
