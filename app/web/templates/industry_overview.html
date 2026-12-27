@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic with context %}
+{% from "partials/build/track.html" import track, projects_drawer %}
 {% block title %}Industry · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -31,6 +32,15 @@
     <span class="k-l">Started builds</span><span class="k-v {{ '' if started else 'dim' }}">{{ started | length }}</span>
     <span class="k-m">{% if started %}<i class="hv-pill">{{ started | map(attribute='p.pct') | min }}% least along</i>{% else %}<i class="hv-pill">None</i>{% endif %}</span></a>
 </div>
+
+{% if has %}
+  {% set status = {'plan': (units | length) ~ ' product' ~ ('s' if units | length != 1 else ''),
+    'blueprints': (todo.blueprints ~ ' short') if todo.blueprints else 'Covered', 'buy': (todo.buy ~ ' to buy') if todo.buy else 'Stocked',
+    'haul': (todo.haul ~ ' to move') if todo.haul else 'Nothing', 'build': (waves | length) ~ ' wave' ~ ('s' if waves | length != 1 else ''),
+    'sell': (ladder.profit | isk) if ladder.profit is not none else 'Set a price'} %}
+  {{ track(steps, status, todo, ns.next) }}
+{% endif %}
+{{ projects_drawer(projects or [], csrf, has) }}
 
 <div class="pl-cols">
 <section class="ore-panel" id="ov-needs">

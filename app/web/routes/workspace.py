@@ -49,8 +49,33 @@ async def page(step: str, request: Request, db: Session = Depends(get_db)):
     i = KEYS.index(step)
     extra = {"tab": "workspace", "step": step, "steps": STEPS,
              "prev_step": STEPS[i - 1] if i else None, "next_step": STEPS[i + 1] if i + 1 < len(STEPS) else None}
+    extra["whatif"] = request.query_params.get("whatif") == "1"
     loop = asyncio.get_running_loop()
-    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_build.html", extra)
+    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_build.html", extra,
+                                   lambda d, ctx: _step_extras(d, ctx, step))
+
+
+def _projects(db: Session) -> list:
+    from app.models import MfgProject
+    from app.services import owner
+    return list(db.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False), MfgProject.owner_id == owner.current())
+                           .order_by(MfgProject.updated_at.desc())))
+
+
+def _step_extras(db: Session, ctx: dict, step: str) -> None:
+    """What one step shows that the others do not: only worked out on that step."""
+    from app.services import mfg
+    ctx["projects"] = _projects(db)
+    res, data = ctx.get("res"), ctx.get("data") or {}
+    if not res:
+        return
+    if step == "plan":
+        ctx["advice"] = mfg.build_or_buy(db, res, data)
+    if step == "build":
+        ctx["people"] = _needs_you(db)["people"]
+        ctx["left_out"] = set(data.get("slot_off") or [])
+    if step == "sell" and ctx.get("whatif"):
+        ctx["what_ifs"] = mfg.what_ifs(db, data)       # four costings: only when asked for
 
 
 overview = APIRouter(prefix="/industry/overview", dependencies=[Depends(require_user), Depends(bind_owner)])
@@ -86,7 +111,8 @@ def _needs_you(db: Session) -> dict:
 async def overview_page(request: Request, db: Session = Depends(get_db)):
     extra = {"tab": "overview", "steps": STEPS, "needs": _needs_you(db)}
     loop = asyncio.get_running_loop()
-    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra)
+    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra,
+                                   lambda d, ctx: ctx.update(projects=_projects(d)))
 
 
 @router.post("/orchard-request")

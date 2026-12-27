@@ -26,3 +26,17 @@
 @media (max-width: 1100px) {
   .ore-hud .bw-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Projects and bulk add; the extra % presets; small switches in a step's head. */
+.ore-hud .bw-projects { margin-bottom: .9rem; }
+.ore-hud .bw-proj { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: .6rem; }
+.ore-hud .bw-proj-c { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-content: flex-start; align-items: center; }
+.ore-hud .bw-paste { width: 100%; min-height: 5rem; resize: vertical; font-family: "JetBrains Mono", monospace; font-size: .8rem; }
+.ore-hud .bw-pct { display: inline-flex; align-items: center; gap: .25rem; }
+.ore-hud .bw-pct .ore-chip[aria-pressed="true"] { background: var(--amber); color: #0b0c0f; border-color: var(--amber); }
+.ore-hud .bw-pct input { width: 3.6rem; }
+.ore-hud .bw-bar { display: flex; width: 7rem; height: 4px; background: #20232a; }
+.ore-hud .bw-bar i { display: block; height: 100%; }
+.ore-hud .bw-whatif tr.is-now td { color: var(--bone); }
+.ore-hud .bw-whatif tr.is-now td:first-child { border-left: 2px solid var(--amber); }
+@media (max-width: 1100px) { .ore-hud .bw-proj { grid-template-columns: 1fr; } }

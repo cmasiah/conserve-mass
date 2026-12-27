@@ -903,3 +903,88 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     assert "wanted" not in asked and "Nothing to ask for" in after
     js = Path("app/web/static/plan.js").read_text()
     assert 'role="group" hidden' in js and "q.addEventListener('focus', show)" in js     # the pilot list opens only when asked for
+
+
+def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seeded, monkeypatch):
+    """What the Build page gained after its first version: the finish time beside profit, an
+    extra % you can set and an exact list on Buy, prices on Sell, what-ifs on request, a
+    build-or-buy advisor, projects and a pasted fit, and restocking into the build."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import MarketPrice
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        return mfg.compute(seeded, data), data
+    res, data = now()
+    # The verdict says when it finishes, on every step.
+    assert "Finishes in" in Path("app/web/templates/partials/build/plan_verdict.html").read_text()   # shown once the slot plan has a length
+    # Buy: the extra % is a click or any number; the exact list has no extra.
+    buy = client.get("/industry/build/buy").text
+    assert buy.count('name="buy_buffer_pct"') == 6 and "Copy exact" in buy and f"Tritanium {res.plan.buy[TRIT]}" in buy
+    assert "Build needs" in buy and 'class="bw-bar"' in buy                                   # each line: need, stock and its bar
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_buffer_pct": "5"}, headers={"X-Requested-With": "fetch"})
+    assert re.search(r'aria-pressed="true">\+5%', client.get("/industry/build/buy").text)
+    # Sell: the list's prices and channels are on the step; what-ifs only when asked for.
+    sell = client.get("/industry/build/sell").text
+    assert 'id="bw-prices"' in sell and 'action="/industry/planner/note"' in sell or 'name="value"' in sell
+    assert "Work out job splitting" in sell and "Longest job" not in sell
+    rows = mfg.what_ifs(seeded, data)
+    assert [r["days"] for r in rows] == [0, 1, 2, 3] and rows[0]["extra"] == 0 and sum(r["now"] for r in rows) == 1
+    assert rows[0]["profit"] == pytest.approx(res.profit) and all(r["jobs"] >= rows[0]["jobs"] for r in rows)
+    assert all(r["longest"] <= rows[0]["longest"] + 1 for r in rows) and all(r["extra"] >= -1 for r in rows)
+    asked = client.get("/industry/build/sell?whatif=1").text
+    assert "Longest job" in asked and "Not split" in asked and asked.count("Use this</button>") == 3
+    # Plan: the advisor prices each part as if bought, and says when buying it is cheaper.
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=100.0, jita_sell=110.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    res, data = now()
+    adv = {r["type_id"]: r for r in mfg.build_or_buy(seeded, res, data)}
+    st = next(x for x in res.before.steps if x.type_id == PART)
+    assert adv[PART]["units"] == 20 and adv[PART]["buy_each"] > 0
+    assert adv[PART]["build_each"] == pytest.approx((sum(q * res.price[m] for m, q in st.materials.items()) + st.fee.total) / 20)
+    assert adv[PART]["saves"] == pytest.approx((adv[PART]["build_each"] - adv[PART]["buy_each"]) * 20) and adv[PART]["saves"] > 0
+    plan = client.get("/industry/build/plan").text
+    assert 'id="bw-advice"' in plan and "cheaper bought" in plan and f'action="/industry/manufacturing/step/{PART}"' in plan
+    assert HULL not in adv                                                                    # what you put on the list is not judged
+    # Build: who has slots, and leaving someone out of this build.
+    from app.models import Character, CharacterSkill, EntityName
+    seeded.merge(EntityName(entity_id=3380, name="Industry", category="inventory_type"))
+    seeded.add(Character(character_id=9001, name="Slot Tester"))
+    seeded.add(CharacterSkill(character_id=9001, skill_id=3380, trained_level=5, active_level=5))
+    seeded.commit()
+    page = client.get("/industry/build/build").text
+    assert 'id="bw-people"' in page and "Slot Tester" in page and "Leave out</button>" in page and "left out" not in page
+    client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": ""})
+    page = client.get("/industry/build/build").text
+    assert "1 left out" in page and "Bring back</button>" in page
+    client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": "1"})
+    assert "left out" not in client.get("/industry/build/build").text
+    # Projects: save this build, see it on the overview, open it again.
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Two Naglfars"})
+    over = client.get("/industry/overview").text
+    assert "Two Naglfars" in over and 'class="bw-track"' in over and "/projects/" in over and "1 saved" in over
+    # A pasted fit counts its hull, modules, rigs and drones; loaded charges and empty slots are left out.
+    fit = "[Naglfar, Siege]\nCapital Armor Plates\nCapital Armor Plates\n[Empty Low slot]\n\nSiege Module II, Fusion XL\nHornet II x5\n"
+    assert mfg.fit_as_lines(fit) == "Naglfar 1\nCapital Armor Plates 2\nSiege Module II 1\nHornet II 5"
+    assert mfg.fit_as_lines("Naglfar 2\nTritanium 5") is None and mfg.fit_as_lines("") is None
+    n0 = len(data["rows"])
+    client.post("/industry/manufacturing/bulk-add", data={"csrf": csrf, "lines": fit})
+    _, data = now()
+    added = {r["type_id"]: r["units"] for r in data["rows"][n0:]}
+    assert added == {HULL: 1, PART: 2}                                                        # what it can build; the rest is reported
+    # Stock to keep: what is short and can be made goes onto the build list in one click.
+    client.post("/industry/planner/targets", data={"csrf": csrf, "text": "Titanium Carbide\t1,000"})
+    _, data = now()
+    n1 = len(data["rows"])
+    assert "Build what is short" in client.get("/industry/build/buy").text
+    client.post("/industry/planner/targets/build", data={"csrf": csrf})
+    _, data = now()
+    assert len(data["rows"]) == n1 + 1 and data["rows"][-1]["type_id"] == GEL and data["rows"][-1]["units"] >= 1000
+    client.post("/industry/planner/targets/build", data={"csrf": csrf})                       # already on the list: not added twice
+    _, data = now()
+    assert len(data["rows"]) == n1 + 1

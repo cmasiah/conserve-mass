@@ -128,8 +128,10 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
             "ready": not (hauls or moves or bps or buy_n), "shop": shop}
 
 
-def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None):
-    """The Build tab, and (with another template) the build workspace: one set of figures for both."""
+def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
+                more=None):
+    """The Build tab, and (with another template) the build workspace: one set of figures for
+    both. more(db, ctx): adds what only one page needs, once the build is costed."""
     s = mfg.settings(db)
     st = sde.status(db)
     row, data = _draft(db)
@@ -212,6 +214,8 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
     if deep:
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     ctx.update(extra or {})
+    if more is not None:
+        more(db, ctx)
     return render(request, template, **ctx)
 
 
@@ -456,6 +460,31 @@ def _own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
             if r is not None and r.activity == "reaction" and left > 0 and not b["done"]:
                 need[int(t)] = need.get(int(t), 0) + left
     return need
+
+
+@router.post("/targets/build")
+async def build_targets(request: Request, db: Session = Depends(get_db)):
+    """Stock to keep: put what is short of it on the build list, one line per item you can
+    make (reactions in whole runs). What you cannot make stays for the buy list."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row, data = _draft(db)
+    rec = mfg.recipes(db)
+    listed = {r["type_id"] for r in data["rows"]}
+    added = 0
+    for t in planner.targets_view(db, pj.settings(db)["targets"]):
+        if not t["short"] or t["type_id"] not in rec or t["type_id"] in listed:
+            continue
+        units = t["runs"] * t["per_run"] if t["reaction"] else t["short"]
+        mfg.new_row(db, data, t["type_id"], units)
+        added += 1
+    if added and not too_big(request, db, data):
+        mfg.save_project_data(row, data)
+        db.commit()
+        flash(request, f"Added {added} item{'s' if added != 1 else ''} you are short of to the build list.")
+    elif not added:
+        flash(request, "Nothing you can make is short of what you keep.")
+    return _back(request=request)
 
 
 @router.post("/targets")
