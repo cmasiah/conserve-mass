@@ -36,7 +36,7 @@ def _isk(text: str) -> float | None:
 
 
 @router.get("/contracts/waiting.json")
-def waiting_json(db: Session = Depends(get_db)):
+def waiting_json(db: Session = Depends(get_db, scope="function")):
     """Polled by the sidebar: how many courier contracts are waiting to be accepted."""
     from fastapi.responses import JSONResponse
     return JSONResponse({"count": hauls.waiting_count(db)}, headers={"Cache-Control": "no-store"})
@@ -44,7 +44,7 @@ def waiting_json(db: Session = Depends(get_db)):
 
 @router.get("/contracts")
 def hauls_page(request: Request, view: str = "active", kind: str = "all", q: str = "", open: int | None = None,
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     if bulk.migrate_requesters(db):                     # the old name list, onto customer records
         db.commit()
     corp_id, allowed = _corp_id(db), bulk._allowed(db)
@@ -125,7 +125,7 @@ def _acct(legs: list[dict]) -> dict | None:
 
 
 @router.get("/contracts/bulk/{job_id}/window")
-def job_pop(request: Request, job_id: int, db: Session = Depends(get_db)):
+def job_pop(request: Request, job_id: int, db: Session = Depends(get_db, scope="function")):
     """A bulk job's summary for the pop-up on the Contracts list."""
     job = db.get(BulkJob, job_id)
     if job is None:
@@ -135,7 +135,7 @@ def job_pop(request: Request, job_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/contracts/bulk/{job_id}")
-def job_page(request: Request, job_id: int, db: Session = Depends(get_db)):
+def job_page(request: Request, job_id: int, db: Session = Depends(get_db, scope="function")):
     job = db.get(BulkJob, job_id)
     if job is None:
         raise HTTPException(404)
@@ -189,7 +189,7 @@ def _contract(db: Session, cid: int) -> Contract:
 @router.post("/hauls/{job_id}/edit")
 def job_edit(request: Request, job_id: int, csrf: str = Form(""), title: str = Form(""),
              dest: str = Form(""), price_type: str = Form(""), agreed: str = Form(""),
-             notes: str = Form(""), db: Session = Depends(get_db)):
+             notes: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = _job(db, job_id)
     job.title = title.strip()[:128] or None
@@ -206,7 +206,7 @@ def job_edit(request: Request, job_id: int, csrf: str = Form(""), title: str = F
 
 @router.post("/hauls/{job_id}/drop")
 def job_drop(request: Request, job_id: int, csrf: str = Form(""), location_id: int = Form(...),
-             system: str = Form(""), db: Session = Depends(get_db)):
+             system: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Set where the goods at one pickup go. Blank: back to reading it from the titles."""
     from app.services import bulk as bulk_svc
     from app.services.jump import find_system
@@ -228,7 +228,7 @@ def job_drop(request: Request, job_id: int, csrf: str = Form(""), location_id: i
 
 @router.post("/hauls/{job_id}/pickup")
 def job_pickup(request: Request, job_id: int, csrf: str = Form(""), location_id: int = Form(...),
-               on: int = Form(1), db: Session = Depends(get_db)):
+               on: int = Form(1), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = _job(db, job_id)
     hauls.set_cleared(db, job, location_id, bool(on))
@@ -238,7 +238,7 @@ def job_pickup(request: Request, job_id: int, csrf: str = Form(""), location_id:
 
 @router.post("/hauls/{job_id}/route")
 def job_route(request: Request, job_id: int, csrf: str = Form(""), hub: str = Form(""), stops: str = Form(""),
-              clear: int = Form(0), db: Session = Depends(get_db)):
+              clear: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """Set the job's route by hand: a hub and its stops, "System m³" a line, in place of what the
     contracts say. No stops (or Remove): read from its contracts again."""
     from app.services.hauling_v2 import board
@@ -268,7 +268,7 @@ def job_route(request: Request, job_id: int, csrf: str = Form(""), hub: str = Fo
 
 @router.post("/hauls/{job_id}/route/done")
 def job_route_done(request: Request, job_id: int, csrf: str = Form(""), system_id: int = Form(...), on: int = Form(1),
-                   db: Session = Depends(get_db)):
+                   db: Session = Depends(get_db, scope="function")):
     """Tick a stop of a route set by hand as delivered, or undo it."""
     require_csrf(request, csrf)
     job = _job(db, job_id)
@@ -318,7 +318,7 @@ def _wallet_names(db: Session) -> dict[tuple[str, int], str]:
 
 @router.post("/hauls/{job_id}/reprocess/tax")
 def job_reprocess_tax(request: Request, job_id: int, csrf: str = Form(""), line: int = Form(...),
-                      on: int = Form(...), db: Session = Depends(get_db)):
+                      on: int = Form(...), db: Session = Depends(get_db, scope="function")):
     """Add a reprocessing tax line to the job's price, or take one off."""
     from app.services.hauling_v2 import reprocess
     require_csrf(request, csrf)
@@ -330,7 +330,7 @@ def job_reprocess_tax(request: Request, job_id: int, csrf: str = Form(""), line:
 
 @router.post("/hauls/{job_id}/reprocess")
 def job_reprocess(request: Request, job_id: int, csrf: str = Form(""), on: int = Form(...),
-                  move: int = Form(1), db: Session = Depends(get_db)):
+                  move: int = Form(1), db: Session = Depends(get_db, scope="function")):
     """A reprocessing job: the loot is reprocessed at the drop-off and the minerals go back
     (moved to the output station first when `move`)."""
     require_csrf(request, csrf)
@@ -342,7 +342,7 @@ def job_reprocess(request: Request, job_id: int, csrf: str = Form(""), on: int =
 
 @router.post("/hauls/{job_id}/merge")
 def job_merge(request: Request, job_id: int, csrf: str = Form(""), into: int = Form(...),
-              db: Session = Depends(get_db)):
+              db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     src, dest = _job(db, job_id), _job(db, into)
     if src.id == dest.id:
@@ -355,7 +355,7 @@ def job_merge(request: Request, job_id: int, csrf: str = Form(""), into: int = F
 
 @router.post("/hauls/{job_id}/close")
 def job_close(request: Request, job_id: int, csrf: str = Form(""), reopen: int = Form(0),
-              note: str = Form(""), db: Session = Depends(get_db)):
+              note: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = _job(db, job_id)
     if reopen:
@@ -373,7 +373,7 @@ def job_close(request: Request, job_id: int, csrf: str = Form(""), reopen: int =
 
 @router.post("/hauls/contract/{cid}/move")
 def contract_move(request: Request, cid: int, csrf: str = Form(""), target: str = Form(""),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     """Move a contract to another job, or split it off into a new job ("new")."""
     require_csrf(request, csrf)
     c = _contract(db, cid)
@@ -388,7 +388,7 @@ def contract_move(request: Request, cid: int, csrf: str = Form(""), target: str 
 
 @router.post("/hauls/contract/{cid}/not-haul")
 def contract_not_haul(request: Request, cid: int, csrf: str = Form(""), back: str = Form(""),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     c = _contract(db, cid)
     old = c.job_id
@@ -402,7 +402,7 @@ def contract_not_haul(request: Request, cid: int, csrf: str = Form(""), back: st
 
 @router.post("/hauls/contract/{cid}/take")
 def contract_take(request: Request, cid: int, csrf: str = Form(""), target: str = Form("new"),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     """From the inbox into a job (or a new one)."""
     require_csrf(request, csrf)
     c = _contract(db, cid)
@@ -415,7 +415,7 @@ def contract_take(request: Request, cid: int, csrf: str = Form(""), target: str 
 
 @router.post("/hauls/inbox/trust")
 def inbox_trust(request: Request, csrf: str = Form(""), name: str = Form(""),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db, scope="function")):
     """Trust this sender's customer record (made now if they have none) and take everything
     they have in the inbox into one job. Later contracts from them come in by themselves."""
     from app.services.hauling_v2 import customers
@@ -439,7 +439,7 @@ def inbox_trust(request: Request, csrf: str = Form(""), name: str = Form(""),
 
 
 @router.post("/hauls/regroup")
-def regroup(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def regroup(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Rebuild open, unpaid jobs with the 20-minute rule (your marks are kept)."""
     require_csrf(request, csrf)
     n = hauls.regroup(db, _corp_id(db), bulk._allowed(db))
@@ -457,7 +457,7 @@ def _cid(text: str) -> int:
 
 @router.post("/hauls/{job_id}/returns/link")
 def return_link(request: Request, job_id: int, csrf: str = Form(""), contract: str = Form(""),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db, scope="function")):
     """Link a contract the corp issued as a return of this job (by hand)."""
     require_csrf(request, csrf)
     job = _job(db, job_id)
@@ -470,7 +470,7 @@ def return_link(request: Request, job_id: int, csrf: str = Form(""), contract: s
 
 @router.post("/hauls/{job_id}/returns/{cid}/unlink")
 def return_unlink(request: Request, job_id: int, cid: int, csrf: str = Form(""),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = _job(db, job_id)
     hauls.unlink_return(db, job, cid)
@@ -483,7 +483,7 @@ def return_unlink(request: Request, job_id: int, cid: int, csrf: str = Form(""),
 
 @router.post("/hauls/{job_id}/returns/{cid}/dismiss")
 def return_dismiss(request: Request, job_id: int, cid: int, csrf: str = Form(""),
-                   db: Session = Depends(get_db)):
+                   db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = _job(db, job_id)
     hauls.dismiss(db, job, cid)
@@ -493,7 +493,7 @@ def return_dismiss(request: Request, job_id: int, cid: int, csrf: str = Form("")
 
 @router.post("/hauls/{job_id}/costs/{cost_id}/delete")
 def job_cost_delete(request: Request, job_id: int, cost_id: int, csrf: str = Form(""),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db, scope="function")):
     from app.models import BulkCost
     require_csrf(request, csrf)
     row = db.get(BulkCost, cost_id)

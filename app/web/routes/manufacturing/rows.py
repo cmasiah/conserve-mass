@@ -18,14 +18,14 @@ router = APIRouter()
 
 
 @router.get("/search")
-def search(q: str = "", db: Session = Depends(get_db)):
+def search(q: str = "", db: Session = Depends(get_db, scope="function")):
     if len(q.strip()) < 2:
         return JSONResponse([])
     return JSONResponse(mfg.search(db, q))
 
 
 @router.get("/defaults")
-def item_defaults(type_id: int, db: Session = Depends(get_db)):
+def item_defaults(type_id: int, db: Session = Depends(get_db, scope="function")):
     data = mfg.project_data(mfg.draft(db))
     d = mfg.defaults_for(db, type_id, data)
     db.commit()
@@ -33,7 +33,7 @@ def item_defaults(type_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/add")
-async def add(request: Request, db: Session = Depends(get_db)):
+async def add(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     type_id = _int(form.get("type_id"))
@@ -55,7 +55,7 @@ async def add(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/row/{i}")
-async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
+async def edit_row(request: Request, i: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     row = mfg.draft(db)
@@ -91,7 +91,7 @@ async def edit_row(request: Request, i: int, db: Session = Depends(get_db)):
 
 
 @router.post("/bulk-add")
-async def bulk_add(request: Request, db: Session = Depends(get_db)):
+async def bulk_add(request: Request, db: Session = Depends(get_db, scope="function")):
     """Paste a list: one `name quantity [ME] [TE]` per line, TE 0 unless given."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -123,7 +123,7 @@ async def bulk_add(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/price-skip/{type_id}")
-async def price_skip(request: Request, type_id: int, db: Session = Depends(get_db)):
+async def price_skip(request: Request, type_id: int, db: Session = Depends(get_db, scope="function")):
     """"Input later" on the hull price prompt: stop asking for this build."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -139,7 +139,7 @@ MAKE_MORE_MAX = 100_000        # the most units "How many" will make of one part
 
 
 @router.post("/step/{type_id}")
-async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db)):
+async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db, scope="function")):
     """An intermediate: build or buy it, its ME/TE, copy or original, runs per job."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -239,7 +239,7 @@ def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> N
     mfg.save_settings(db, {"item_sources": srcs})
 
 @router.post("/sale-channel")
-async def sale_channel(request: Request, db: Session = Depends(get_db)):
+async def sale_channel(request: Request, db: Session = Depends(get_db, scope="function")):
     """How a product is sold (contract / Fountain / Jita / best of the two), kept per item."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -254,7 +254,7 @@ async def sale_channel(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/buy-qty")
-async def buy_qty(request: Request, db: Session = Depends(get_db)):
+async def buy_qty(request: Request, db: Session = Depends(get_db, scope="function")):
     """The Buy step: buy this many of an item instead of the worked-out amount (the build's
     need plus the extra, rounded). Empty or 0 goes back to the worked-out amount."""
     form = await request.form()
@@ -275,7 +275,7 @@ async def buy_qty(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/buy-bulk")
-async def buy_bulk(request: Request, db: Session = Depends(get_db)):
+async def buy_bulk(request: Request, db: Session = Depends(get_db, scope="function")):
     """Switch many made items to buy or build at once (`ids`), or clear every buy."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -293,7 +293,7 @@ async def buy_bulk(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/stock")
-async def set_stock(request: Request, db: Session = Depends(get_db)):
+async def set_stock(request: Request, db: Session = Depends(get_db, scope="function")):
     """What covers this build: watched places (some switched off), pasted items, or
     nothing; where it's built; and whether running jobs count."""
     form = await request.form()

@@ -71,7 +71,7 @@ def order_rows(db: Session, now) -> list[dict]:
 
 
 @router.get("/market")
-def market_page(request: Request, db: Session = Depends(get_db)):
+def market_page(request: Request, db: Session = Depends(get_db, scope="function")):
     now = utcnow()
     rows = order_rows(db, now)
     sells = [r for r in rows if not r["order"].is_buy]
@@ -117,7 +117,7 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
 
 
 @router.get("/pi")
-def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db: Session = Depends(get_db)):
+def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db: Session = Depends(get_db, scope="function")):
     now = utcnow()
     chars = list(db.scalars(select(Character).order_by(Character.name)))
     names = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.name.in_(ALL_SKILLS)))}

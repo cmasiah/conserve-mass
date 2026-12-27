@@ -12,7 +12,7 @@ router = APIRouter(dependencies=[Depends(require_user)])
 
 @router.get("/wallet")
 def page(request: Request, range: str = "30d", who: str = "all", item: str = "", side: str = "all",
-         db: Session = Depends(get_db)):
+         db: Session = Depends(get_db, scope="function")):
     days = dict(svc.RANGES).get(range, 30)
     range = range if range in dict(svc.RANGES) else "30d"
     who = who if who in dict(svc.SCOPES) else "all"

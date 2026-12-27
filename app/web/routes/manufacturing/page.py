@@ -63,7 +63,7 @@ def _freshness(db: Session, public: dict, now) -> dict:
     return out
 
 @router.get("")
-async def page(request: Request, tab: str = "build", db: Session = Depends(get_db)):
+async def page(request: Request, tab: str = "build", db: Session = Depends(get_db, scope="function")):
     # All the database work and the rendering run in a worker thread so the page never
     # stalls the event loop (other requests and background jobs keep moving).
     loop = asyncio.get_running_loop()
@@ -251,7 +251,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     return render(request, "manufacturing.html", **ctx)
 
 @router.get("/scale-check")
-def scale_check_view(request: Request, db: Session = Depends(get_db)):
+def scale_check_view(request: Request, db: Session = Depends(get_db, scope="function")):
     data = mfg.project_data(mfg.draft(db))
     from app.web.templating import templates          # not render(): it would eat a flash
     sc = scale_check(db, data) if data["rows"] else None
@@ -265,7 +265,7 @@ def pricing():
 
 
 @router.get("/freshness")
-def freshness(db: Session = Depends(get_db)):
+def freshness(db: Session = Depends(get_db, scope="function")):
     """The ESI & Stockpile bar: age of the staler of the two, so the bar can cycle on its own."""
     f = _freshness(db, mfg.public_status(db), utcnow())
     worst = max((r for r in (f.get("esi"), f.get("stock")) if r), key=lambda r: r["age"], default=None)

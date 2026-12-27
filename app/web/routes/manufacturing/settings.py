@@ -26,7 +26,7 @@ router = APIRouter()
 # ------------------------------------------------------------------ settings
 
 @router.post("/settings")
-async def save_settings(request: Request, db: Session = Depends(get_db)):
+async def save_settings(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     vals = {}
@@ -62,7 +62,7 @@ async def save_settings(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/settings/prices")
-async def save_price_settings(request: Request, db: Session = Depends(get_db)):
+async def save_price_settings(request: Request, db: Session = Depends(get_db, scope="function")):
     """Buying (price source per material group, shipping per hub) and selling (markets,
     fees, how you sell)."""
     form = await request.form()
@@ -164,7 +164,7 @@ async def save_price_settings(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/structures/add")
-async def add_structure(request: Request, db: Session = Depends(get_db)):
+async def add_structure(request: Request, db: Session = Depends(get_db, scope="function")):
     """Add a known structure (from your assets / jobs), one by its ID, or describe one."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -197,7 +197,7 @@ async def add_structure(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/structures/{sid}")
-async def edit_structure(request: Request, sid: int, db: Session = Depends(get_db)):
+async def edit_structure(request: Request, sid: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     row = db.get(MfgStructure, sid)

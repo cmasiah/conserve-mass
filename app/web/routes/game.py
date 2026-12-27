@@ -15,7 +15,7 @@ RANGES = (("7d", 7), ("30d", 30), ("90d", 90), ("all", 0))
 
 
 @router.get("/wallet/mining")
-def mining_page(request: Request, range: str = "30d", who: int = 0, db: Session = Depends(get_db)):
+def mining_page(request: Request, range: str = "30d", who: int = 0, db: Session = Depends(get_db, scope="function")):
     range = range if range in dict(RANGES) else "30d"
     view = game_feeds.mining_view(db, dict(RANGES)[range], who)
     return render(request, "wallet_mining.html", v=view, range=range, ranges=[r for r, _ in RANGES], who=who,
@@ -23,7 +23,7 @@ def mining_page(request: Request, range: str = "30d", who: int = 0, db: Session 
 
 
 @router.post("/game/notifications/{nid}/seen")
-async def notification_seen(request: Request, nid: int, db: Session = Depends(get_db)):
+async def notification_seen(request: Request, nid: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     if not game_feeds.mark_seen(db, nid):
@@ -50,7 +50,7 @@ async def _send(request: Request, db: Session, scope: str, names: list[str], cal
 
 
 @router.post("/game/waypoint")
-async def waypoint(request: Request, db: Session = Depends(get_db)):
+async def waypoint(request: Request, db: Session = Depends(get_db, scope="function")):
     """Set the autopilot's destination in a character's running client: a haul's own pilot when
     it can take it, else the character you are signed in as."""
     form = await request.form()
@@ -65,7 +65,7 @@ async def waypoint(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/game/market")
-async def market(request: Request, db: Session = Depends(get_db)):
+async def market(request: Request, db: Session = Depends(get_db, scope="function")):
     """Open an item's market window in the running client of the character you are signed in as."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))

@@ -42,7 +42,7 @@ def _isk(text: str) -> float | None:
 
 @router.post("/contracts/bulk/requesters")
 def bulk_requesters(request: Request, csrf: str = Form(""), names: str = Form(""),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db, scope="function")):
     """Who may hand the corp bulk jobs. Jobs from anyone else are dropped on the next
     contract sync (a minute or so), with their earnings and collateral."""
     require_csrf(request, csrf)
@@ -56,7 +56,7 @@ def bulk_requesters(request: Request, csrf: str = Form(""), names: str = Form(""
 def bulk_update(request: Request, job_id: int, csrf: str = Form(""), status: str = Form(""),
                 dest: str = Form(""), agreed: str = Form(""), collateral: str = Form(""),
                 title: str = Form(""), notes: str = Form(""), return_id: str = Form(""),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = db.get(BulkJob, job_id)
     if job is None:

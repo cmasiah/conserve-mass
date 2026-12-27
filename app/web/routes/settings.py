@@ -18,7 +18,7 @@ def notifications_moved():
     return RedirectResponse("/discord/notifications", status_code=303)
 
 
-def notifications(request: Request, db: Session = Depends(get_db)):
+def notifications(request: Request, db: Session = Depends(get_db, scope="function")):
     from sqlalchemy import func, select
 
     from app.models import Notification
@@ -30,7 +30,7 @@ def notifications(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/notifications")
-async def save_notifications(request: Request, db: Session = Depends(get_db)):
+async def save_notifications(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, form.get("csrf"))
     # The write runs on a worker thread so a busy database can't stall the event loop.
@@ -40,7 +40,7 @@ async def save_notifications(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/notifications/tz")
-async def remember_timezone(request: Request, db: Session = Depends(get_db)):
+async def remember_timezone(request: Request, db: Session = Depends(get_db, scope="function")):
     """Saves this browser's time zone the first time, if none is saved (used by weekly reminders)."""
     form = await request.form()
     require_csrf(request, form.get("csrf"))

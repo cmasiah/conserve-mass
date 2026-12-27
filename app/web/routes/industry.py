@@ -43,7 +43,7 @@ def _missing_scopes(db: Session) -> list[tuple[Character, list[str]]]:
 
 @router.get("/slots")
 def slots(request: Request, sort: str = "name", dir: str = "", only: str = "",
-          db: Session = Depends(get_db)):
+          db: Session = Depends(get_db, scope="function")):
     everyone = industry.character_overview(db)
     synced = [r for r in everyone if r.has_skills]
     # Command-center totals always cover every tracked character, whatever the filter.
@@ -144,7 +144,7 @@ SHOWS = {"ready": "Ready now", "soon": "Ending < 6h"}
 
 @router.get("/jobs")
 def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "", show: str = "",
-         db: Session = Depends(get_db)):
+         db: Session = Depends(get_db, scope="function")):
     """Every job read once; the filters (status, activity, owner, installer) narrow the view and
     each one's count is over every job, like the Slots filters."""
     cat = cat if cat in CATS else ""
@@ -263,7 +263,7 @@ def blueprint_category(path: list[str]) -> tuple[str, str]:
 
 @router.get("/blueprints")
 def blueprints(request: Request, q: str = "", owner: str = "all", kind: str = "all",
-               combine: int = 1, cat: str = "", sub: str = "", db: Session = Depends(get_db)):
+               combine: int = 1, cat: str = "", sub: str = "", db: Session = Depends(get_db, scope="function")):
     stmt = select(Blueprint)
     if owner in ("corporation", "character"):
         stmt = stmt.where(Blueprint.owner_type == owner)
@@ -348,7 +348,7 @@ def blueprints(request: Request, q: str = "", owner: str = "all", kind: str = "a
 
 @router.post("/sync-now")
 def sync_now(request: Request, csrf: str = Form(""), back: str = Form("/industry/slots"),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     from app.jobs.scheduler import trigger_industry_now
     from app.services.industry import clear_role_parks

@@ -45,7 +45,7 @@ def page_ctx(db: Session, tab: str = "overview", q: str = "") -> dict:
 
 
 @router.get("")
-def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db)):
+def page(request: Request, tab: str = "overview", q: str = "", db: Session = Depends(get_db, scope="function")):
     if tab == "parts":          # old links
         tab = "overview"
     if tab == "users":
@@ -73,7 +73,7 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
 
 
 @router.post("/boxes")
-async def add_boxes(request: Request, db: Session = Depends(get_db)):
+async def add_boxes(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     made, dup = svc.add_boxes(db, str(form.get("names", "")))
@@ -84,7 +84,7 @@ async def add_boxes(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/fill")
-async def fill(request: Request, db: Session = Depends(get_db)):
+async def fill(request: Request, db: Session = Depends(get_db, scope="function")):
     """Paste what one container holds (the container is created if the name is new)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -120,7 +120,7 @@ async def fill(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/boxes/exclude")
-async def exclude_box(request: Request, db: Session = Depends(get_db)):
+async def exclude_box(request: Request, db: Session = Depends(get_db, scope="function")):
     """Leave a container out of the numbers, or count it again. It stays searchable."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -137,7 +137,7 @@ async def exclude_box(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/boxes/remove")
-async def remove_box(request: Request, db: Session = Depends(get_db)):
+async def remove_box(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     svc.remove_box(db, int(form.get("id", 0) or 0))
@@ -148,7 +148,7 @@ async def remove_box(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/settings")
-async def settings(request: Request, db: Session = Depends(get_db)):
+async def settings(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     before = svc.thresholds(db)
@@ -163,7 +163,7 @@ USERS = "/cherry?tab=users"
 
 
 @router.post("/orchard-settings")
-async def orchard_settings(request: Request, db: Session = Depends(get_db)):
+async def orchard_settings(request: Request, db: Session = Depends(get_db, scope="function")):
     """The Orchard page's own settings (the pull-out on Orchard Users): who may sign in, whether
     members see stock numbers, and the copy sizes."""
     form = await request.form()
@@ -177,7 +177,7 @@ async def orchard_settings(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/orchard-open")
-def orchard_open(request: Request, csrf: str = Form(""), open: int = Form(1), db: Session = Depends(get_db)):
+def orchard_open(request: Request, csrf: str = Form(""), open: int = Form(1), db: Session = Depends(get_db, scope="function")):
     """The Orchard page card on Orchard Users: open the corp mates' page, or close it (everyone
     who visits gets the Closed page; nobody is signed out, so opening it again is instant)."""
     require_csrf(request, csrf)
@@ -188,7 +188,7 @@ def orchard_open(request: Request, csrf: str = Form(""), open: int = Form(1), db
 
 
 @router.post("/users")
-async def users(request: Request, db: Session = Depends(get_db)):
+async def users(request: Request, db: Session = Depends(get_db, scope="function")):
     """Orchard Users: each person's role, or take them off the list (they can sign in again
     while they are still in the corporation, as a member)."""
     form = await request.form()
@@ -208,7 +208,7 @@ async def users(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/alerts")
-async def alerts(request: Request, db: Session = Depends(get_db)):
+async def alerts(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     svc.save_alerts(db, form)
@@ -218,7 +218,7 @@ async def alerts(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/alerts/item")
-async def alerts_item(request: Request, db: Session = Depends(get_db)):
+async def alerts_item(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     tid = str(form.get("type_id", ""))
@@ -230,7 +230,7 @@ async def alerts_item(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/alerts/category")
-async def alerts_category(request: Request, db: Session = Depends(get_db)):
+async def alerts_category(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     key = str(form.get("cat", ""))
@@ -242,12 +242,12 @@ async def alerts_category(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/report.txt", response_class=PlainTextResponse)
-def report(db: Session = Depends(get_db)):
+def report(db: Session = Depends(get_db, scope="function")):
     return svc.report(db)
 
 
 @router.get("/export.txt", response_class=PlainTextResponse)
-def export(db: Session = Depends(get_db)):
+def export(db: Session = Depends(get_db, scope="function")):
     return svc.export_text(db)
 
 
@@ -255,7 +255,7 @@ _tasks: set = set()
 
 
 @router.post("/contracts/char")
-async def contract_char(request: Request, db: Session = Depends(get_db)):
+async def contract_char(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     if str(form.get("character_id", "")).isdigit():
@@ -275,7 +275,7 @@ async def contract_sync(request: Request, csrf: str = Form("")):
 
 
 @router.post("/contracts/{contract_id}/undo")
-async def contract_undo(request: Request, contract_id: int, db: Session = Depends(get_db)):
+async def contract_undo(request: Request, contract_id: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     cc.undo(db, contract_id)
@@ -285,7 +285,7 @@ async def contract_undo(request: Request, contract_id: int, db: Session = Depend
 
 
 @router.post("/contracts/{contract_id}/redo")
-async def contract_redo(request: Request, contract_id: int, db: Session = Depends(get_db)):
+async def contract_redo(request: Request, contract_id: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     cc.redo(db, contract_id)
@@ -296,7 +296,7 @@ async def contract_redo(request: Request, contract_id: int, db: Session = Depend
 
 
 @router.get("/contracts/{contract_id}")
-def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db)):
+def contract_detail(request: Request, contract_id: int, db: Session = Depends(get_db, scope="function")):
     from fastapi import HTTPException
     d = cc.detail(db, contract_id)
     if d is None:
@@ -305,7 +305,7 @@ def contract_detail(request: Request, contract_id: int, db: Session = Depends(ge
 
 
 @router.post("/requests/{order_id}")
-async def decide_request(request: Request, order_id: int, db: Session = Depends(get_db)):
+async def decide_request(request: Request, order_id: int, db: Session = Depends(get_db, scope="function")):
     """Fill, decline or reopen a corp mate's blueprint request."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -317,7 +317,7 @@ async def decide_request(request: Request, order_id: int, db: Session = Depends(
 
 
 @router.post("/hide")
-async def hide(request: Request, db: Session = Depends(get_db)):
+async def hide(request: Request, db: Session = Depends(get_db, scope="function")):
     """The eye on a category or a tile: kept off the members' page (or shown again)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -331,7 +331,7 @@ async def hide(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/mark-category")
-async def mark_category(request: Request, db: Session = Depends(get_db)):
+async def mark_category(request: Request, db: Session = Depends(get_db, scope="function")):
     """⊘ on a category title: every blueprint in it unavailable (or available again)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -346,7 +346,7 @@ async def mark_category(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/mark")
-async def mark(request: Request, db: Session = Depends(get_db)):
+async def mark(request: Request, db: Session = Depends(get_db, scope="function")):
     """⊘ on a tile: unavailable on the Orchard (or available again). Logged with who."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))

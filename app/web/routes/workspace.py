@@ -69,14 +69,14 @@ def settings_context(db: Session) -> dict:
 
 
 @router.get("/settings")
-def settings_page(request: Request, db: Session = Depends(get_db)):
+def settings_page(request: Request, db: Session = Depends(get_db, scope="function")):
     """Settings in the look of the Build page: defaults, prices and fees, hubs and structures."""
     from app.web.templating import render
     return render(request, "industry_settings.html", tab="settings", **settings_context(db))
 
 
 @router.get("/prices")
-def prices_page(request: Request, db: Session = Depends(get_db)):
+def prices_page(request: Request, db: Session = Depends(get_db, scope="function")):
     """What the build on the list is priced at, what its products are counted at, and every
     price typed in by hand."""
     from app.services import mfg
@@ -88,7 +88,7 @@ def prices_page(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/{step}")
-async def page(step: str, request: Request, db: Session = Depends(get_db)):
+async def page(step: str, request: Request, db: Session = Depends(get_db, scope="function")):
     if step not in KEYS:
         raise HTTPException(404)
     i = KEYS.index(step)
@@ -184,7 +184,7 @@ def overview_page():
 
 
 @router.post("/hubs-check")
-async def hubs_check(request: Request, db: Session = Depends(get_db)):
+async def hubs_check(request: Request, db: Session = Depends(get_db, scope="function")):
     """Ask Amarr, Dodixie, Rens and Hek what they sell this build's buy list for. Only ever
     on this click: the answer is kept an hour and the Buy step reads it from there."""
     from app.security import require_csrf
@@ -209,7 +209,7 @@ async def hubs_check(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/orchard-request")
-async def orchard_request(request: Request, db: Session = Depends(get_db)):
+async def orchard_request(request: Request, db: Session = Depends(get_db, scope="function")):
     """Ask the Cherry Orchard for the blueprint copies this build is short of, as this
     account's main character: the same request its Bulk request box would place."""
     from app.models import Account, Character, OrchardMember

@@ -157,7 +157,7 @@ def _page_ctx(db: Session, request: Request) -> tuple:
 
 
 @router.get("")
-def command_center(request: Request, db: Session = Depends(get_db)):
+def command_center(request: Request, db: Session = Depends(get_db, scope="function")):
     from app.web import timing
     with timing.span("plan"):
         ctx, pilots, stand_in, s = _page_ctx(db, request)
@@ -170,14 +170,14 @@ def command_center(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/plan")
-def plan_partial(request: Request, db: Session = Depends(get_db)):
+def plan_partial(request: Request, db: Session = Depends(get_db, scope="function")):
     """The manifest and the map data for the ticked cards, swapped in without a reload."""
     ctx, _pilots, _stand_in, _s = _page_ctx(db, request)
     return render(request, "partials/hv2_run.html", **ctx)
 
 
 @router.get("/card")
-def card_partial(request: Request, key: str = "", db: Session = Depends(get_db)):
+def card_partial(request: Request, key: str = "", db: Session = Depends(get_db, scope="function")):
     competitors.ensure_seeded(db)
     card = board.card(db, key)
     if card is None:
@@ -187,7 +187,7 @@ def card_partial(request: Request, key: str = "", db: Session = Depends(get_db))
 
 
 @router.post("/rates")
-async def rates(request: Request, db: Session = Depends(get_db)):
+async def rates(request: Request, db: Session = Depends(get_db, scope="function")):
     """From a card or a job page: how this customer is priced, and whether they're trusted.
     Saved on their customer group (made on the spot if they have none). A card asks with
     fetch and gets itself back, repriced."""
@@ -216,7 +216,7 @@ async def rates(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/discount")
 def job_discount(request: Request, csrf: str = Form(""), job_id: int = Form(...), pct: str = Form(""),
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_db, scope="function")):
     """A one-time discount on a job's quote. The card asks with fetch and gets itself back."""
     require_csrf(request, csrf)
     job = db.get(BulkJob, job_id)
@@ -237,7 +237,7 @@ def job_discount(request: Request, csrf: str = Form(""), job_id: int = Form(...)
 
 
 @router.get("/fuel")
-def fuel_partial(request: Request, db: Session = Depends(get_db)):
+def fuel_partial(request: Request, db: Session = Depends(get_db, scope="function")):
     """The Fuel panel: isotopes aboard each hull, the burn, and where the spare ones sit."""
     s = pricing.load_settings(db)
     pilots, stand_in = board.crew(db, s)
@@ -262,7 +262,7 @@ def _contract(db: Session, cid: int) -> Contract:
 
 @router.post("/trust")
 def trust(request: Request, csrf: str = Form(""), contract_id: int = Form(...), back: str = Form(""),
-          db: Session = Depends(get_db)):
+          db: Session = Depends(get_db, scope="function")):
     """Trust bulk requester: the sender's group is trusted from now on, and what they have
     waiting goes into one job."""
     require_csrf(request, csrf)
@@ -285,7 +285,7 @@ def trust(request: Request, csrf: str = Form(""), contract_id: int = Form(...), 
 
 @router.post("/take")
 def take(request: Request, csrf: str = Form(""), contract_id: int = Form(...), back: str = Form(""),
-         db: Session = Depends(get_db)):
+         db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     job = hauls.take_in(db, _contract(db, contract_id), None)
     db.commit()
@@ -295,7 +295,7 @@ def take(request: Request, csrf: str = Form(""), contract_id: int = Form(...), b
 
 @router.post("/not-haul")
 def not_haul(request: Request, csrf: str = Form(""), contract_id: int = Form(...), back: str = Form(""),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     hauls.mark_not_haul(db, _contract(db, contract_id))
     db.commit()
@@ -305,7 +305,7 @@ def not_haul(request: Request, csrf: str = Form(""), contract_id: int = Form(...
 
 @router.post("/jam")
 def jam(request: Request, csrf: str = Form(""), system_id: int = Form(...), on: int = Form(1),
-        back: str = Form(""), db: Session = Depends(get_db)):
+        back: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Mark a system jammed (the next plan routes around it), or clear the mark."""
     require_csrf(request, csrf)
     ms = db.get(MapSystem, system_id)
@@ -319,7 +319,7 @@ def jam(request: Request, csrf: str = Form(""), system_id: int = Form(...), on: 
 
 @router.post("/fuel/low")
 def fuel_low(request: Request, csrf: str = Form(""), units: str = Form(""), back: str = Form(""),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     """How few isotopes aboard counts as low (the warning on the pilot pill and the Discord ping)."""
     require_csrf(request, csrf)
     value = pricing.parse_amount(units)
@@ -333,7 +333,7 @@ def fuel_low(request: Request, csrf: str = Form(""), units: str = Form(""), back
 
 
 @router.post("/book")
-async def book(request: Request, db: Session = Depends(get_db)):
+async def book(request: Request, db: Session = Depends(get_db, scope="function")):
     """The run was flown: book the actual fuel to its jobs and tick their pickups collected."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -356,7 +356,7 @@ async def book(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/sim/save")
 def sim_save(request: Request, csrf: str = Form(""), sim: str = Form(""), pin: int = Form(0),
-             name: str = Form(""), back: str = Form(""), db: Session = Depends(get_db)):
+             name: str = Form(""), back: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Keep a simulation in the Ledger; pinned, it also sits on the Board as expected work."""
     require_csrf(request, csrf)
     try:
@@ -376,7 +376,7 @@ def sim_save(request: Request, csrf: str = Form(""), sim: str = Form(""), pin: i
 
 @router.post("/sim/count")
 def sim_count(request: Request, csrf: str = Form(""), sim_id: int = Form(...), gid: int = Form(...),
-              paid: str = Form(""), db: Session = Depends(get_db)):
+              paid: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """A saved simulation done by hand for a customer: their finished haul, at what they paid
     (the simulation's price when left empty). Leaves the Board."""
     from app.models import HaulCustomerGroup, HaulPriceSnapshot
@@ -395,7 +395,7 @@ def sim_count(request: Request, csrf: str = Form(""), sim_id: int = Form(...), g
 
 
 @router.post("/sim/uncount")
-def sim_uncount(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db)):
+def sim_uncount(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db, scope="function")):
     """Undo: the simulation counts for nobody and is back on the Board."""
     require_csrf(request, csrf)
     if board.count_for(db, sim_id, None):
@@ -405,7 +405,7 @@ def sim_uncount(request: Request, csrf: str = Form(""), sim_id: int = Form(...),
 
 
 @router.post("/sim/unpin")
-def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db)):
+def sim_unpin(request: Request, csrf: str = Form(""), sim_id: int = Form(...), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     if board.unpin(db, sim_id):
         db.commit()
@@ -428,7 +428,7 @@ def link_preview(request: Request):
 
 
 @router.post("/pair/link")
-async def pair_link(request: Request, db: Session = Depends(get_db)):
+async def pair_link(request: Request, db: Session = Depends(get_db, scope="function")):
     """Save a pair quote (two jobs, opposite ways, and the return discount) and hand back the one
     link to send the customer."""
     form = await request.form()
@@ -449,7 +449,7 @@ async def pair_link(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/preview")
-def customer_preview(request: Request, key: str = "", gid: int = 0, db: Session = Depends(get_db)):
+def customer_preview(request: Request, key: str = "", gid: int = 0, db: Session = Depends(get_db, scope="function")):
     """See the hauling site as this customer: from a card (opens on its order) or the customer
     hub (opens their page). Hands a short-lived signed ticket to the site, which shows it read-only."""
     from urllib.parse import quote
@@ -476,7 +476,7 @@ def customer_preview(request: Request, key: str = "", gid: int = 0, db: Session 
 # ------------------------------------------------------------------ live data
 
 @router.get("/live")
-async def live(db: Session = Depends(get_db)):
+async def live(db: Session = Depends(get_db, scope="function")):
     """Asked for by the page after it has loaded: refresh where each pilot is, its jump
     fatigue and the incursion list from ESI, without holding the page up."""
     from datetime import datetime, timedelta
@@ -517,7 +517,7 @@ def winloss_moved(days: int = 30) -> RedirectResponse:
     return RedirectResponse(f"/discord/quotes?days={int(days or 30)}", status_code=303)
 
 
-def winloss_page(request: Request, days: int = 30, db: Session = Depends(get_db)):
+def winloss_page(request: Request, days: int = 30, db: Session = Depends(get_db, scope="function")):
     """What became of the Discord quotes: won within a week, lost, or still deciding; by customer
     (with block, randomize and discount on each row) and by route."""
     from app.services.hauling_v2 import quote_insights as qi
@@ -535,7 +535,7 @@ def _winloss(days) -> RedirectResponse:
 
 @router.post("/win-loss/block")
 def winloss_block(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), blocked: int = Form(0),
-                 days: int = Form(30), db: Session = Depends(get_db)):
+                 days: int = Form(30), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     customers.set_discord_block(db, discord_user_id, bool(blocked))
     db.commit()
@@ -545,7 +545,7 @@ def winloss_block(request: Request, csrf: str = Form(""), discord_user_id: int =
 
 @router.post("/win-loss/markup")
 def winloss_markup(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), markup: str = Form(""),
-                  days: int = Form(30), db: Session = Depends(get_db)):
+                  days: int = Form(30), db: Session = Depends(get_db, scope="function")):
     """Randomize: their quotes are quietly raised by an amount in the range ("10-30"); blank stops it."""
     require_csrf(request, csrf)
     raise_by = customers.parse_markup(markup)
@@ -560,7 +560,7 @@ def winloss_markup(request: Request, csrf: str = Form(""), discord_user_id: int 
 
 @router.post("/win-loss/discount")
 def winloss_discount(request: Request, csrf: str = Form(""), character_id: int = Form(...), discount: str = Form(""),
-                    days: int = Form(30), db: Session = Depends(get_db)):
+                    days: int = Form(30), db: Session = Depends(get_db, scope="function")):
     """A discount on their customer (made now from the character when they have none)."""
     from app.services.hauling_v2 import alt_links
     require_csrf(request, csrf)
@@ -584,7 +584,7 @@ def winloss_discount(request: Request, csrf: str = Form(""), character_id: int =
 
 
 @router.get("/ledger")
-def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Session = Depends(get_db)):
+def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Session = Depends(get_db, scope="function")):
     competitors.ensure_seeded(db)
     if ledger.freeze(db):
         db.commit()
@@ -607,7 +607,7 @@ def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Sessio
 
 
 @router.get("/customer/corp-{corp_id}")
-def corp_record(request: Request, corp_id: int, db: Session = Depends(get_db)):
+def corp_record(request: Request, corp_id: int, db: Session = Depends(get_db, scope="function")):
     """An approved alt corp's record: its pilots as one customer."""
     from app.services.hauling_v2 import records
     rec = records.corp_record(db, corp_id)
@@ -617,7 +617,7 @@ def corp_record(request: Request, corp_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/customer/{character_id}")
-def customer_record(request: Request, character_id: int, db: Session = Depends(get_db)):
+def customer_record(request: Request, character_id: int, db: Session = Depends(get_db, scope="function")):
     """One customer's record, as the popout on the Ledger."""
     from app.services.hauling_v2 import records
     rec = records.record(db, character_id)
@@ -628,7 +628,7 @@ def customer_record(request: Request, character_id: int, db: Session = Depends(g
 
 @router.post("/customer/{character_id}")
 def customer_save(request: Request, character_id: int, csrf: str = Form(""), tag: str = Form(""), notes: str = Form(""),
-                  action: str = Form(""), reason: str = Form(""), db: Session = Depends(get_db)):
+                  action: str = Form(""), reason: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Tag and notes; or mute / block (no alerts; a blocked customer is hidden) and back."""
     from app.models import Customer
     from app.services.notifier import cancel_for_subject
@@ -663,7 +663,7 @@ def customer_save(request: Request, character_id: int, csrf: str = Form(""), tag
 
 @router.post("/ledger/refund")
 def ledger_refund(request: Request, csrf: str = Form(""), group_id: int = Form(...), amount: str = Form(""),
-                  note: str = Form(""), db: Session = Depends(get_db)):
+                  note: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Refunded in ISK: a payout to a customer, noted in the private credit ledger."""
     from app.services.hauling_v2 import credit
     require_csrf(request, csrf)
@@ -690,7 +690,7 @@ def _fleet_rows(db: Session, s: pricing.Settings) -> list[dict]:
 
 
 @router.get("/setup")
-def setup_page(request: Request, db: Session = Depends(get_db)):
+def setup_page(request: Request, db: Session = Depends(get_db, scope="function")):
     competitors.ensure_seeded(db)
     s = pricing.load_settings(db)
     return render(request, "hauling_v2_setup.html", page="setup", settings=s, groups=setup.groups(db),
@@ -708,7 +708,7 @@ def _freighters(db: Session) -> dict:
 
 @router.post("/setup/freighters/add")
 def freighter_add(request: Request, csrf: str = Form(""), hull: str = Form(""), skill: int = Form(4),
-                  t2: int = Form(3), ore: int = Form(0), db: Session = Depends(get_db)):
+                  t2: int = Form(3), ore: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """A freighter you plan to have, counted in the single-system run plans."""
     from app.services.hauling_v2 import freighters
     require_csrf(request, csrf)
@@ -721,7 +721,7 @@ def freighter_add(request: Request, csrf: str = Form(""), hull: str = Form(""), 
 
 
 @router.post("/setup/freighters/remove")
-def freighter_remove(request: Request, csrf: str = Form(""), index: int = Form(-1), db: Session = Depends(get_db)):
+def freighter_remove(request: Request, csrf: str = Form(""), index: int = Form(-1), db: Session = Depends(get_db, scope="function")):
     from app.services.hauling_v2 import freighters
     require_csrf(request, csrf)
     freighters.remove_planned(db, index)
@@ -816,7 +816,7 @@ def _group_new_write(request: Request, db: Session, who: tuple[str, int, str]):
 
 
 @router.post("/setup/group/{gid}")
-async def group_save(request: Request, gid: int, db: Session = Depends(get_db)):
+async def group_save(request: Request, gid: int, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     group = _group(db, gid)
@@ -853,7 +853,7 @@ def _group_link_write(request: Request, db: Session, gid: int, who: tuple[str, i
 
 @router.post("/setup/unlink")
 def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), entity_id: int = Form(...),
-                 gid: int = Form(0), db: Session = Depends(get_db)):
+                 gid: int = Form(0), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     if customers.unlink(db, kind, entity_id):
         db.commit()
@@ -865,7 +865,7 @@ def group_unlink(request: Request, csrf: str = Form(""), kind: str = Form(""), e
 
 @router.post("/setup/discord/alerts")
 def discord_alerts(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...), kind: str = Form("delivery"),
-                   on: int = Form(1), gid: int = Form(0), db: Session = Depends(get_db)):
+                   on: int = Form(1), gid: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """Switch a customer's delivery or pick-up DMs for them (as the bot's buttons and /alerts do)."""
     from app.services.hauling_v2 import customer_alerts
     require_csrf(request, csrf)
@@ -879,7 +879,7 @@ def discord_alerts(request: Request, csrf: str = Form(""), discord_user_id: int 
 
 @router.post("/hub/assign")
 def hub_assign(request: Request, csrf: str = Form(""), kind: str = Form("character"), entity_id: int = Form(...),
-               name: str = Form(""), gid: int = Form(0), db: Session = Depends(get_db)):
+               name: str = Form(""), gid: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """From the hub's Unassigned inbox: into an existing customer, or a new one (gid 0)."""
     from app.services.hauling_v2 import hub
     require_csrf(request, csrf)
@@ -892,7 +892,7 @@ def hub_assign(request: Request, csrf: str = Form(""), kind: str = Form("charact
 
 
 @router.post("/setup/login")
-def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: Session = Depends(get_db)):
+def login_switch(request: Request, csrf: str = Form(""), on: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """Turn login (onboarding new people through /login) off or back on."""
     from app.models import Setting
     from app.services.hauling_v2 import linking
@@ -929,7 +929,7 @@ def _janice_ctx(db: Session) -> dict:
 
 @router.post("/setup/janice")
 def janice_key_save(request: Request, csrf: str = Form(""), key: str = Form(""), clear: str = Form(""),
-                    return_to: str = Form(""), db: Session = Depends(get_db)):
+                    return_to: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Save (or remove) the Janice API key: Janice appraisal links (/freight_bulk, bulk jobs).
     Jita prices come from Fuzzwork either way. Kept in the database."""
     from app.services import prices as prices_svc
@@ -951,7 +951,7 @@ _status_tasks: set = set()
 
 @router.post("/setup/orders")
 async def orders_switch(request: Request, csrf: str = Form(""), state: str = Form("open"), note: str = Form(""),
-                        back: str = Form(""), return_to: str = Form(""), keep: str = Form(""), db: Session = Depends(get_db)):
+                        back: str = Form(""), return_to: str = Form(""), keep: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Open, Slow or Paused (no quotes: holidays), with a note and a back-on date. The bot's
     refusals and the service-status channel follow at once."""
     import asyncio
@@ -972,7 +972,7 @@ async def orders_switch(request: Request, csrf: str = Form(""), state: str = For
 
 
 @router.post("/setup/alt/{rid}")
-def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form(0), db: Session = Depends(get_db)):
+def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """Approve (link the alt corporation to the main's customer and trust it) or deny a /link request."""
     from app.services.hauling_v2 import alt_links
     require_csrf(request, csrf)
@@ -989,7 +989,7 @@ def alt_request(request: Request, rid: int, csrf: str = Form(""), ok: int = Form
 
 
 @router.post("/setup/site-map")
-def site_map(request: Request, csrf: str = Form(""), detail: str = Form(""), db: Session = Depends(get_db)):
+def site_map(request: Request, csrf: str = Form(""), detail: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """How much of a flight the customer hauling site's map shows."""
     require_csrf(request, csrf)
     from app.services.hauling_v2 import portal
@@ -1001,7 +1001,7 @@ def site_map(request: Request, csrf: str = Form(""), detail: str = Form(""), db:
 
 @router.post("/setup/discord")
 async def discord_block(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
-                  blocked: int = Form(0), message: str = Form(""), db: Session = Depends(get_db)):
+                  blocked: int = Form(0), message: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Block (or unblock) one Discord account from quotes, with its own message."""
     require_csrf(request, csrf)
     if not discord_user_id.strip().isdigit():
@@ -1017,7 +1017,7 @@ async def discord_block(request: Request, csrf: str = Form(""), discord_user_id:
 
 @router.post("/setup/discord/markup")
 def discord_markup(request: Request, csrf: str = Form(""), discord_user_id: str = Form(""), name: str = Form(""),
-                   markup: str = Form(""), db: Session = Depends(get_db)):
+                   markup: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Quote one Discord account at a quietly higher price ("30-80" = between 30% and 80% more; blank = stop)."""
     require_csrf(request, csrf)
     raise_by = customers.parse_markup(markup)
@@ -1051,7 +1051,7 @@ async def discord_posts(request: Request, csrf: str = Form("")):
 
 @router.post("/setup/discord/unlink")
 async def discord_unlink(request: Request, csrf: str = Form(""), discord_user_id: int = Form(...),
-                   customer: int = Form(0), gid: int = Form(0), db: Session = Depends(get_db)):
+                   customer: int = Form(0), gid: int = Form(0), db: Session = Depends(get_db, scope="function")):
     """Forget a Discord account's linked character; it can run /link again."""
     from app.services.hauling_v2 import linking
     require_csrf(request, csrf)
@@ -1078,7 +1078,7 @@ def _post_pricing() -> None:
 
 
 @router.post("/setup/pricing")
-async def pricing_save(request: Request, db: Session = Depends(get_db)):
+async def pricing_save(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     if form.get("reset"):
@@ -1100,7 +1100,7 @@ async def pricing_save(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/setup/competitor")
 def competitor_add(request: Request, csrf: str = Form(""), frm: str = Form(""), to: str = Form(""),
-                   m3: str = Form(""), price: str = Form(""), on: str = Form(""), db: Session = Depends(get_db)):
+                   m3: str = Form(""), price: str = Form(""), on: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     a, b, isk = jump.find_system(db, frm.strip()), jump.find_system(db, to.strip()), pricing.parse_amount(price)
     if a is None or b is None or not isk:
@@ -1113,7 +1113,7 @@ def competitor_add(request: Request, csrf: str = Form(""), frm: str = Form(""), 
 
 
 @router.post("/setup/competitor/{qid}/delete")
-def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     row = db.get(HaulCompetitorQuote, qid)
     if row is not None:
@@ -1124,7 +1124,7 @@ def competitor_delete(request: Request, qid: int, csrf: str = Form(""), db: Sess
 
 
 @router.post("/setup/system")
-async def system_mark(request: Request, db: Session = Depends(get_db)):
+async def system_mark(request: Request, db: Session = Depends(get_db, scope="function")):
     """Add systems to a map list (tether, kick-out, jammed): one name, or several separated by
     commas or new lines. Or take some off: system_id, once or many times (Remove selected)."""
     import re as _re
@@ -1149,7 +1149,7 @@ async def system_mark(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/setup/served")
-async def served_save(request: Request, db: Session = Depends(get_db)):
+async def served_save(request: Request, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     setup.save_served(db, form)
@@ -1161,7 +1161,7 @@ async def served_save(request: Request, db: Session = Depends(get_db)):
 # ------------------------------------------------------------------ route study
 
 @router.get("/study")
-def study_page(request: Request, cls: int = 0, db: Session = Depends(get_db)):
+def study_page(request: Request, cls: int = 0, db: Session = Depends(get_db, scope="function")):
     """Every Fountain route priced by the engine at each load class, beside the competitor."""
     from app.services.hauling_v2 import route_study
     res = route_study.result(db)
@@ -1186,7 +1186,7 @@ def study_state():
 
 
 @router.get("/study.csv")
-def study_csv(db: Session = Depends(get_db)):
+def study_csv(db: Session = Depends(get_db, scope="function")):
     from fastapi.responses import Response
     from app.services.hauling_v2 import route_study
     res = route_study.result(db) or {}
