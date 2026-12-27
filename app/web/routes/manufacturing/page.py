@@ -101,19 +101,9 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                         for h in hubs}
     ctx["fresh"] = _freshness(db, ctx["public"], ctx["now"])
     if tab == "settings":
-        ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
-        ctx["home_market_name"] = supply.home_market(db, s)[1]
+        from app.web.routes.workspace import settings_context
+        ctx.update({k: v for k, v in settings_context(db).items() if k not in ("s", "sde", "public", "now", "calc", "hubs")})
         ctx["buy_sources"] = supply.BUY_SOURCES
-        db.commit()
-        ctx["hub_rows"] = [{"system": h, "structures": mfg.structures(db, h.system_id),
-                            "candidates": mfg.candidates(db, h.system_id),
-                            "index": {a: mfg.cost_index(db, h.system_id, a)
-                                      for a in ("manufacturing", "reaction")}}
-                           for h in hubs]
-        ctx["kinds"] = {r.structure_id: mfg.structure_kind(db, r) for h in ctx["hub_rows"]
-                        for r in h["structures"]}
-        ctx["structure_families"] = {r.structure_id: mfg.families(r) for h in ctx["hub_rows"]
-                                     for r in h["structures"]}
         lap("data")
         out = render(request, "manufacturing.html", **ctx)
         lap("render")

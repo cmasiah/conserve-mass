@@ -11,10 +11,10 @@
 <header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
   <span class="ore-r">
     {{ planner_nav('workspace') }}
-    <a class="ore-chip dim" href="/industry/manufacturing?tab=prices">Prices</a><a class="ore-chip dim" href="/industry/manufacturing?tab=settings">Settings</a></span></header>
+    <a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a></span></header>
 
 {% if not sde.blueprints %}
-<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/manufacturing?tab=settings">Settings</a></div>
+<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>
 {% elif not (res is defined and res) %}
 <div class="ore-panel bw-empty"><h2>Start a build</h2>
   {{ add_form() }}

@@ -25,7 +25,7 @@ def _no_market_history(monkeypatch):
         return 0
     monkeypatch.setattr(planner_jobs, "ensure_volumes", nothing)
 
-PAGES = ["industry_build.html", "industry_overview.html", "planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+PAGES = ["industry_build.html", "industry_overview.html", "industry_settings.html", "industry_prices.html", "planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
 
 
 def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
@@ -251,9 +251,10 @@ def test_jita_volume_is_a_thirty_day_average():
     assert pj.daily_average(rows) == 100.0 and pj.daily_average([]) == 0.0
 
 
-def test_one_strip_leads_round_the_workspace_and_manufacturing_keeps_its_place(client, seeded):
-    """The side menu has Overview, Build and Manufacturing (Planner is folded into Build);
-    every page of the workspace carries the same strip, with its own entry filled."""
+def test_one_strip_leads_round_the_workspace_and_the_old_pages_are_folded_into_build(client, seeded):
+    """The side menu has Overview and Build (Planner and Manufacturing are folded into Build,
+    and still answer at their addresses); every page of the workspace carries the same
+    strip, with its own entry filled."""
     for url, me in (("/industry/overview", "/industry/overview"), ("/industry/build/plan", "/industry/build"),
                     ("/industry/planner/reactions", "/industry/planner/reactions"), ("/industry/invention", "/industry/invention"),
                     ("/industry/planner/window", "/industry/planner/window"), ("/industry/planner/finder", "/industry/planner/finder"),
@@ -261,7 +262,7 @@ def test_one_strip_leads_round_the_workspace_and_manufacturing_keeps_its_place(c
         page = client.get(url).text
         assert f'href="{me}" aria-pressed="true"' in page, url
         assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 6, url
-        assert 'href="/industry/manufacturing"' in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
+        assert 'data-tip="Manufacturing"' not in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
 
 
 def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, monkeypatch):
@@ -1127,3 +1128,60 @@ def test_isk_tied_up_runs_from_the_first_purchase_to_the_sale(client, seeded, mo
     assert planner.tied_up(res, [], res.profit) is None and planner.tied_up(res, waves, None)["per_day"] is None
     page = client.get("/industry/build/sell").text
     assert 'id="bw-tied"' in page and "at the peak" in page and "a day</i>" in page and page.count('class="bw-tied"') == 1
+
+
+def test_settings_and_prices_have_their_own_pages_in_the_new_look(client, seeded, monkeypatch):
+    """Everything the Manufacturing page's Settings and Prices tabs held is on two pages of
+    the Build workspace, posting to the same actions and coming back to where it was saved."""
+    from sqlalchemy import select
+    from app.models import MfgStructure
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/build/settings").text
+    # Defaults: every field the save expects is in the one form (a partial post would reset the rest).
+    for name in ("me", "te", "capital_me", "capital_te", "reaction_runs", "reaction_split_days", "mfg_split_days",
+                 "slot_reserve_shown", "slot_reserve", "hubs", "build_hub", "reaction_hub"):
+        assert f'name="{name}"' in page, name
+    assert 'id="settings-form"' in page and page.count('form="settings-form" name="idx_') >= 2      # index overrides ride with it
+    # Prices and fees: categories, rules, shipping, yields, the automatic choices, markets.
+    for name in ("cs_minerals", "never_build", "fixed_buy", "imp_m3", "imp_coll", "imp_disc", "export_same", "exp_m3",
+                 "decompress_yield", "alchemy_yield", "auto_compressed_gas", "auto_unrefined", "auto_fountain",
+                 "buy_order_fee", "mk_name_0", "mk_broker_0", "mk_tax_0", "home_market"):
+        assert f'name="{name}"' in page, name
+    # Hubs: the structures added for the build, each with its own form, pins, rigs, tax and cover.
+    sid = seeded.scalars(select(MfgStructure.structure_id)).first()
+    assert f'action="/industry/manufacturing/structures/{sid}"' in page and 'name="pin"' in page and 'name="me_rig"' in page
+    assert 'name="families"' in page and 'action="/industry/manufacturing/structures/add"' in page
+    assert 'action="/industry/manufacturing/hubs/planning"' in page and 'action="/industry/manufacturing/hubs/supers"' in page
+    assert page.count('action="/industry/manufacturing/refresh"') == 2
+    # Saving from the page comes back to it, and the values hold.
+    ref = {"referer": "http://testserver/industry/build/settings"}
+    r = client.post("/industry/manufacturing/settings", headers=ref, data={
+        "csrf": csrf, "me": "9", "te": "18", "capital_me": "8", "capital_te": "16", "reaction_runs": "500", "reaction_split_days": "",
+        "mfg_split_days": "2", "slot_reserve_shown": "1", "hubs": "AC2E-3\nR3W-XU", "build_hub": "AC2E-3", "reaction_hub": "AC2E-3"})
+    assert str(r.url).endswith("/industry/build/settings") and 'name="me" value="9"' in r.text and 'name="reaction_runs" value="500"' in r.text
+    seeded.expire_all()
+    s = mfg.settings(seeded)
+    assert (s["me"], s["te"], s["capital_me"], s["reaction_runs"], s["mfg_split_days"]) == (9, 18, 8, 500, 2) and not s["slot_reserve"]
+    r = client.post("/industry/manufacturing/settings/prices", headers=ref, data={"csrf": csrf, "auto_fountain": "0", "cs_minerals": "sell"})
+    assert str(r.url).endswith("/industry/build/settings")
+    seeded.expire_all()
+    s = mfg.settings(seeded)
+    assert s["auto_fountain"] is False and s["cat_sources"]["minerals"] == "sell" and s["me"] == 9      # a prices save leaves the defaults alone
+    r = client.post(f"/industry/manufacturing/structures/{sid}", headers=ref, data={"csrf": csrf, "families_sent": "1", "me_rig": "t2", "te_rig": "t1", "research_rig": "none", "tax": "1.5", "families": "ships"})
+    assert str(r.url).endswith("/industry/build/settings")
+    seeded.expire_all()
+    row = seeded.get(MfgStructure, sid)
+    assert (row.me_rig, row.te_rig, row.tax) == ("t2", "t1", 1.5) and mfg.families(row) == {"ships"}
+    # Prices: what the build is priced at, what its products count at, and prices typed by hand.
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.1b"})
+    page = client.get("/industry/build/prices").text
+    assert 'id="price-used"' in page and "Tritanium" in page and 'id="price-sell"' in page and 'id="price-hand"' in page
+    assert "3.10B" in page and "3.00B" in page                                                # the newest counts; the earlier one is listed
+    r = client.post("/industry/manufacturing/note/undo", headers={"referer": "http://testserver/industry/build/prices"},
+                    data={"csrf": csrf, "kind": "sell", "type_id": HULL})
+    assert str(r.url).endswith("/industry/build/prices") and "3.00B" in r.text and "3.10B" not in r.text
+    # The Build page's own links lead here, not to the old page.
+    head = client.get("/industry/build/plan").text
+    assert 'href="/industry/build/settings"' in head and 'href="/industry/build/prices"' in head and "manufacturing?tab=" not in head

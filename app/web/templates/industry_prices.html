@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/planner_nav.html" import planner_nav %}
+{% from "partials/build/_macros.html" import ic with context %}
+{% block title %}Prices · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/settings-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{% macro each(x) %}{{ '{:,.2f}'.format(x) if x < 1000 else x | isk }}{% endmacro %}
+<div class="ore-hud pl bw st" id="live">
+<header class="ore-head"><h1>Prices</h1><span class="ore-sub">what this build is priced at</span>
+  <span class="ore-r">{{ planner_nav('workspace') }}<a class="ore-chip" href="/industry/build/buy">Back to the build</a><a class="ore-chip dim" href="/industry/build/settings#st-buying">Price rules</a></span></header>
+
+<section class="ore-panel" id="price-used">
+  <div class="pl-th"><h2>Prices in this build</h2>{% if used %}<i class="hv-pill">{{ used | length }} items</i>{% set fb = used | selectattr('fallback') | list %}{% if fb %}<i class="hv-pill hv-pill-front">{{ fb | length }} on a fallback</i>{% endif %}{% endif %}</div>
+  {% if used %}
+  <table class="ore-t sortable" data-sort-key="build-prices-used">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Category</th><th data-sort="text">Priced at</th>
+      <th class="num" data-sort="num">Jita buy</th><th class="num" data-sort="num">Jita sell</th><th class="num" data-sort="num">Shipping</th><th class="num" data-sort="num">Used price</th>
+      <th class="num" data-sort="num">Quantity</th><th class="num" data-sort="num" data-default="desc">Value</th><th class="num" data-sort="num">Jita read</th></tr></thead>
+    <tbody>{% for r in used %}
+      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span>{% if r.made %} <i class="hv-pill hv-pill-front" {{ tc('Bought', [['Made in the game', 'bought for this build', '']]) }}>Bought</i>{% endif %}</td>
+        <td class="dim" data-v="{{ r.category }}">{{ r.category }}</td>
+        <td data-v="{{ r.short }}"><span {{ tc('Priced at', [[r.source, '', '']]) }}>{{ r.short }}</span>{% if r.fallback %} <i class="hv-pill hv-pill-front">Fallback</i>{% endif %}</td>
+        <td class="num {{ 'dim' if not r.jbv }}" data-v="{{ r.jbv or 0 }}">{{ each(r.jbv) if r.jbv else '—' }}</td>
+        <td class="num {{ 'dim' if not r.jsv }}" data-v="{{ r.jsv or 0 }}">{{ each(r.jsv) if r.jsv else '—' }}</td>
+        <td class="num dim" data-v="{{ r.ship }}">{{ each(r.ship) if r.ship else '—' }}</td>
+        <td class="num" data-v="{{ r.price }}"><b>{{ each(r.price) }}</b></td>
+        <td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td>
+        <td class="num" data-v="{{ r.qty * r.price }}">{{ (r.qty * r.price) | isk }}</td>
+        <td class="num dim" data-v="{{ r.updated.timestamp() if r.updated else 0 }}">{{ r.updated | delta(now) if r.updated else 'never' }}</td></tr>{% endfor %}
+    </tbody></table>
+  {% else %}<span class="ore-empty">Nothing on the build list</span>{% endif %}
+</section>
+
+{% if selling %}
+<section class="ore-panel" id="price-sell">
+  <div class="pl-th"><h2>Selling</h2><i class="hv-pill" {{ tc('Counted at', [['Markets', 'the better of Fountain and Jita', 'after fees and shipping'], ['Contracts', 'your price', 'no fees']]) }}>{{ selling | length }} product{{ 's' if selling | length != 1 }}</i></div>
+  <table class="ore-t sortable" data-sort-key="build-prices-sell">
+    <thead><tr><th data-sort="text">Product</th><th data-sort="text">Source</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">Market</th><th class="num" data-sort="num">Fees %</th><th class="num" data-sort="num">Export</th><th class="num" data-sort="num" data-default="desc">Net each</th></tr></thead>
+    <tbody>{% for r in selling %}
+      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} {{ r.name }}</td><td class="dim" data-v="{{ r.source }}">{{ r.source }}</td>
+        <td class="num" data-v="{{ r.gross or 0 }}">{{ r.gross | isk if r.gross else '—' }}</td><td class="num dim" data-v="{{ r.market or 0 }}">{{ r.market | isk if r.market else '—' }}</td>
+        <td class="num dim" data-v="{{ r.fee_pct }}">{{ '%.2f' | format(r.fee_pct) }}</td><td class="num dim" data-v="{{ r.export or 0 }}">{{ r.export | isk if r.export else '—' }}</td>
+        <td class="num" data-v="{{ r.net or 0 }}"><b>{{ r.net | isk if r.net else '—' }}</b></td></tr>{% endfor %}
+    </tbody></table>
+</section>
+{% endif %}
+
+<section class="ore-panel" id="price-hand">
+  <div class="pl-th"><h2>Set by hand</h2><i class="hv-pill" {{ tc('Prices you typed', [['The newest', 'counts', ''], ['Save', 'corrects it', ''], ['Undo', 'drops it', 'the one before counts again'], ['Purge', 'wipes the item', '']]) }}>{{ hand | length }} price{{ 's' if hand | length != 1 }}</i></div>
+  {% if hand %}
+  <table class="ore-t sortable" data-sort-key="build-prices-hand">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">What</th><th class="num" data-sort="num">Price</th><th data-sort="text">Set</th><th data-sort="text">Earlier</th><th data-nosort></th></tr></thead>
+    <tbody>{% for r in hand %}
+      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} {{ r.name }}</td>
+        <td class="dim" data-v="{{ r.kind }}">{{ 'Sells for' if r.kind == 'sell' else 'Copy cost a run' }}</td>
+        <td class="num" data-v="{{ r.note.value }}"><b>{{ r.note.value | isk }}</b>{% if r.note.note %} <small class="st-kind">{{ r.note.note }}</small>{% endif %}</td>
+        <td class="dim" data-v="{{ r.note.set_at.timestamp() if r.note.set_at else 0 }}">{{ r.note.set_at | delta(now) }}</td>
+        <td class="dim" data-v="{{ r.history | length }}">{% for h in r.history[1:] %}<span data-tip="{{ h.set_at | dt }}{% if h.note %} · {{ h.note }}{% endif %}">{{ h.value | isk if h.value else 'market' }}</span>{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</td>
+        <td class="num st-hand">
+          <form method="post" action="/industry/manufacturing/note" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ r.kind }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="back" value="prices">
+            <input class="pl-n pl-n-w" name="value" value="{{ '{:,.0f}'.format(r.note.value) }}" aria-label="New price"><button class="ore-chip">Save</button></form>
+          <form method="post" action="/industry/manufacturing/note/undo" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ r.kind }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><button class="ore-chip dim">Undo</button></form>
+          <form method="post" action="/industry/manufacturing/note/purge" class="pl-inline" data-ask="Delete every price set for this item?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ r.kind }}"><input type="hidden" name="type_id" value="{{ r.type_id }}"><button class="ore-chip dim">Purge</button></form></td></tr>{% endfor %}
+    </tbody></table>
+  {% else %}<span class="ore-empty">Nothing set by hand</span>{% endif %}
+</section>
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+<script src="/static/planner.js?v={{ ASSET_V }}"></script>
+{% endblock %}

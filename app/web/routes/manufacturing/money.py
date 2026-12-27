@@ -150,6 +150,8 @@ def _price_list(db: Session, s: dict) -> dict:
             out["used"].append({"type_id": t, "name": res.names.get(t, str(t)), "made": t in rec,
                                 "category": labels.get(d.get("category"), "Everything else"),
                                 "short": d.get("short", ""), "source": d.get("source", ""),
+                                # no market price was found: CCP's average, or nothing, stands in
+                                "fallback": "no " in (d.get("source") or "") or "CCP" in (d.get("source") or ""),
                                 "base": d.get("base"), "ship": d.get("ship") or 0, "price": res.price[t],
                                 "jbv": m.jita_buy if m else None, "jsv": m.jita_sell if m else None,
                                 "updated": m.updated_at if m else None,

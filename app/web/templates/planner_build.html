@@ -13,7 +13,7 @@
 {% include "partials/build/started.html" %}
 {% include "partials/build/past.html" %}
 
-{% if not sde.blueprints %}<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/manufacturing?tab=settings">Settings</a></div>{% else %}
+{% if not sde.blueprints %}<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>{% else %}
 {{ add_form() }}
 
 {% include "partials/build/targets.html" %}

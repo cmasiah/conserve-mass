@@ -1,0 +1,30 @@
+/* Industry > Build > Settings and Prices: forms in the look of the Build page. */
+.ore-hud .st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .7rem 1rem; align-items: end; }
+.ore-hud .st-grid .ore-f { min-width: 0; }
+.ore-hud .st-grid input, .ore-hud .st-grid select { width: 100%; }
+.ore-hud .st-grid .ore-check input { width: auto; }
+.ore-hud .st-wide { grid-column: 1 / -1; }
+.ore-hud .st-gap { margin-top: .8rem; }
+.ore-hud.st textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .45rem .6rem; font: inherit; font-size: .9rem; width: 100%; resize: vertical; }
+.ore-hud.st textarea:focus { outline: none; border-color: var(--amber); }
+.ore-hud.st .ore-panel h3 { margin: 1rem 0 .5rem; }
+.ore-hud.st .ore-t select { padding: .25rem .4rem; font-size: .85rem; }
+.ore-hud.st .ore-chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
+.ore-hud .st-ship.exp-same .st-exp { display: none; }
+.ore-hud .pl-g.st-data span { white-space: normal; overflow: visible; }
+.ore-hud .st-hits { display: flex; flex-wrap: wrap; gap: .3rem; }
+.ore-hud .st-markets input { width: 100%; }
+.ore-hud .st-markets td.num input { width: 5.5rem; text-align: right; }
+.ore-hud .st-markets tr.add-row input { border-style: dashed; }
+/* Hubs: one panel each, its switches and indices in the head, its structures under it. */
+.ore-hud .st-hubs-h { margin-top: 1.2rem; }
+.ore-hud .st-hub .pl-th .ore-f.st-idx { flex-direction: row; align-items: center; gap: .4rem; min-width: 0; }
+.ore-hud .st-structs td { vertical-align: top; }
+.ore-hud .st-structs td > b { display: block; }
+.ore-hud .st-kind { display: block; color: var(--steel); font-size: .8rem; }
+.ore-hud .st-fams { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .25rem .8rem; padding: .4rem 0; min-width: 12rem; }
+.ore-hud .st-fams .ore-check { text-transform: none; letter-spacing: 0; font: inherit; font-size: .85rem; }
+.ore-hud .st-add { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .6rem; }
+.ore-hud .st-describe > .st-add { margin: .4rem 0 0; }
+.ore-hud .st-hand { white-space: nowrap; }
+.ore-hud .st-hand form + form { margin-left: .3rem; }

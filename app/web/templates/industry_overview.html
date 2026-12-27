@@ -59,7 +59,7 @@
       <i class="hv-pill">Install</i><span>{{ b.p.pct }}% · {{ b.name }}</span><a class="ore-chip" href="/industry/build/build">Build</a></div>{% endfor %}
     {% if short_targets %}<div class="pl-g"><i class="hv-pill hv-pill-front">Restock</i><span>{{ short_targets | length }} item{{ 's' if short_targets | length != 1 }} under what you keep</span><a class="ore-chip" href="/industry/build/buy">Buy</a></div>{% endif %}
     {% if fee.jobs and fee.off_pct | abs > 2 %}<div class="pl-g" {{ tc('Fee check', [['Jobs', fee.jobs, ''], ['Paid', fee.paid | isk, ''], ['Predicted', fee.predicted | isk, '']]) }}>
-      <i class="hv-pill hv-pill-cap">Fees</i><span>Predicted fees are {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }} what the game charged</span><a class="ore-chip" href="/industry/manufacturing?tab=settings">Settings</a></div>{% endif %}
+      <i class="hv-pill hv-pill-cap">Fees</i><span>Predicted fees are {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }} what the game charged</span><a class="ore-chip" href="/industry/build/settings">Settings</a></div>{% endif %}
   </div>
 </section>
 
