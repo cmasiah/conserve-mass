@@ -15,7 +15,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BASE, BUILD_KEYS, _back, _mine
+from app.web.routes.manufacturing._common import BASE, BUILD_KEYS, _back, _int, _mine
 
 router = APIRouter()
 
@@ -41,6 +41,32 @@ def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
     row = mfg.draft(db)
     data = mfg.project_data(row)
     data["haul_hidden"] = hidden == "1"
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="haul")
+
+
+@router.post("/haul/buy")
+async def haul_buy(request: Request, db: Session = Depends(get_db)):
+    """Buy instead of hauling: leave these items where they are (one place) and buy that much
+    more, or (on=0) count them again. Kept with the build, per item and place."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    site = _int(form.get("site_id"))
+    types = {v for v in (_int(x) for x in form.getlist("type_id")) if v}
+    if not site or not types:
+        return _back(request, anchor="haul")
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    chosen = {str(t): [int(x) for x in v] for t, v in (data.get("no_haul") or {}).items()}
+    for t in types:
+        at = set(chosen.get(str(t), []))
+        (at.add if str(form.get("on", "1")) == "1" else at.discard)(site)
+        if at:
+            chosen[str(t)] = sorted(at)
+        else:
+            chosen.pop(str(t), None)
+    data["no_haul"] = chosen
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="haul")
@@ -343,13 +369,16 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db))
 
 @router.post("/hubs")
 def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
-             reaction_hub: str = Form(""), db: Session = Depends(get_db)):
-    """Where this build's jobs run."""
+             reaction_hub: str = Form(""), all_here: str = Form(""), db: Session = Depends(get_db)):
+    """Where this build's jobs run. all_here: every item is built in the build system again
+    (the moves to other hubs are undone), for "build it all in this hub"."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
     data = mfg.project_data(row)
-    if build_hub:
+    if build_hub and build_hub in {h.name for h in mfg.hub_systems(db)}:
         data["build_hub"] = build_hub
+        if all_here:
+            data["build_in"] = {}
     if reaction_hub:
         data["reaction_hub"] = reaction_hub
     mfg.save_project_data(row, data)

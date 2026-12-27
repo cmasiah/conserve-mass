@@ -21,7 +21,7 @@ import asyncio
 import json
 from time import perf_counter
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetching
+from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetch_home_orders, fetching
 from app.web.routes.manufacturing.money import _money, _money_market, _money_production, _price_ctx, _price_list, _shop_sections, _small_jobs
 from app.web.routes.manufacturing.plan import _build_order, _buy_list, _buy_rows, _finals, _job_sheet, _picks, _plan_view, _prefer, _tree, scale_check
 
@@ -201,7 +201,9 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["bp_small"] = _small_jobs(res, int(s.get("reaction_runs") or 250),
                                     {r["type_id"] for r in data["rows"] if r.get("kind") == "capital" and not r.get("bpo")})
         lap("handover")
-        cmp_rows = mfg.hub_compare(db, res, data)
+        flows = mfg.hub_flows(db, res, data)
+        cmp_rows = mfg.hub_compare(db, res, data, flows)
+        ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
         ctx["hub_cmp"] = {c["type_id"]: c for c in cmp_rows}
         ctx["plan_view"] = _plan_view(res, ctx["slots"], ctx["build_order"], ctx["hub_cmp"], mfg.recipes(db),
                                       _picks(data, s),
@@ -213,14 +215,17 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["sprint"] = []
         where = []
         for c in cmp_rows:
-            if not (c["best"] or c["plan"] or c["moved"]):
+            if not (c["best"] or c["plan"] or c["moved"] or c["eaten"]):
                 continue
             home = c.get("home")
+            # Savings are after the jump fuel for carrying the inputs there and the result back.
             r = {"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "made": c["made"],
-                 "now": c["best"], "now_save": -c["best"]["delta"] if c["best"] else 0.0, "plan": c["plan"],
+                 "now": c["best"], "now_save": -c["best"]["net"] if c["best"] else 0.0, "plan": c["plan"],
+                 "eaten": c["eaten"] if not c["moved"] else None,
                  "moved": hub_names.get(c["moved"]) if c["moved"] else None,
                  "home_name": home["name"] if home else "",
-                 "moved_save": max(0.0, home["delta"]) if (c["moved"] and home) else 0.0}
+                 "moved_save": max(0.0, home["net"]) if (c["moved"] and home) else 0.0,
+                 "moved_cost": max(0.0, -home["net"]) if (c["moved"] and home) else 0.0}
             if c["plan"]:
                 per_run = c["made"] / c["runs"] if c["runs"] else 1
                 units = c["plan"]["runs_30d"] * per_run
@@ -300,7 +305,7 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
-        _fetch_once(loop, "home", {r["type_id"] for r in data["rows"]}, lambda mine: market_svc.refresh_home_market(mine))
+        fetch_home_orders(loop, db, ctx["res"], s)
     out = render(request, "manufacturing.html", **ctx)
     lap("render")
     return lap.onto(out)

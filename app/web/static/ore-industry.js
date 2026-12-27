@@ -57,8 +57,14 @@
     if (b) { tag = b.dataset.tag || ''; applyFilters(); return; }
     const c = e.target.closest('[data-copy]');
     if (c) {
-      const text = c.dataset.copy || c.textContent.trim();
-      const done = () => { const p = document.createElement('span'); p.className = 'ore-copied'; p.textContent = 'COPIED'; c.appendChild(p); setTimeout(() => p.remove(), 1200); };
+      const flash = c.querySelector('.ore-copied');           // never copy the COPIED mark itself
+      const text = c.dataset.copy || (flash ? c.textContent.replace(flash.textContent, '') : c.textContent).trim();
+      // one COPIED at a time, however often and wherever you click
+      const done = () => {
+        document.querySelectorAll('.ore-copied').forEach(x => x.remove());
+        const p = document.createElement('span'); p.className = 'ore-copied'; p.textContent = 'COPIED';
+        c.appendChild(p); setTimeout(() => p.remove(), 1200);
+      };
       window.cmassCopy(text).then((ok) => (ok ? done() : toast('Copy failed')));
     }
   });

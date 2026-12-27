@@ -5,11 +5,13 @@
   the right kind (manufacturing or reactions).
 - Job time uses that character's own skills (Industry, Advanced Industry, Reactions, the
   Tech II science skills) and time implants ('Beancounter' hardwirings).
-- Jobs run in stages: everything deepest in the tree first (reactions, then components,
-  then the items on the build list), because a stage needs the one below it finished.
-  Inside a stage the longest jobs are placed first, each in the slot that frees up soonest
-  for it (a good, simple schedule; not a perfect one). Faster characters (time implants,
-  better skills) finish long jobs soonest, so they get them.
+- Jobs are placed level by level, deepest in the tree first (reactions, then components,
+  then the items on the build list), so what feeds a job is placed before it. A job starts
+  when its OWN inputs are made and a slot is free: it does not wait for the rest of the
+  level under it. Inside a level the jobs that can start soonest come first, then the
+  longest, each in the slot that ends it soonest (a good, simple schedule; not a perfect
+  one). Faster characters (time implants, better skills) finish long jobs soonest, so they
+  get them.
 - Home-corp characters come first: someone outside it only gets a job when that finishes
   well ahead of the best home-corp slot.
 - One slot per character is kept free (a setting): it only takes a job that's done within
@@ -88,7 +90,7 @@ class Builder:
 class SlotPlan:
     builders: list[Builder]
     left_out: list[Character]
-    stages: list[dict]                       # {depth, label, seconds, jobs}
+    stages: list[dict]                       # {depth, label, seconds, start, end, jobs}; levels overlap in time
     unassigned: list[dict]                   # jobs nobody can run, with why
     total_seconds: float
     floor_seconds: float                     # longest single job per stage: no slot count beats it
@@ -219,7 +221,13 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
     stages: list[dict] = []
     unassigned: list[dict] = []
     total = floor = 0.0
-    for depth in sorted({st.depth for st in plan.steps}, reverse=True):
+    # Every time below is seconds from now. A slot is free from the start, or from when the
+    # job running in it ends; it stays taken until the last job planned into it ends.
+    for b in bs:
+        b.lanes = {c: [0.0] * n + [max(0.0, f) for f in b.frees.get(c, ())] for c, n in b.slots.items()}
+    made_here = {st.type_id for st in plan.steps}
+    done_at: dict[int, float] = {}            # item -> when the last job making it ends
+    for depth in sorted({st.depth for st in plan.steps}, reverse=True):   # what feeds a job is planned before it
         steps = [st for st in plan.steps if st.depth == depth]
         jobs = []
         for st in steps:
@@ -227,21 +235,22 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             science = ([skill_names.get(s, "") for s in req if skill_names.get(s, "") not in BASE_SKILLS]
                        if st.type_id in t2 and st.recipe.activity == "manufacturing" else [])
             waits = (ready or {}).get(st.type_id) or []
+            # A job starts when ITS OWN inputs are made, not when the whole level under it
+            # is: a component that takes no reaction does not wait for the reactions.
+            after = max((done_at.get(m, 0.0) for m in st.materials if m in made_here and m != st.type_id), default=0.0)
             for k, runs in enumerate(st.jobs):
                 base = calc.job_time(st.recipe.time, runs, st.recipe.activity, st.te, st.facility, 1.0)
                 jobs.append({"step": st, "runs": runs, "base": base, "req": req, "science": science,
-                             "wait": waits[k] if k < len(waits) else 0.0,
+                             "wait": waits[k] if k < len(waits) else 0.0, "after": after,
                              "name": names.get(st.type_id, f"Type {st.type_id}")})
-        jobs.sort(key=lambda j: (j["wait"], -j["base"]))      # ready first, then longest first
-        for b in bs:                          # every slot is free at the start of a stage
-            # Free slots, then the busy ones from when their job ends (counted from this stage).
-            b.lanes = {c: [0.0] * n + [max(0.0, f - total) for f in b.frees.get(c, ())] for c, n in b.slots.items()}
+        jobs.sort(key=lambda j: (max(j["wait"], j["after"]), -j["base"]))      # ready first, then longest first
         longest = 0.0
+        first = last = None                   # this level's first start and last end
         for j in jobs:
             st = j["step"]
             cat = CATEGORY[st.recipe.activity]
-            # Not before its parts from running jobs are out (counted from this stage's start).
-            nb = max(0.0, j["wait"] - total)
+            # Not before its parts are made here, or out of the jobs already running.
+            nb = max(j["wait"], j["after"])
             best = None
             opts = []                     # (score, end, builder, lane, seconds, kept-free lane?)
             for b in bs:
@@ -258,7 +267,7 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 if r is not None:
                     end = max(b.lanes[cat][r], nb) + secs
                     opts.append((end + penalty, end, b, r, secs, True))
-            usable = [o for o in opts if not o[5] or total + o[1] <= RESERVE_HOURS * 3600]
+            usable = [o for o in opts if not o[5] or o[1] <= RESERVE_HOURS * 3600]
             if not any(not o[5] for o in opts):
                 usable = opts             # only kept-free slots can run it: use them
             if usable:
@@ -282,19 +291,23 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             longest = max(longest, secs)
             start = end - secs
             b.lanes[cat][i] = end
+            first = start if first is None else min(first, start)
+            last = end if last is None else max(last, end)
+            done_at[st.type_id] = max(done_at.get(st.type_id, 0.0), end)
             b.jobs.append({"name": j["name"], "type_id": st.type_id, "runs": j["runs"],
-                           "seconds": secs, "stage": depth, "start": total + start, "wait": j["wait"],
-                           "end": total + end, "activity": st.recipe.activity,
+                           "seconds": secs, "stage": depth, "start": start, "wait": j["wait"],
+                           "end": end, "activity": st.recipe.activity,
                            "faster": 1 - secs / v_secs if v_secs else 0, "kept": j.get("kept", False),
                            "stocked": b.character.character_id in set((prefer or {}).get(st.type_id, ()))})
-        length = max((max(ls) for b in bs for ls in b.lanes.values() if ls), default=0.0)
+        length = (last - first) if first is not None else 0.0
         acts = {st.recipe.activity for st in steps}
         label = ("Build list" if depth == 0 else
                  "Reactions" if acts == {"reaction"} else
                  "Components" if acts == {"manufacturing"} else "Components & reactions")
         stages.append({"depth": depth, "label": label, "seconds": length, "jobs": len(jobs),
+                       "start": first or 0.0, "end": last or 0.0,       # levels overlap: each has its own span
                        "items": sorted({names.get(st.type_id, str(st.type_id)) for st in steps})})
-        total += length
+        total = max(total, last or 0.0)
         floor += longest
     can_do = {st.type_id: [b.character.character_id for b in bs
                            if b.can(reqs.get((st.recipe.blueprint_type_id, st.recipe.activity), {}))

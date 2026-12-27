@@ -160,6 +160,23 @@ def job_time(base_seconds: int, runs: int, activity: str, te: int, fac: Facility
             * (1 - fac.rig_te("manufacturing")) * skill_multiplier)
 
 
+# The pilot a plan assumes when it has no character to go by: every industry skill at 5.
+PLAN_SKILLS = {"Industry": 5, "Advanced Industry": 5, "Reactions": 5}
+PLAN_SCIENCE_LEVEL = 5
+
+
+def planned_time(recipe: "Recipe", runs: int, te: int, fac: Facility, levels: dict[str, int] | None = None) -> float:
+    """How long one job of `runs` runs for the pilot the plan assumes (PLAN_SKILLS, or the
+    levels given). The one place a job's planned length is worked out: the split into
+    jobs, the lengths shown, the hub comparison and the job planners all use it. A Tech II
+    job also gets its science skills (recipe.science of them, at 5). TE only counts for
+    manufacturing. The slot plan times each job again for the character who runs it."""
+    mult = skill_multiplier(recipe.activity, PLAN_SKILLS if levels is None else levels)
+    if recipe.activity == "manufacturing":
+        mult *= (1 - 0.01 * PLAN_SCIENCE_LEVEL) ** recipe.science
+    return job_time(recipe.time, runs, recipe.activity, te if recipe.activity == "manufacturing" else 0, fac, mult)
+
+
 def skill_multiplier(activity: str, levels: dict[str, int], science: list[str] | None = None) -> float:
     """Character skills on job time. Manufacturing: Industry 4%/level, Advanced Industry
     3%/level, and for Tech II each required science skill 1%/level. Reactions: 4%/level."""
@@ -251,6 +268,7 @@ class Recipe:
     time: int = 0                    # seconds per run
     max_runs: int = 1                # runs per copy (maxProductionLimit)
     family: str = ""                 # rig family the product falls in
+    science: int = 0                 # Tech II: the science skills the job asks for (each cuts 1% of its time a level)
 
 
 @dataclass
@@ -320,8 +338,7 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     themselves; whatever they cover isn't made or bought.
     """
     default = default or Settings()
-    levels = skills if skills is not None else {"Industry": 5, "Advanced Industry": 5, "Reactions": 5}
-    skill_mult = {a: skill_multiplier(a, levels) for a in ("manufacturing", "reaction")}
+    levels = skills if skills is not None else PLAN_SKILLS
     out = Plan()
     demand: dict[int, int] = {}
     depth: dict[int, int] = {}
@@ -356,8 +373,7 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
         # runs are spread evenly over as many jobs as that takes (more jobs, so more slots).
         limit = float((split_days or {}).get(recipe.activity) or 0) * 86400
         if limit > 0 and runs > 1:
-            one = job_time(recipe.time, 1, recipe.activity, s.te if recipe.activity == "manufacturing" else 0,
-                           fac, skill_mult[recipe.activity])
+            one = planned_time(recipe, 1, s.te, fac, levels)
             need = math.ceil(runs * one / limit) if one > 0 else 1
             if need > len(jobs):
                 jobs = split_balanced(runs, need)
@@ -368,8 +384,7 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
         step = Step(type_id, recipe, units, runs, jobs, s.me if recipe.activity == "manufacturing" else 0,
                     s.te if recipe.activity == "manufacturing" else 0, s.bpo, mod, mats, fac,
                     runs * recipe.units_per_run - units, value, fac_fee,
-                    sum(job_time(recipe.time, r, recipe.activity, s.te, fac,
-                                 skill_mult[recipe.activity]) for r in jobs),
+                    sum(planned_time(recipe, r, s.te, fac, levels) for r in jobs),
                     rounding_waste(recipe.materials, jobs, mod, price),
                     breakpoints(recipe.materials, runs, per_job, mod, price,
                                 max_marginal_pct=100.0 if row is not None else 50.0), row, level)

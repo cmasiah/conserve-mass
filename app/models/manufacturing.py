@@ -211,6 +211,18 @@ class SdeTypeMaterial(Base):
     quantity: Mapped[int] = mapped_column(Integer)
 
 
+class HomeDepth(Base):
+    """The sell orders for an item in the home market (manufacturing's Fountain market):
+    price and volume, cheapest first, to price buying a build's materials there. An item
+    looked up and not for sale there has an empty list."""
+    __tablename__ = "home_depth"
+
+    location_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    levels: Mapped[str] = mapped_column(Text, default="[]")      # JSON [[price, volume], ...]
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class MarketDepth(Base):
     """The cheapest Jita 4-4 sell orders for an item (price, volume), cheapest first, to
     price buying a large quantity."""

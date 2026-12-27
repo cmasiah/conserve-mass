@@ -1130,7 +1130,8 @@ def test_tree_marks_lines_stock_covers_as_no_action(client, seeded, monkeypatch)
     m = _money(res, data)
     assert m["total"] == pytest.approx(res.total_before) and m["profit"] == pytest.approx(res.profit)
     assert m["per_unit"]["cost"] == pytest.approx(res.total_before / 2)
-    assert [c[0] for c in m["costs"]] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies"]
+    assert [c[0] for c in m["costs"]] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies",
+                                          "Jump fuel"]
 
 
 def test_original_runs_all_hulls_in_one_job_and_saves_materials(client, seeded, monkeypatch):
@@ -1334,6 +1335,234 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     seeded.commit()
     page = client.get("/industry/manufacturing").text
     assert "R3W-XU has no structure marked for" in page and "#hub-30000002" in page
+
+
+LY = 9_460_730_472_580_800
+
+
+def _jump_freighter(seeded, ly=3.0):
+    """R3W-XU sits `ly` light years from AC2E-3, and one pilot flies a jump freighter between
+    them: 10 LY range, 3,000 isotopes a light year on the bare hull (2,325 on three
+    economizers), 125,000 m3 bare and 257,836 m3 on three ORE expanders with the economizers
+    in the hold. Isotopes cost 800 ISK. So one round trip, out full and back light, burns
+    9,000 + 6,975 isotopes: 12.78m ISK."""
+    from app.models import Character, CharacterSkill, EntityName, JumpPilot, MapSystem
+    from app.services import jump, mfg_haul
+    seeded.get(MapSystem, 30000002).x = ly * LY
+    seeded.add(Character(character_id=77, name="Hauler"))
+    for sid, name, lvl in [(21611, "Jump Drive Calibration", 5), (21610, "Jump Fuel Conservation", 5),
+                           (29029, "Jump Freighters", 4), (20528, "Minmatar Freighter", 5), (28846, "Nomad", 0)]:
+        seeded.add(EntityName(entity_id=sid, name=name, category="inventory_type"))
+        if lvl:
+            seeded.add(CharacterSkill(character_id=77, skill_id=sid, trained_level=lvl, active_level=lvl))
+    jump._set_json(seeded, "jump:ship:28846", {"name": "Nomad", "range": 5.0, "fuel": 10000, "fuel_type": 17889,
+                                               "cargo": 100000})
+    jump._set_json(seeded, "jump:isotope_prices", {"at": 4e9, "prices": {"17889": 800.0}})
+    seeded.add(JumpPilot(character_id=77, ship_type_id=28846))
+    seeded.commit()
+    jump._GRAPHS.clear()
+    mfg_haul.clear_routes()
+
+
+def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded, monkeypatch):
+    """A cheaper hub is only cheaper once the jump freighter fuel is paid: anything over a
+    blockade runner's hold flies there on ORE expanders and back on economizers. Moving the
+    hull alone drags every part across; building it all there only moves the minerals."""
+    from sqlalchemy import update
+    from app.models import AssetWatch, CostIndex, Location, MfgStructure, SdeType
+    from app.services import mfg, mfg_haul
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "R3W-XU", "kind": "Sotiyo"})
+    seeded.get(CostIndex, (30000002, "manufacturing")).cost_index = 0.01      # R3W: cheaper jobs
+    seeded.get(SdeType, PART).packaged_volume = 10_000                        # big enough that 20 need a jump freighter
+    seeded.commit()
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        return mfg.compute(seeded, data), data
+    # No jump pilot: nothing can be priced, so the fee saving stands alone (as before).
+    res, data = now()
+    hull = next(c for c in mfg.hub_compare(seeded, res, data) if c["type_id"] == HULL)
+    there = next(o for o in hull["options"] if o["name"] == "R3W-XU")
+    assert there["haul"] is None and there["net"] == there["delta"] < 0 and hull["best"]["name"] == "R3W-XU"
+    assert there["haul_m3"] == pytest.approx(200_000 + 1898 * 0.01)            # 20 parts and the hull's own minerals
+
+    _jump_freighter(seeded)
+    t = mfg_haul.trip(seeded, 30000001, 30000002)
+    assert (t.ly, t.jumps, t.full_fuel, t.econ_fuel) == (3.0, 1, 9000, 6975) and t.price == 800
+    assert t.bare_m3 == 125_000 and t.hold_m3 == pytest.approx(100_000 * 1.25 * 1.29 ** 3 - 3 * 3500)
+    trip = (9000 + 6975) * 800.0
+    assert t.cost(200_000, 0) == {"ship": "Jump freighter", "trips": 1, "fuel": 15975, "isk": trip}
+    assert t.cost(100_000, 0)["fuel"] == 6975 * 2                              # fits the bare hull: economizers both ways
+    assert t.cost(300_000, 0)["trips"] == 2 and t.cost(9_000, 9_000) == {"ship": "Blockade runner", "trips": 0, "fuel": 0, "isk": 0.0}
+    # The hull alone in R3W: the jobs are cheaper, the 20 parts cost a round trip, and it's a loss.
+    res, data = now()
+    cmp_rows = mfg.hub_compare(seeded, res, data)
+    hull = next(c for c in cmp_rows if c["type_id"] == HULL)
+    there = next(o for o in hull["options"] if o["name"] == "R3W-XU")
+    assert there["delta"] < 0 and there["haul"] == trip and there["haul_trips"] == 1
+    assert there["net"] == pytest.approx(there["delta"] + trip) and there["net"] > 0
+    assert hull["best"] is None and hull["eaten"]["name"] == "R3W-XU"          # shown, never suggested
+    # The whole build: all of it in R3W only carries minerals (a blockade runner), so that wins.
+    plans = mfg.hub_plans(seeded, res, data, cmp_rows)
+    assert [r["name"] for r in plans] == ["As planned", "R3W-XU"] and plans[0]["hub"] == "AC2E-3"
+    r3w = plans[1]
+    assert r3w["best"] and r3w["haul"] == 0 and r3w["trips"] == 0 and 0 < r3w["m3"] < 9_000
+    assert r3w["net"] == pytest.approx(r3w["delta"]) and r3w["delta"] < there["delta"] < 0
+    page = client.get("/industry/planner").text
+    assert "Where to build" in page and "Everything in R3W-XU" in page and "Build it all here" in page
+    assert 'class="is-eaten"' in page and "After fuel" in page                 # the hull row: greyed, with its fuel
+    assert "Everything in R3W-XU" in client.get("/industry/manufacturing").text
+    model = json.loads(re.search(r'id="pn-model">(.*?)</script>', client.get("/industry/planner/plan").text, re.S).group(1))
+    opt = next(o for o in next(x for x in model["tiles"].values() if x["id"] == HULL)["hubs"] if o["name"] == "R3W-XU")
+    assert opt["haul"] == trip and opt["net"] > 0 > opt["delta"] and opt["trips"] == 1
+
+    # Move the hull anyway, with real structures: the parts' haul is priced and counted in the cost.
+    A, R = 1_035_000_000_031, 1_035_000_000_032
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000001, MfgStructure.pinned_manufacturing.is_(True)).values(structure_id=A))
+    seeded.execute(update(MfgStructure).where(MfgStructure.system_id == 30000002).values(structure_id=R))
+    seeded.add_all([Location(location_id=A, kind="structure", name="AC2E-3 - Sotiyo", system_name="AC2E-3", system_id=30000001),
+                    Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
+                    AssetWatch(kind="site", target_id=A, label="Build")])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    base, _ = now()
+    assert base.haul_cost == 0 and not base.haul_legs
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
+    res, data = now()
+    parts = next(h for h in res.hauls if h["stage"] == "after" and h["site_id"] == A and h["to_site"] == R)
+    assert parts["m3"] == 200_000 and (parts["ship"], parts["trips"], parts["fuel_isk"]) == ("Jump freighter", 1, trip)
+    assert res.haul_cost == trip and res.total == pytest.approx(res.material_cost + res.job_cost + res.bpc_cost + trip)
+    assert res.job_cost_before < base.job_cost_before and res.total_before > base.total_before     # cheaper jobs, dearer build
+    leg = res.haul_legs[0]
+    assert (leg["from"], leg["to"], leg["trips"], leg["fuel"], leg["out_m3"], leg["back_m3"]) == ("AC2E-3", "R3W-XU", 1, 15975, 200_000, 0)
+    # The hull's own minerals are bought at home and used in R3W: they ride along (a blockade runner's worth).
+    mins = next(h for h in res.hauls if h["stage"] == "before" and h["site_id"] == A and h["to_site"] == R)
+    assert [(i["type_id"], i["qty"], i["bought"]) for i in mins["items"]] == [(TRIT, 1898, 1898)]
+    assert (mins["ship"], mins["fuel_isk"]) == ("Blockade runner", 0.0)
+    page = client.get("/industry/planner").text
+    assert "1 round trip · AC2E-3 ⇄ R3W-XU" in page and ">Fuel</i>" in page and "Jump fuel" in page
+    assert 'action="/industry/manufacturing/haul/buy"' not in page[page.index("AC2E-3 → R3W-XU"):page.index("⇄")]   # bought, not stock: nothing to "buy instead"
+    assert "Jump fuel" in client.get("/industry/manufacturing").text
+    # Where things stand now: moving it back saves the fuel, and the plans say so.
+    plans = mfg.hub_plans(seeded, res, data)
+    assert plans[0]["moved"] == 1 and plans[0]["haul"] == trip and plans[0]["trips"] == 1
+    home = next(r for r in plans if r["name"] == "AC2E-3")
+    assert home["net"] == pytest.approx(home["delta"] - trip) and home["net"] < 0 and home["delta"] > 0
+    # No jump pilot set up: the freighter one of your characters is trained for prices it instead
+    # (bare hull 3,000 a light year as before; the hold is the hull's with that pilot's skills).
+    from app.models import JumpPilot
+    from app.services import jump, jump_finder
+    seeded.delete(seeded.get(JumpPilot, 77))
+    jump._set_json(seeded, jump_finder.CATALOG_KEY, {"Jump Freighter": [{"type_id": 28846, "name": "Nomad"}]})
+    jump._set_json(seeded, "jump:ship:28846", {"name": "Nomad", "range": 5.0, "fuel": 10000, "fuel_type": 17889,
+                                               "cargo": 100000, "req": {"29029": 1}})
+    seeded.commit()
+    mfg_haul.clear_routes()
+    t2 = mfg_haul.trip(seeded, 30000001, 30000002)
+    assert (t2.pilot, t2.ship, t2.full_fuel, t2.econ_fuel, t2.bare_m3) == ("Hauler", "Nomad", 9000, 6975, 125_000)
+    # "Build it all here": the build system changes and every move is undone.
+    client.post("/industry/manufacturing/hubs", data={"csrf": csrf, "build_hub": "R3W-XU", "all_here": "1"})
+    res, data = now()
+    assert data["build_hub"] == "R3W-XU" and not data["build_in"] and res.haul_cost == 0
+    assert all("R3W" in st.facility.name for st in res.plan.steps if st.recipe.activity != "reaction")
+    carried = {i["type_id"] for h in res.hauls if h["stage"] == "before" and h["to_site"] == R for i in h["items"]}
+    assert TRIT in carried                                                      # the minerals bought at home come over
+
+
+def test_an_invented_copy_costs_what_inventing_it_costs_unless_you_type_a_cost(client, seeded, monkeypatch):
+    """A Tech II item is built from an invented copy. With no cost typed, the build takes the
+    cost per run from the invention advisor (datacores, decryptor and job fee, spread over
+    the runs of a successful copy); a typed cost wins, and clearing it goes back."""
+    from app.services import invention_advisor as adv, mfg
+    from tests.test_invention import T1BP, T2BP, T2ITEM, DC1, _seed
+    _setup(seeded, monkeypatch)
+    _seed(seeded)
+    csrf = _csrf(client)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "AC2E-3", "kind": "Sotiyo"})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": T2ITEM, "units": "4", "me": "0", "te": "0"})
+
+    def now():
+        seeded.expire_all()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert adv.invented_from(seeded, {T2ITEM, HULL}) == {T2ITEM: (T2BP, T1BP)}
+    res = now()
+    best = adv.evaluate(seeded, T1BP, T2BP)["chosen"]
+    step = next(st for st in res.before.steps if st.type_id == T2ITEM)
+    assert not step.bpo and step.runs == 4
+    auto = res.bpc_auto[T2ITEM]
+    assert auto["per_run"] == pytest.approx(best.per_run) and best.per_run > 0
+    assert (auto["decryptor"], auto["runs"], auto["me"]) == (best.name, best.runs, best.me)
+    assert res.bpc_each[T2ITEM] == pytest.approx(best.per_run)
+    assert res.bpc_cost_before == pytest.approx(4 * best.per_run) and res.total_before >= res.bpc_cost_before
+    page = client.get("/industry/planner").text
+    assert "Invented copy" in page and "from the Invention page" in page          # the build list says where it comes from
+    assert "invented" in client.get("/industry/manufacturing").text
+    # Your own cost per run wins...
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": T2ITEM, "value": "2m"})
+    res = now()
+    assert res.bpc_each[T2ITEM] == 2_000_000 and T2ITEM not in res.bpc_auto and res.bpc_cost_before == 8_000_000
+    # ...and clearing it goes back to the advisor's.
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": T2ITEM, "value": ""})
+    res = now()
+    assert res.bpc_each[T2ITEM] == pytest.approx(best.per_run) and T2ITEM in res.bpc_auto
+    # Datacores with no price: a number without them would be far too low, so none is used.
+    from app.models import MarketPrice
+    seeded.delete(seeded.get(MarketPrice, DC1))
+    seeded.commit()
+    res = now()
+    assert not res.bpc_auto and not res.bpc_each.get(T2ITEM) and res.bpc_cost_before == 0
+
+
+def test_profit_and_job_length_are_each_worked_out_in_one_place(client, seeded, monkeypatch):
+    """Every breakdown shows the build's own cost lines and its one profit figure, and every
+    planned job length comes from calc.planned_time, Tech II science skills included."""
+    import subprocess
+    from app.models.manufacturing import SdeSkill, SdeType
+    from app.services import mfg, mfg_calc as calc, planner
+    from app.web.routes.manufacturing import _money
+    from tests.test_invention import SC1, SC2, T2BP, T2ITEM, _seed
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    # Profit: the lines add up to the cost, and the Planner's ladder and the Money cards repeat them.
+    lines = res.cost_lines()
+    assert [l for l, _v, _w in lines] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies", "Jump fuel"]
+    assert sum(v for _l, v, _w in lines) == pytest.approx(res.total_before)
+    assert res.profit == pytest.approx(res.sell_net - res.total_before) and res.profit is not None
+    lad, money = planner.ladder(res, data), _money(res, data)
+    assert lad["profit"] == money["profit"] == res.profit
+    assert lad["sale"] - lad["cost"] == pytest.approx(res.profit)                     # sale, less every line, is the profit
+    assert money["costs"] == lines and money["total"] == pytest.approx(res.total_before)
+    assert sum(v for _l, v in res.sale_lines()) == pytest.approx(res.sell_gross - res.sell_net)
+    # Job length: a Tech II job gets 1% a level off for each science skill its blueprint asks for.
+    _seed(seeded)
+    seeded.get(SdeType, T2ITEM).meta_group_id = 2
+    seeded.add_all([SdeSkill(blueprint_type_id=T2BP, activity="manufacturing", skill_id=SC1, level=4),
+                    SdeSkill(blueprint_type_id=T2BP, activity="manufacturing", skill_id=SC2, level=4)])
+    seeded.commit()
+    mfg.clear_caches()
+    rec = mfg.recipes(seeded)
+    assert rec[T2ITEM].science == 2 and rec[PART].science == 0 and rec[HULL].science == 0
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": T2ITEM, "units": "3", "me": "0", "te": "0"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    st = next(x for x in res.before.steps if x.type_id == T2ITEM)
+    plain = calc.job_time(st.recipe.time, 1, "manufacturing", st.te, st.facility,
+                          calc.skill_multiplier("manufacturing", calc.PLAN_SKILLS))
+    assert calc.planned_time(st.recipe, 1, st.te, st.facility) == pytest.approx(plain * 0.95 ** 2)
+    assert st.seconds == pytest.approx(sum(calc.planned_time(st.recipe, r, st.te, st.facility) for r in st.jobs))
+    assert mfg._job_time(st, 3) == pytest.approx(calc.planned_time(st.recipe, 3, st.te, st.facility))
+    hull = next(x for x in res.before.steps if x.type_id == HULL)                       # nothing changes for Tech I
+    assert calc.planned_time(hull.recipe, 1, hull.te, hull.facility) == pytest.approx(
+        calc.job_time(hull.recipe.time, 1, "manufacturing", hull.te, hull.facility,
+                      calc.skill_multiplier("manufacturing", calc.PLAN_SKILLS)))
+    # Nothing else times a job by hand: only the function itself and the slot plan (per character) call job_time.
+    hits = subprocess.run(["grep", "-rln", "calc.job_time(", "app"], capture_output=True, text=True).stdout.split()
+    assert sorted(hits) == ["app/services/mfg_slots.py"]
 
 
 def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client, seeded, monkeypatch):
@@ -2150,3 +2379,387 @@ def test_highsec_reactions_are_flagged_and_the_buy_order_fee_is_optional(client,
     assert "Add broker fee to JBV buys" in client.get("/industry/manufacturing?tab=settings").text
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "0"})
     assert now().price[TRIT] == pytest.approx(4.5)
+
+
+# ------------------------------------------------------------------ one costing for every page
+
+def _count_costings(monkeypatch):
+    from app.services import mfg
+    real, n = mfg._compute, []
+    monkeypatch.setattr(mfg, "_compute", lambda db, data: (n.append(1), real(db, data))[1])
+    mfg._costed.clear()                                   # count from nothing kept
+    return n
+
+
+def test_every_page_shares_one_costing_until_something_changes(client, seeded, monkeypatch):
+    """Manufacturing, both Planner tabs, the money tab and the scale check cost the same
+    build: it is costed once, and again only when the build, a setting or the database
+    changed."""
+    from app.models import MarketPrice
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
+    n = _count_costings(monkeypatch)
+    first = client.get("/industry/manufacturing").text
+    assert len(n) == 1
+    for url in ("/industry/manufacturing", "/industry/planner", "/industry/planner/plan",
+                "/industry/manufacturing?tab=prices", "/industry/manufacturing/pricing"):
+        assert client.get(url).status_code == 200
+    assert len(n) == 1                                           # five more views, no new costing
+    assert client.get("/industry/manufacturing/scale-check").status_code == 200
+    assert len(n) == 2                                           # only the doubled build is new
+    # the build changes: costed again, once, then shared again
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "3"})
+    client.get("/industry/manufacturing"); client.get("/industry/planner/plan"); client.get("/industry/planner")
+    assert len(n) == 3
+    # a price changes in the database (any session, here the background's): never a stale page
+    before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).material_cost_before
+    assert len(n) == 3
+    seeded.get(MarketPrice, TRIT).jita_buy = 9.0
+    seeded.commit()
+    after = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).material_cost_before
+    assert len(n) == 4 and after > before
+    # a setting changes
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "1"})
+    seeded.expire_all()
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).material_cost_before > after and len(n) == 5
+    assert first
+
+
+def test_a_kept_costing_is_private_fresh_and_never_holds_unsaved_changes(client, seeded, monkeypatch):
+    from app.db import SessionLocal
+    from app.services import mfg, owner
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    n = _count_costings(monkeypatch)
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    a = mfg.compute(seeded, data)
+    b = mfg.compute(seeded, data)
+    assert len(n) == 1 and a is not b and a.plan is not b.plan
+    assert a.total_before == b.total_before and a.price == b.price
+    assert [(s.type_id, s.jobs, s.materials) for s in a.before.steps] == [(s.type_id, s.jobs, s.materials) for s in b.before.steps]
+    # what one reader does to its copy never reaches another
+    a.price.clear(); a.before.steps.clear(); a.sell[HULL]["gross"] = 1.0
+    c = mfg.compute(seeded, data)
+    assert len(n) == 1 and c.price == b.price and len(c.before.steps) == len(b.before.steps) and c.sell[HULL]["gross"] is None
+    # a different build (here: the Planner's stock held by another build) is its own costing
+    mfg.compute(seeded, {**data, "_reserved": {}})
+    assert len(n) == 1                                           # nothing held: the same build
+    mfg.compute(seeded, {**data, "_reserved": {TRIT: 10}})
+    assert len(n) == 2
+    # another account has its own picks: its own costing
+    owner.bind("someone-else")
+    mfg.compute(seeded, data)
+    owner.bind("test-account")
+    assert len(n) == 3
+    # changes this session has not committed are seen by it, and by nobody else
+    supply.add_note(seeded, "sell", HULL, 5e9)
+    seeded.flush()
+    mine = mfg.compute(seeded, data)
+    assert mine.sell[HULL]["gross"] == 5e9 and len(n) == 4
+    with SessionLocal() as other:
+        assert mfg.compute(other, data).sell[HULL]["gross"] is None
+    seeded.rollback()
+    assert mfg.compute(seeded, data).sell[HULL]["gross"] is None
+    # it is not kept past its time: a price or an order book can go stale with no write at all
+    k = len(n)
+    monkeypatch.setattr(mfg, "RESULT_TTL", -1.0)
+    mfg.compute(seeded, data)
+    assert len(n) == k + 1
+    monkeypatch.setattr(mfg, "RESULT_TTL", 60.0)
+    mfg.compute(seeded, data); mfg.compute(seeded, data)
+    assert len(n) == k + 1                                       # kept again from that costing on
+    # splitting jobs: the build and its unsplit twin are each costed once, the box worked out from both
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "mfg_split_days": "1"})
+    seeded.expire_all()
+    k = len(n)
+    r1 = mfg.compute(seeded, data)
+    r2 = mfg.compute(seeded, data)
+    r3 = mfg.compute(seeded, data, compare_split=False)
+    assert len(n) == k + 2 and r1.split_cmp and r2.split_cmp and r3.split_cmp is None
+    assert r1.split_cmp["cost"] == r2.split_cmp["cost"]
+
+
+def test_running_jobs_count_only_in_your_hubs(client, seeded, monkeypatch):
+    """A job in a structure outside the hubs set in Settings used to be taken off the parts
+    to make here. It counts where you build; a job whose place isn't known yet still counts."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob, Location
+    from app.services import mfg
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    now = utcnow()
+    HUB_ST, FAR_ST = 1_035_000_000_001, 1_035_000_000_777
+    seeded.merge(Location(location_id=HUB_ST, name="AC2E-3 - Home", kind="structure", system_id=30000001))
+    seeded.merge(Location(location_id=FAR_ST, name="Elsewhere - Rental", kind="structure", system_id=30009999))
+
+    def job(jid, runs, facility):
+        return IndustryJob(job_id=jid, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=runs, status="active",
+                           facility_id=facility, location_id=facility, start_date=now, end_date=now + timedelta(days=1))
+    seeded.add_all([job(901, 2, HUB_ST), job(902, 5, FAR_ST), job(903, 1, None)])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    seeded.expire_all()
+    rec = mfg.recipes(seeded)
+    everywhere, _ = supply.running_jobs(seeded, rec)
+    assert everywhere[PART] == 8
+    hubs = {h.system_id for h in mfg.hub_systems(seeded)}
+    assert 30000001 in hubs and 30009999 not in hubs
+    here, jobs = supply.running_jobs(seeded, rec, hubs)
+    assert here[PART] == 3 and sorted(j.job_id for j in jobs[PART]) == [901, 903]     # the hub's, and the unknown one
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert res.plan.from_jobs[PART] == 3 and sorted(j.job_id for j in res.jobs_running[PART]) == [901, 903]
+    assert res.jobs_elsewhere == 1 and "1 job outside your hubs not counted" in client.get("/industry/manufacturing").text
+    # the far system becomes a hub: its job counts
+    mfg.save_settings(seeded, {"hubs": mfg.settings(seeded)["hubs"] + ["Elsewhere"]})
+    from app.models import MapSystem
+    seeded.merge(MapSystem(system_id=30009999, name="Elsewhere", constellation_id=1, region_id=1, region_name="Fountain",
+                           security=-0.2, x=0, y=0, z=0, sx=0, sy=0))
+    seeded.commit()
+    seeded.expire_all()
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.from_jobs[PART] == 8
+
+
+def test_blueprint_copies_cover_jobs_one_by_one_not_by_adding_runs(client, seeded, monkeypatch):
+    """Ten 1-run copies do not run one 10-run job: a job runs from a single copy."""
+    from app.models import Blueprint
+    from app.services import mfg
+    from app.services import mfg_supply as supply
+    none = supply.jobs_without_a_copy
+    assert none([10], [1] * 10) == [10]                           # the audit's case
+    assert none([1] * 10, [10]) == []                             # one long copy runs the jobs in turn
+    assert none([10, 10, 3], [10, 12, 2]) == [3]                  # 12 runs the second ten; its 2 left can't run the 3
+    assert none([4, 4], [5, 3]) == [4] and none([], [5]) == [] and none([2], []) == [2]
+    assert none([3, 3, 3], [9]) == [] and none([5, 4], [4, 5]) == []
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "3"})     # three 1-run hull jobs
+    seeded.expire_all()
+    hull_bp = mfg.recipes(seeded)[HULL].blueprint_type_id
+
+    def cover(runs_each):
+        seeded.query(Blueprint).filter(Blueprint.type_id == hull_bp).delete()
+        for i, r in enumerate(runs_each):
+            seeded.add(Blueprint(item_id=880_000 + i, owner_type="character", owner_id=1, type_id=hull_bp,
+                                 location_id=1, location_flag="Hangar", quantity=-2, runs=r,
+                                 material_efficiency=9, time_efficiency=18))
+        seeded.commit()
+        res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+        return next(c for c in res.coverage if c["blueprint_type_id"] == hull_bp)
+    c = cover([])
+    assert c["status"] == "missing" and c["short_runs"] == 3 and c["short_jobs"] == 3 and c["copies"] == 3
+    c = cover([1, 1])
+    assert c["status"] == "short" and c["short_runs"] == 1 and c["short_jobs"] == 1 and c["copy_runs"] == 2
+    c = cover([1, 1, 1])
+    assert c["status"] == "covered" and c["short_runs"] == 0 and c["short_jobs"] == 0
+    c = cover([3])
+    assert c["status"] == "covered"                               # one 3-run copy runs the three jobs in turn
+    assert "jobs" not in c
+
+
+# ------------------------------------------------------------------ the Fountain market as a place to buy
+
+def _fountain(seeded, levels: dict, loc=1_000_000_000_123, age=None):
+    """Make loc the home market and give it these sell orders: {type: [[price, volume], ...]}."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import HomeDepth
+    from app.services import mfg
+    mfg.save_settings(seeded, {"home_market": {"location_id": loc, "name": "C-N4OD - Fountain of Life"}})
+    for t, lv in levels.items():
+        seeded.merge(HomeDepth(location_id=loc, type_id=t, levels=json.dumps(lv), updated_at=utcnow() - (age or timedelta())))
+    seeded.commit()
+    mfg.clear_caches()
+
+
+def test_buying_off_home_market_orders():
+    from app.services import market
+    from app.services import mfg_supply as supply
+    take = supply.take_home
+    book = [[4.0, 100], [4.4, 300], [5.0, 1_000]]
+    assert take(book, 50, 4.5, True) == {"units": 50, "cost": 200.0, "avg": 4.0, "worst": 4.0, "rest": 0}
+    got = take(book, 1_000, 4.5, True)                             # only the orders under your 4.50
+    assert got["units"] == 400 and got["rest"] == 600 and got["cost"] == pytest.approx(100 * 4.0 + 300 * 4.4)
+    got = take(book, 1_000, 4.5, False)                            # everything listed, dearer orders too
+    assert got["units"] == 1_000 and got["rest"] == 0 and got["worst"] == 5.0
+    assert take(book, 5_000, 4.5, False)["rest"] == 3_600 and take([], 10, 4.5, True)["units"] == 0
+    assert take(book, 10, 3.9, True) == {"units": 0, "cost": 0.0, "avg": None, "worst": None, "rest": 10}
+    LOC = 77
+    orders = [{"location_id": LOC, "type_id": 1, "price": 5.0, "volume_remain": 10, "is_buy_order": False},
+              {"location_id": LOC, "type_id": 1, "price": 4.0, "volume_remain": 3, "is_buy_order": False},
+              {"location_id": LOC, "type_id": 1, "price": 4.0, "volume_remain": 7, "is_buy_order": False},
+              {"location_id": LOC, "type_id": 1, "price": 9.0, "volume_remain": 99, "is_buy_order": True},
+              {"location_id": 78, "type_id": 1, "price": 1.0, "volume_remain": 99, "is_buy_order": False},
+              {"location_id": LOC, "type_id": 2, "price": 1.0, "volume_remain": 99, "is_buy_order": False}]
+    assert market.sell_levels(orders, LOC, {1}) == {1: [[4.0, 10], [5.0, 10]]}   # this place, sell side, same price added up
+
+
+def test_home_market_orders_are_read_by_the_scheduler_never_by_a_page(client, seeded, monkeypatch):
+    """A page only says which items it prices (in memory). The job reads the structure's
+    market once for everything kept: when new items were asked for (at most every ten
+    minutes), when the orders are an hour old, and not at all while nobody is on the pages."""
+    from datetime import timedelta
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+    from app import db as dbm
+    from app.db import utcnow
+    from app.esi import client as esi
+    from app.models import HomeDepth
+    from app.services import market, mfg
+    LOC = 1_000_000_000_123
+    for store in (market._home_queue, market._home_kept, market._home_read_at, market._home_retry_at):
+        store.clear()
+    monkeypatch.setattr(market, "_home_asked_at", None)
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    _fountain(seeded, {})
+    calls = []
+
+    async def token(_db, _cid):
+        return "tok"
+
+    async def pages(path, tok):
+        calls.append(path)
+        return [{"location_id": LOC, "type_id": TRIT, "price": 4.2, "volume_remain": 1_000, "is_buy_order": False, "order_id": 1},
+                {"location_id": LOC, "type_id": TRIT, "price": 4.0, "volume_remain": 500, "is_buy_order": False, "order_id": 2}]
+    monkeypatch.setattr(esi, "access_token", token)
+    monkeypatch.setattr(market, "_all_pages", pages)
+    monkeypatch.setattr(market, "has_scope", lambda db, scope: [1])
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and not calls            # nobody asked yet
+    # A page that prices something new lets the job look at once: ONE read of the structure
+    # for everything asked for. The pages after it ask for nothing new: no call, no write.
+    assert client.get("/industry/manufacturing").status_code == 200
+    assert calls == [f"/markets/structures/{LOC}"] and not market._home_queue
+    asked = len(market._home_kept[LOC])
+    assert {TRIT, GAS, HULL} <= market._home_kept[LOC]                                # materials, and what is sold
+    writes = []
+    note = lambda conn, cur, stmt, *a: writes.append(stmt) if dbm._is_write(stmt) and ("home_depth" in stmt or "market_best" in stmt) else None
+    event.listen(Engine, "after_cursor_execute", note)
+    try:
+        for url in ("/industry/manufacturing", "/industry/planner", "/industry/planner/plan", "/industry/manufacturing"):
+            assert client.get(url).status_code == 200
+    finally:
+        event.remove(Engine, "after_cursor_execute", note)
+    assert len(calls) == 1 and not writes
+    seeded.expire_all()
+    assert json.loads(seeded.get(HomeDepth, (LOC, TRIT)).levels) == [[4.0, 500], [4.2, 1_000]]
+    assert json.loads(seeded.get(HomeDepth, (LOC, GAS)).levels) == [] and not market._home_queue   # looked: none for sale
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 1      # fresh: nothing to do
+    client.get("/industry/planner/plan")
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 1      # the same items again: still nothing
+    # a new item is asked for: read, but not more often than every ten minutes
+    market.queue_home_depth(seeded, {999_001}, mfg.settings(seeded))
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 1
+    market._home_read_at[LOC] = utcnow() - market.HOME_NEW_EVERY
+    assert asyncio.run(market.refresh_home_depth_due()) == asked + 1 and len(calls) == 2
+    # an hour on, everything kept is read again in one go; with nobody on the pages, not at all
+    for row in seeded.query(HomeDepth).all():
+        row.updated_at = utcnow() - timedelta(minutes=market.HOME_STALE_MIN + 1)
+    seeded.commit()
+    monkeypatch.setattr(market, "_home_asked_at", utcnow() - market.HOME_IDLE_AFTER - timedelta(minutes=1))
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and len(calls) == 2
+    monkeypatch.setattr(market, "_home_asked_at", utcnow())
+    assert asyncio.run(market.refresh_home_depth_due()) == asked + 1 and len(calls) == 3
+
+    # a failed read keeps what we had and is not tried again for ten minutes
+    async def down(path, tok):
+        calls.append("failed")
+        raise esi.EsiError(403, "no docking access")
+    monkeypatch.setattr(market, "_all_pages", down)
+    for row in seeded.query(HomeDepth).all():
+        row.updated_at = utcnow() - timedelta(minutes=market.HOME_STALE_MIN + 1)
+    seeded.commit()
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and calls.count("failed") == 1
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and calls.count("failed") == 1
+    seeded.expire_all()
+    assert json.loads(seeded.get(HomeDepth, (LOC, TRIT)).levels) == [[4.0, 500], [4.2, 1_000]]
+    monkeypatch.setattr(market, "has_scope", lambda db, scope: [])                    # nobody may read the structure
+    market._home_retry_at.clear()
+    assert asyncio.run(market.refresh_home_depth_due()) == 0 and calls.count("failed") == 1
+    for store in (market._home_queue, market._home_kept, market._home_read_at, market._home_retry_at):
+        store.clear()
+    assert csrf
+
+
+def test_the_fountain_market_is_bought_from_by_itself_when_it_covers_all_of_it_for_less(client, seeded, monkeypatch):
+    """Every bought item is priced against the home market's sell orders. Where they cover
+    the whole amount for less than the usual price the build buys there by itself (as gas is
+    bought compressed where cheaper). Where only part is cheaper nothing changes by itself."""
+    from datetime import timedelta
+    from app.services import mfg
+    from app.services import mfg_supply as supply
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+
+    def now():
+        seeded.expire_all()
+        mfg.clear_caches()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    res = now()
+    need = res.plan.buy[TRIT]
+    assert res.price[TRIT] == pytest.approx(4.5) and "fountain" not in res.price_detail[TRIT]
+    assert res.fountain_cheaper == [] and res.fountain_bought == []
+    cost0 = res.material_cost
+    # only part of the Tritanium is listed under JBV (4.50): shown, never taken by itself
+    _fountain(seeded, {TRIT: [[4.0, 400], [4.4, 600], [5.0, 100_000]], GAS: [[9_999_999.0, 50]]})
+    res = now()
+    f = res.price_detail[TRIT]["fountain"]
+    assert f["top"] == 4.0 and f["listed"] == 101_000 and f["units"] == 1_000 and f["saves"] == pytest.approx(400 * .5 + 600 * .1)
+    assert res.price[TRIT] == pytest.approx(4.5) and res.material_cost == pytest.approx(cost0) and res.fountain_bought == []
+    assert [(r["type_id"], r["units"], r["qty"]) for r in res.fountain_cheaper] == [(TRIT, 1_000, need)]
+    assert "partly cheaper there" in client.get("/industry/planner").text
+    # taking the cheaper part is a choice: those orders there, the rest at JBV
+    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "low"})
+    res = now()
+    d = res.price_detail[TRIT]
+    assert d["split"]["units"] == 1_000 and d["split"]["rest"] == need - 1_000 and d["split"]["rest_price"] == pytest.approx(4.5)
+    assert res.material_cost == pytest.approx(cost0 - 260.0) and res.fountain_cheaper == []
+    assert [(b["type_id"], b["units"], b["auto"]) for b in res.fountain_bought] == [(TRIT, 1_000, False)]
+    # back to automatic: the item has no price source of its own any more
+    r = client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "auto"}, headers={"X-Requested-With": "fetch"})
+    assert r.json() == {"ok": True} and str(TRIT) not in mfg.settings(seeded)["item_sources"]
+    assert now().price[TRIT] == pytest.approx(4.5)
+    # all of it listed for less: bought there, with nothing to click
+    _fountain(seeded, {TRIT: [[4.0, 400], [4.4, need]], GAS: [[9_999_999.0, 50]]})
+    res = now()
+    d = res.price_detail[TRIT]
+    assert d["home_auto"] and d["short"] == "Fountain" and d["split"]["units"] == need and d["split"]["rest"] == 0
+    assert res.price[TRIT] == pytest.approx((400 * 4.0 + (need - 400) * 4.4) / need)
+    assert res.material_cost < cost0 and res.fountain_cheaper == []
+    assert [(b["type_id"], b["units"], b["auto"]) for b in res.fountain_bought] == [(TRIT, need, True)]
+    T = _plan_model(client)["tiles"][str(TRIT)]
+    assert T["home_auto"] and not T["own"] and T["src"] == "Fountain"
+    page = client.get("/industry/planner").text
+    assert "1 item bought there" in page and "Not there" in page
+    page = client.get("/industry/manufacturing").text
+    assert "Bought in the Fountain market" in page and "📋 Fountain market" in page          # its own shopping section
+    assert "Fountain saves" in client.get("/industry/planner/plan").text
+    # dearer for the whole amount (the cheap orders run out): not taken
+    _fountain(seeded, {TRIT: [[4.0, 400], [5.2, need]]})
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and not res.price_detail[TRIT].get("home_auto")
+    # your own choice for the item wins, and so does the switch in Settings
+    _fountain(seeded, {TRIT: [[4.0, need]]})
+    assert now().price[TRIT] == pytest.approx(4.0)
+    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "buy"})       # "Not there"
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and res.fountain_bought == [] and res.fountain_cheaper == []
+    client.post(f"/industry/manufacturing/step/{TRIT}", data={"csrf": csrf, "source": "auto"})
+    assert now().price[TRIT] == pytest.approx(4.0)
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_fountain": "0"})
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and [r["type_id"] for r in res.fountain_cheaper] == [TRIT]
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_fountain": "1"})
+    # a whole category can be set to it as well
+    mfg.save_settings(seeded, {"cat_sources": {"minerals": "low"}})
+    seeded.commit()
+    assert supply.usual_for(mfg.settings(seeded), "minerals", TRIT) == ("buy", False, "low")
+    # orders too old to trust are not priced from
+    _fountain(seeded, {TRIT: [[1.0, 10**9]]}, age=timedelta(hours=supply.HOME_BOOK_MAX_AGE_H + 1))
+    res = now()
+    assert res.price[TRIT] == pytest.approx(4.5) and res.price_detail[TRIT].get("home_pending") and "split" not in res.price_detail[TRIT]
+
+
+def _plan_model(client):
+    import re
+    return json.loads(re.search(r'id="pn-model">(.*?)</script>', client.get("/industry/planner/plan").text, re.S).group(1))

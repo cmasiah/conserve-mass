@@ -160,6 +160,10 @@ def start() -> None:
                       next_run_time=datetime.now() + timedelta(minutes=4))
     scheduler.add_job(_guarded(market.sync_planets), _every(minutes=30), id="planets",
                       next_run_time=datetime.now() + timedelta(minutes=6))
+    # The home (Fountain) market's sell orders for what builds buy: asked for by the
+    # manufacturing pages, read here. Most runs do nothing (see refresh_home_depth_due).
+    scheduler.add_job(_guarded(market.refresh_home_depth_due), _every(minutes=5), id="home_depth",
+                      next_run_time=datetime.now() + timedelta(minutes=3))
     from app.services import char_contracts
     scheduler.add_job(_guarded(char_contracts.check), _every(minutes=5), id="char_contracts",
                       replace_existing=True, max_instances=1, coalesce=True)

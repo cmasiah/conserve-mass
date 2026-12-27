@@ -119,6 +119,18 @@ def _fetch_once(loop: asyncio.AbstractEventLoop, kind: str, ids: set[int], fetch
     _spawn(loop, run)
 
 
+def fetch_home_orders(loop: asyncio.AbstractEventLoop, db: Session, res, s: dict) -> None:
+    """Have the home (Fountain) market's sell orders kept for what this build buys. Nothing
+    is fetched here: the scheduler reads them in the background (market.refresh_home_depth_due),
+    so a page load never waits on ESI or calls it."""
+    from app.services import market as market_svc
+    ids = set(res.before.need) | set(res.plan.buy) | set(res.sell or {})
+    if market_svc.queue_home_depth(db, ids, s):
+        # something new on the list: let the job look now and not at its next turn. It
+        # still reads at most once in ten minutes, however many pages ask.
+        _spawn(loop, market_svc.refresh_home_depth_due)
+
+
 def fetching() -> bool:
     """A background lookup the page started is still under way."""
     return any(_fetching.values())
@@ -142,7 +154,7 @@ def _isk_text(v: float) -> str:
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
 BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
-              "tasks", "assign")
+              "tasks", "assign", "no_haul")
 
 
 def _mine(db: Session, pid) -> MfgProject | None:

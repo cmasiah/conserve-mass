@@ -439,3 +439,308 @@ def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seede
     # an item the slot plan could not place keeps the one-slot time
     items, secs = _timed([hull], {})
     assert secs == hull["seconds"] and items[0]["seconds"] == hull["seconds"]
+
+
+def _two_stockpiles(client, seeded, monkeypatch):
+    """The Naglfar build with a home hangar in AC2E-3 and a Staging hangar in R3W-XU that
+    holds plates and Tritanium."""
+    from app.models import Asset, AssetWatch, Location
+    from tests.test_manufacturing import _pin_sites
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    HOME, FAR = 1_035_000_000_001, 1_035_000_000_002
+    for lid, name, sys_name in ((HOME, "AC2E-3 - Sotiyo", "AC2E-3"), (FAR, "R3W-XU - Keepstar", "R3W-XU")):
+        seeded.add(Location(location_id=lid, kind="structure", name=name, system_name=sys_name))
+    seeded.add_all([AssetWatch(kind="site", target_id=HOME, label="Build hangar"),
+                    AssetWatch(kind="site", target_id=FAR, label="Staging")])
+    for item, site, tid, qty in ((1, HOME, PART, 1), (2, FAR, PART, 10), (3, FAR, TRIT, 500)):
+        seeded.add(Asset(item_id=item, owner_type="character", owner_id=1, type_id=tid, quantity=qty,
+                         location_id=site, site_id=site))
+    seeded.commit()
+    _pin_sites(seeded, mfg_id=HOME)
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    seeded.expire_all()
+    return csrf, HOME, FAR
+
+
+def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, monkeypatch):
+    """Before wave 1: a haul opens into its items and what each is for. Stock you would
+    rather leave where it is can be bought instead, per item, and hauled again later."""
+    from app.services import mfg
+    csrf, HOME, FAR = _two_stockpiles(client, seeded, monkeypatch)
+
+    def now():
+        seeded.expire_all()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    res = now()
+    haul = next(h for h in res.hauls if h["site_id"] == FAR and h.get("stage") != "after")
+    carried = {r["type_id"]: r["qty"] for r in haul["items"]}
+    assert carried[PART] == 10 and carried[TRIT] == 500 and not res.no_haul
+    buy0, plates0 = res.plan.buy.get(TRIT, 0), res.plan.from_stock[PART]
+    page = client.get("/industry/planner").text
+    row = page[page.index('<details class="pl-gx">'):]
+    assert "R3W-XU → AC2E-3" in row and "2 items" in row                         # the line
+    assert 'data-tip-rows=' in row and "Capital Armor Plates" in row and "for Naglfar" in row  # its hover: what, and what for
+    assert 'action="/industry/manufacturing/haul/buy"' in row and "Buy instead" in row and "Buy all 2 instead" in row
+    # leave the Tritanium in R3W: it is bought, the plates still come over
+    r = client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": str(TRIT), "site_id": str(FAR), "on": "1"},
+                    headers={"X-Requested-With": "fetch"})
+    assert r.json() == {"ok": True}
+    res = now()
+    haul = next(h for h in res.hauls if h["site_id"] == FAR and h.get("stage") != "after")
+    assert {r["type_id"] for r in haul["items"]} == {PART}
+    assert res.plan.buy[TRIT] == buy0 + 500 and res.plan.from_stock[PART] == plates0
+    assert [(b["type_id"], b["site_id"], b["qty"], b["system"]) for b in res.no_haul] == [(TRIT, FAR, 500, "R3W-XU")]
+    page = client.get("/industry/planner").text
+    assert "Tritanium · 500 left in R3W-XU" in page and "Haul again" in page
+    # the whole haul at once, then back again
+    client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": [str(TRIT), str(PART)], "site_id": str(FAR), "on": "1"})
+    res = now()
+    assert not [h for h in res.hauls if h["site_id"] == FAR and h.get("stage") != "after"] and res.plan.from_stock[PART] == 1
+    client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": [str(TRIT), str(PART)], "site_id": str(FAR), "on": "0"})
+    res = now()
+    assert not res.no_haul and res.plan.buy.get(TRIT, 0) == buy0 and res.plan.from_stock[PART] == plates0
+    assert mfg.project_data(mfg.draft(seeded)).get("no_haul") == {}
+    # a new build starts without it
+    client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": str(TRIT), "site_id": str(FAR), "on": "1"})
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert "no_haul" not in mfg.project_data(mfg.draft(seeded))
+
+
+def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
+    """They used to print the raw owner keys: ('corp', 98000001) → ('char', 90000001)."""
+    from app.web.routes import planner as route
+    _naglfar_x2(client, seeded, monkeypatch)
+    move = {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "before",
+            "from": ("corp", 98000001), "to": ("char", 90000001), "from_label": "Test Corp", "to_label": "Test Pilot's hangar",
+            "items": [{"type_id": TRIT, "name": "Tritanium", "qty": 7, "value": 31.5, "m3": 0.07, "for": ["Capital Armor Plates"]}],
+            "value": 31.5, "m3": 0.07, "key": "hand:1"}
+    monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
+    page = client.get("/industry/planner").text
+    assert "Test Corp → Test Pilot" in page and "(&#39;corp&#39;" not in page and "('corp'" not in page
+    assert "Corp member contracts to Test Pilot." in page and "for Capital Armor Plates" in page
+
+
+def test_plan_tiles_say_where_an_item_is_built_and_what_each_hub_costs(client, seeded, monkeypatch):
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    T = _model(client.get("/industry/planner/plan").text)["tiles"]
+    part = T[str(PART)]
+    assert part["at"] == "" and not part["moved"]
+    assert all(isinstance(h["idx"], float) for h in part["hubs"]) and part["hubs"][0]["idx"] > 0
+    other = next(h for h in part["hubs"] if not h["home"])
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": str(PART), "system_id": str(other["id"])})
+    part = _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]
+    assert part["at"] == other["name"] and part["moved"]
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": str(PART), "system_id": ""})
+    assert _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]["at"] == ""
+    # the tabs sit in the same place on every Planner page: Manufacturing is to their left
+    for url in ("/industry/planner", "/industry/planner/plan"):
+        head = client.get(url).text.split('<header class="ore-head">')[1].split("</header>")[0]
+        assert head.index('href="/industry/manufacturing"') < head.index('class="ore-seg pl-tabs"')
+
+
+def test_a_job_starts_when_its_own_inputs_are_ready_not_when_the_whole_level_is(client, seeded, monkeypatch):
+    """A hull takes a plate (which waits for a long reaction) and a frame (which takes only
+    minerals). The frame used to wait for the reaction too, because it sits on the plate's
+    level. Now it starts at once, and only the plate waits."""
+    from app.models import Character
+    from app.services import mfg_calc as calc, mfg_slots
+    from tests.test_db_locking import CHARS
+    from tests.test_manufacturing import _skills
+    _setup(seeded, monkeypatch)
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+        _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 4, "Reactions": 5})
+    seeded.commit()
+    H, PLATE, FRAME, GELX, ORE = 910_001, 910_002, 910_003, 910_004, 910_005
+    DAY = 86_400
+    rec = {H: calc.Recipe(920_001, "manufacturing", 1, {PLATE: 1, FRAME: 1}, time=2 * DAY, max_runs=1),
+           PLATE: calc.Recipe(920_002, "manufacturing", 1, {GELX: 1}, time=1 * DAY, max_runs=10),
+           FRAME: calc.Recipe(920_003, "manufacturing", 1, {ORE: 10}, time=3 * DAY, max_runs=10),
+           GELX: calc.Recipe(920_004, "reaction", 1, {ORE: 5}, time=4 * DAY, max_runs=100)}
+    plain = calc.Settings(0, 0, False, None)
+    fac = calc.Facility(structure="NPC", me_rig="", te_rig="", rigged=False)
+    plan = calc.plan([{"type_id": H, "units": 1, "me": 0, "te": 0, "bpo": False, "runs_per_job": 1}], rec, {},
+                     lambda r: fac, {}, {}, default=plain, reaction_runs=100)
+    depth = {st.type_id: st.depth for st in plan.steps}
+    assert depth[PLATE] == depth[FRAME] == 1 and depth[GELX] == 2
+    names = {H: "Hull", PLATE: "Plate", FRAME: "Frame", GELX: "Gel"}
+    sp = mfg_slots.plan_slots(seeded, plan, names, reserve=False)
+    assert not sp.unassigned
+    at = {j["type_id"]: j for b in sp.builders for j in b.jobs}
+    gel, plate, frame, hull = at[GELX], at[PLATE], at[FRAME], at[H]
+    assert gel["start"] == 0 and frame["start"] == 0                      # the frame does not wait for the reaction
+    assert plate["start"] == pytest.approx(gel["end"])                    # the plate does: it takes the gel
+    assert hull["start"] == pytest.approx(max(plate["end"], frame["end"]))
+    assert sp.total_seconds == pytest.approx(hull["end"])
+    # level by level it was reaction, then the longer of plate and frame, then the hull
+    by_level = gel["seconds"] + max(plate["seconds"], frame["seconds"]) + hull["seconds"]
+    assert sp.total_seconds == pytest.approx(gel["seconds"] + plate["seconds"] + hull["seconds"]) and sp.total_seconds < by_level
+    # the levels overlap now; each says its own span
+    lv = {s["depth"]: s for s in sp.stages}
+    assert lv[1]["start"] == 0 and lv[1]["end"] == pytest.approx(plate["end"]) and lv[2]["end"] == pytest.approx(gel["end"])
+    # nothing runs in a slot that is still taken
+    for b in sp.builders:
+        for kind in ("manufacturing", "reaction"):
+            js = sorted((j for j in b.jobs if (j["activity"] == "reaction") == (kind == "reaction")), key=lambda j: j["start"])
+            cap = b.slots.get("reactions" if kind == "reaction" else "manufacturing", 0)
+            for j in js:
+                assert sum(1 for o in js if o["start"] < j["end"] and o["end"] > j["start"]) <= cap
+
+
+def _build_tiles(page):
+    """The Build tab's tree as it is drawn: {tile key: {state, says, says_part, bar, card}}."""
+    import html
+    out = {}
+    for m in re.finditer(r'<div class="pl-tile k-\w+ s-(\w+)[^"]*" data-tile="([^"]+)"[^>]*?data-says="([^"]*)" data-says-part="([^"]*)"'
+                         r"[^>]*?data-tip-rows='([^']*)'>(.*?)</div>", page, re.S):
+        bar = re.findall(r'class="m-(?:stock|jobs)" style="width:([\d.]+)%"', m.group(6))
+        out[m.group(2)] = {"state": m.group(1), "says": html.unescape(m.group(3)), "says_part": html.unescape(m.group(4)),
+                           "card": json.loads(html.unescape(m.group(5))), "bar": [float(x) for x in bar]}
+    return out
+
+
+def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monkeypatch):
+    """The Plan tab's tree and the Build tab's tree are drawn from one model: the same words,
+    bar and hover card for every item, running jobs included. Need is for the whole build as
+    if nothing were on hand; with parts already in stock, the minerals those parts would have
+    taken are never needed, so the bar is full and the card says how much is already covered."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Asset, AssetWatch, IndustryJob
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    S = 1_035_000_000_001
+    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
+    seeded.add_all([Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=12, location_id=S, site_id=S),
+                    Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=2000, location_id=S, site_id=S)])
+    now = utcnow()
+    seeded.add(IndustryJob(job_id=9, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=8, status="active",
+                           start_date=now, end_date=now + timedelta(days=1)))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    plan_page, build_page = client.get("/industry/planner/plan").text, client.get("/industry/planner").text
+    model = _model(plan_page)["tiles"]
+    # The plates: 20 needed, 12 in stock, 8 in a running job, none left to make.
+    part = next(t for t in model.values() if t["id"] == PART)
+    assert (part["qty"], part["have"], part["used"], part["coming"], part["short"]) == (20, 12, 12, 8, 0)
+    assert (part["state"], part["says"], part["bar"], part["covered"]) == ("jobs", "Building", [60.0, 40.0], 0)
+    assert ["Building", "8", "running jobs"] in part["card"]
+    # Tritanium: the whole build takes 2,752 (the hull's 1,898 and the plates' 854). The plates
+    # are made or being made, so only the hull's 1,898 is used and 854 is never needed.
+    trit = next(t for t in model.values() if t["id"] == TRIT)
+    assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
+    assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
+    assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
+    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "by parts made or in stock"],
+                                ["In stock", "2,000", "uses 1,898"]]
+    # Something really short says how much, and its bar stops there.
+    seeded.get(Asset, 2).quantity = 1000
+    seeded.commit()
+    plan_page, build_page = client.get("/industry/planner/plan").text, client.get("/industry/planner").text
+    model = _model(plan_page)["tiles"]
+    trit = next(t for t in model.values() if t["id"] == TRIT)
+    assert (trit["short"], trit["state"], trit["says"], trit["says_part"]) == (898, "buy", "Buy 898", "To buy")
+    assert trit["bar"] == [round((2752 - 898) * 100 / 2752, 2), 0.0] and trit["covered"] == 854
+    # The Build tab's tree shows exactly that, tile for tile.
+    drawn = _build_tiles(build_page)
+    assert set(drawn) == set(model) and len(drawn) >= 4
+    for key, t in model.items():
+        d = drawn[key]
+        assert (d["state"], d["says"], d["says_part"], d["card"]) == (t["state"], t["says"], t["says_part"], t["card"]), t["name"]
+        assert d["bar"] == ([] if t["kind"] == "final" else t["bar"]), t["name"]
+    assert planner.says(dict(model[str(TRIT)]))["card"] == trit["card"]            # one function decides it
+    # On the face of a tile big numbers are shortened the same way everywhere; the card keeps them exact.
+    assert [planner.amount(x) for x in (865, 99_999, 275_595, 34_757_799, 119_223_949, 2_100_000_000)] == \
+        ["865", "99,999", "275.6K", "34.8M", "119.2M", "2.1B"]
+    assert planner.says({"kind": "buy", "qty": 119_223_949, "have": 0, "short": 34_757_799, "price": 1.0})["says"] == "Buy 34.8M"
+    assert trit["face"] == "2,752" and '<b data-q>2,752</b> <i data-s>Buy 898</i>' in build_page
+    for f in ("plan.js", "planner.js"):
+        assert "if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;" in Path("app/web/static/" + f).read_text()
+    js = Path("app/web/static/plan.js").read_text()
+    assert "t.qty - t.short" not in js and "t.bar" in js and "t.card" in js        # the Plan tab draws the model, no sums of its own
+    # Hover cards on both trees open upward, so the parts under a tile stay in view; Bought is centred.
+    assert 'id="pn-tree" data-csrf=' in plan_page and plan_page.count('data-tip-side="top"') == 1
+    assert 'id="pl-tree" data-tip-side="top"' in build_page
+    tips = Path("app/web/static/tips.js").read_text()
+    assert "side === 'top'" in tips and '[data-tip-side="top"]' in tips
+    css = Path("app/web/static/css/planner-ore.css").read_text()
+    assert ".pl-level.is-buys { border-top: 0; }" in css and "flex-start" not in css.split(".pl-level.is-buys")[1].split("\n")[0]
+    assert ".pn-sub .pn-row" not in Path("app/web/static/css/plan-ore.css").read_text()   # opened rows are centred like the rest
+
+
+def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seeded, monkeypatch):
+    """Jobs are kept after the game stops listing them, with the build they count towards, so
+    a build has its actual job fees; market buys and sales in any wallet since it started are
+    counted up to what it planned. Releasing it moves it to the past builds with all of that."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob, JobHistory, WalletTransaction
+    from app.services import industry, mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})
+    seeded.expire_all()
+    b = planner.started(seeded)[0]
+    # The plan of the day is stored with the build.
+    assert b["plan"]["fees"] == pytest.approx(res.job_cost) and b["plan"]["buy"] == pytest.approx(res.material_cost)
+    assert b["plan"]["profit"] == pytest.approx(res.profit) and b["plan"]["sell_units"] == {str(HULL): 2}
+    assert b["plan"]["buy_units"][str(TRIT)] == res.plan.buy[TRIT] == 2752
+    # The jobs sync keeps every job it is shown.
+    now = utcnow()
+    def job(jid, product, runs, cost, ends):
+        return {"job_id": jid, "installer_id": 1, "activity_id": 1, "blueprint_type_id": product + 1000,
+                "product_type_id": product, "runs": runs, "cost": cost, "status": "active", "facility_id": 60,
+                "start_date": (now + timedelta(minutes=1)).isoformat(), "end_date": ends.isoformat()}
+    plates = job(501, PART, 30, 900_000.0, now - timedelta(seconds=1))        # 30 runs; the build only needs 20
+    hull = job(502, HULL, 2, 4_000_000.0, now + timedelta(days=9))
+    industry._replace_jobs(seeded, "character", 1, [plates, hull])
+    seeded.commit()
+    assert {h.job_id: (h.status, h.closed_at, h.build_id) for h in seeded.scalars(select(JobHistory))} == \
+        {501: ("active", None, None), 502: ("active", None, None)}
+    # Counted towards the build: each job carries the build's id.
+    assert planner.observe(seeded)
+    seeded.commit()
+    assert {h.job_id: h.build_id for h in seeded.scalars(select(JobHistory))} == {501: b["id"], 502: b["id"]}
+    # The game stops listing them: one had ended (delivered), one was pulled early (cancelled). Both stay.
+    industry._replace_jobs(seeded, "character", 1, [])
+    seeded.commit()
+    assert not seeded.scalars(select(IndustryJob)).all()
+    assert {h.job_id: h.status for h in seeded.scalars(select(JobHistory))} == {501: "delivered", 502: "cancelled"}
+    assert all(h.closed_at is not None and h.cost for h in seeded.scalars(select(JobHistory)))
+    # Wallets: 2,000 tritanium bought on a personal wallet and 1,500 on a corp wallet (the plan
+    # was 2,752, so 752 of the second count); a buy from before the build started does not.
+    seeded.add_all([
+        WalletTransaction(transaction_id=1, owner_type="character", owner_id=1, division=0, type_id=TRIT, quantity=2000,
+                          unit_price=5.0, is_buy=True, date=now + timedelta(hours=1)),
+        WalletTransaction(transaction_id=2, owner_type="corporation", owner_id=9, division=1, type_id=TRIT, quantity=1500,
+                          unit_price=6.0, is_buy=True, date=now + timedelta(hours=2)),
+        WalletTransaction(transaction_id=3, owner_type="character", owner_id=1, division=0, type_id=TRIT, quantity=9999,
+                          unit_price=1.0, is_buy=True, date=now - timedelta(days=2)),
+        WalletTransaction(transaction_id=4, owner_type="character", owner_id=1, division=0, type_id=HULL, quantity=1,
+                          unit_price=3.1e9, is_buy=False, date=now + timedelta(days=10))])
+    seeded.commit()
+    b = planner.started(seeded)[0]
+    a = planner.actuals(seeded, [b])[b["id"]]
+    assert a["jobs"] == 2 and a["fees"] == pytest.approx(900_000 * 20 / 30 + 4_000_000)     # only the build's share of the plates job
+    assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
+    assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
+    page = client.get("/industry/planner").text
+    assert "Job fees paid" in page and "Bought on market" in page and "Past builds" not in page
+    # Released: it is a past build, with the same figures.
+    client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not planner.started(seeded)
+    old = planner.past(seeded)
+    assert [x["id"] for x in old] == [b["id"]] and old[0]["closed"] and old[0]["plan"]["profit"] == pytest.approx(res.profit)
+    assert planner.actuals(seeded, old)[b["id"]]["fees"] == pytest.approx(a["fees"])
+    page = client.get("/industry/planner").text
+    assert "Past builds · 1" in page and "Two Naglfars" in page and "Fees paid" in page
+    # A build started before plans were kept still shows its fees.
+    assert planner.actuals(seeded, [{**old[0], "plan": None}])[b["id"]]["bought"] == 0

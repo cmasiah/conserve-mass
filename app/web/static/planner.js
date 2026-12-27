@@ -5,6 +5,12 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const fmt = n => Math.round(n).toLocaleString('en-US');
+  // A tile's amount: exact up to 99,999, then short (275.6K, 119.2M); the hover card has the
+  // exact number. The same rule as planner.amount on the server.
+  const amt = v => {
+    for (const [d, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;
+    return Math.round(v).toLocaleString('en-US');
+  };
 
   // Keep the scroll position across the reload a save causes.
   const KEY = 'pl-scroll';
@@ -99,7 +105,9 @@
       const s = share(t), mine = focus ? s[focus] : null;
       t.classList.toggle('is-off', !!focus && !mine);
       t.classList.toggle('is-pick', !!focus && t.dataset.tile === 'f' + focus);
-      const b = $('[data-q]', t); if (b) b.textContent = fmt(focus && mine ? mine : +t.dataset.qty);
+      const b = $('[data-q]', t); if (b) b.textContent = amt(focus && mine ? mine : +t.dataset.qty);
+      // the amount still short is for the whole build: beside one product's part, words only
+      const w = $('[data-s]', t); if (w) w.textContent = focus && mine ? t.dataset.saysPart : t.dataset.says;
     });
     $$('[data-focus]', tree).forEach(b => b.setAttribute('aria-pressed', String((b.dataset.focus || '') === focus)));
   };
@@ -117,7 +125,8 @@
           const mine = share(t)[f];
           if (!mine) return;
           const c = t.cloneNode(true); c.classList.remove('is-off', 'is-pick', 'is-in', 'is-out');
-          const b = $('[data-q]', c); if (b) b.textContent = fmt(mine);
+          const b = $('[data-q]', c); if (b) b.textContent = amt(mine);
+          const w = $('[data-s]', c); if (w) w.textContent = mine === +t.dataset.qty ? t.dataset.says : t.dataset.saysPart;
           const form = $('.pl-bb', c); if (form) form.remove();
           row.appendChild(c);
         });

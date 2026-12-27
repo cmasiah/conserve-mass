@@ -27,41 +27,35 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import IndustryJob, MapSystem, MfgStructure
+from app.models import IndustryJob, JobHistory, MapSystem, MfgStructure, WalletTransaction
 from app.services import mfg_calc as calc
 from app.services import mfg, owner
 from app.services import mfg_supply as supply
 from app.services.jump import _get_json, _set_json
 
 STARTED_KEY = "mfg:started"          # {account id: [build, ...]}
+PAST_KEY = "mfg:finished"           # {account id: [build, ...]}: released builds, newest last
+PAST_KEEP = 40
 
 
 # ------------------------------------------------------------------ money ladder
 
 def ladder(res: mfg.Result, data: dict) -> dict:
-    """Sale down to profit, one line per thing that takes money off, largest first kept in a
-    fixed order so the eye learns it. Every amount is for the whole build."""
-    units: dict[int, int] = {}
-    for r in data["rows"]:
-        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
-    gross = sum(n * ((res.sell.get(t) or {}).get("gross") or 0) for t, n in units.items())
-    export = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
-    net = sum(n * ((res.sell.get(t) or {}).get("net") or 0) for t, n in units.items())
-    fees = max(0.0, gross - net - export)
-    stock = max(0.0, res.material_cost_before - res.material_cost)
-    unpriced = [t for t in units if not (res.sell.get(t) or {}).get("gross")]
-    steps = [("Materials to buy", res.material_cost), ("Materials from stock", stock),
-             ("Job fees", res.job_cost_before), ("Blueprint copies", res.bpc_cost_before),
-             ("Market fees", fees), ("Shipping out", export)]
+    """Sale down to profit, one line per thing that takes money off, in a fixed order so the
+    eye learns it. Every amount is for the whole build. The lines and the profit are the
+    build's own (Result.cost_lines, sale_lines, profit): nothing is added up again here."""
+    units = res.sold_units or {}
+    gross = res.sell_gross
+    steps = [(label, isk) for label, isk, _what in res.cost_lines()] + res.sale_lines()
     cost = sum(v for _l, v in steps)
-    profit = gross - cost if gross and not unpriced else None
+    profit = res.profit
     hulls = sum(units.values())
     return {"sale": gross, "steps": [{"label": l, "isk": v, "pct": (v / gross * 100) if gross else 0.0}
                                      for l, v in steps if v > 0.5],
             "cost": cost, "profit": profit, "margin": (profit / cost * 100) if profit is not None and cost else None,
             "each": (profit / hulls) if profit is not None and len(units) == 1 and hulls else None,
-            "units": hulls, "one_kind": len(units) == 1, "unpriced": unpriced,
-            "to_spend": res.material_cost + res.job_cost + res.bpc_cost}
+            "units": hulls, "one_kind": len(units) == 1, "unpriced": list(res.unpriced or []),
+            "to_spend": res.total}
 
 
 # ------------------------------------------------------------------ one tree
@@ -71,9 +65,12 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
 
     levels: [[tile, ...], ...] products first, then made parts by depth; buys: what is bought.
     A tile: key (its id in the tree: "f<type>" for a product, the type id for a part), type_id,
-    name, kind (final | made | buy), activity, qty (needed in all), have, short (still to make
-    or buy), share {product type: its part of qty}, ins / outs (the tiles it is made from /
-    goes into), set_buy (a made part set to be bought).
+    name, kind (final | made | buy), activity, qty (needed in all, as if nothing were on
+    hand), have (in stock, up to qty), used (units of that stock this build takes), short
+    (still to make or buy), share {product type: its part of qty}, ins / outs (the tiles it
+    is made from / goes into), set_buy (a made part set to be bought).
+    qty can be more than used + running jobs + short: the rest is not needed at all, because
+    the parts this item goes into are themselves already made or in stock.
     An item that is on the list AND a part of something else shows twice: as a product (what
     you asked for) and as a part (what the others take). Shares follow the recipe quantities,
     so they add up to qty (rounded per product)."""
@@ -129,6 +126,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
         det = res.price_detail.get(t) or {}
         return {"key": f"f{t}" if kind == "final" else str(t), "type_id": t, "name": res.names.get(t, f"Type {t}"),
                 "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
+                "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
                 "short": left_after.get(t, 0) if kind != "final" else qty,
                 "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
                 "outs": outs.get(t, []) if kind != "final" else [],
@@ -143,6 +141,62 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
     buys = sorted((tile(t, "buy") for t in plan.need), key=lambda x: (-x["qty"] * x["price"], x["name"]))
     return {"levels": levels, "buys": buys, "finals": [{"type_id": t, "name": res.names.get(t, str(t)), "units": units[t]}
                                                       for t in finals]}
+
+
+def amount(n: float) -> str:
+    """A number for the face of a tile: exact up to 99,999, then short (275.6K, 119.2M) so
+    the amount and what is left to do both fit. The hover card always has the exact number.
+    The same rule is in plan.js and planner.js (amt)."""
+    n = float(n)
+    for div, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(n) >= max(div, 1e5):
+            return f"{n / div:.1f}{unit}"
+    return f"{round(n):,}"
+
+
+def says(t: dict) -> dict:
+    """What a tree tile says about its item, worked out once so that every tree (the Plan
+    tab's and the Build tab's) shows the same thing. t: a tile with kind, act, qty, have,
+    used, coming, short, price, src and, when known, fountain {top, listed, saves}, at, moved.
+
+    covered: units of the whole-build need that are never needed, because the parts this
+      item goes into are already made or in stock.
+    state: stock (nothing left to do) | jobs (the rest is in running jobs) | buy | todo.
+    face: the amount on the tile (see amount).
+    says / says_part: the words beside the amount, for the whole build ("Build 20") and for
+      one product's part of it ("To build").
+    bar: [stock %, jobs %]: what needs nothing more, then what is being built; the gap is
+      exactly what is still to buy or make.
+    card: the hover card's rows [[label, value, note], ...]."""
+    from app.utils import fmt_isk
+    final = t["kind"] == "final"
+    qty, short, coming, used, have = t["qty"], t["short"], t.get("coming", 0), t.get("used", 0), t["have"]
+    covered = 0 if final else max(0, qty - short - coming - used)
+    verb = "buy" if t["kind"] == "buy" else "react" if t.get("act") == "reaction" else "build"
+    if not short:
+        state, whole = ("stock", "Done") if final else ("jobs", "Building") if coming else ("stock", "In stock")
+        part = whole
+    else:
+        state = "buy" if verb == "buy" else "todo"
+        whole, part = f"{verb.capitalize()} {amount(short)}", f"To {verb}"
+    jobs = min(100.0, coming * 100 / qty) if qty else 0.0
+    stock = max(0.0, min(100.0 - jobs, (qty - short - coming) * 100 / qty)) if qty and not final else 0.0
+    rows = [["Need", f"{qty:,}", "whole build"]]
+    if covered:
+        rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
+    rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
+             ["Building", f"{coming:,}", "running jobs"],
+             ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
+             ["Price each", fmt_isk(t.get("price") or 0), t.get("src") or ""]]
+    f = t.get("fountain")
+    if f and f.get("top"):
+        rows.append(["Fountain market", fmt_isk(f["top"]),
+                     f"saves {fmt_isk(f['saves'])}" if (f.get("saves") or 0) >= 1 else f"{f.get('listed', 0):,} listed"])
+    if t.get("at"):
+        rows.append(["Reacted in" if t.get("act") == "reaction" else "Built in", t["at"],
+                     "your choice" if t.get("moved") else "automatic"])
+    return {"covered": covered, "state": state, "face": amount(qty), "says": whole, "says_part": part,
+            "bar": [round(stock, 2), round(jobs, 2)], "card": rows}
 
 
 def _still_short(res: mfg.Result) -> dict[int, int]:
@@ -181,8 +235,14 @@ def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | N
         for m, n in st.materials.items():
             d["takes"][str(m)] = d["takes"].get(str(m), 0) + n
     items = [{"type_id": r["type_id"], "units": r["units"]} for r in data["rows"]]
+    # What the plan said on the day, to hold the actual figures against later: fees for the
+    # jobs still to install, what is still to buy, and the sale and profit of the whole build.
+    plan = {"fees": res.job_cost, "buy": res.material_cost, "sale": res.sell_net, "profit": res.profit,
+            "buy_units": {str(t): int(n) for t, n in res.plan.buy.items() if n > 0},
+            "sell_units": {str(t): int(n) for t, n in (res.sold_units or {}).items() if n > 0}}
     b = {"id": uuid.uuid4().hex[:10], "name": (name or "").strip()[:80] or _auto_name(res, items),
-         "at": (now or utcnow()).isoformat(), "items": items, "steps": steps, "seen": {}, "done": False}
+         "at": (now or utcnow()).isoformat(), "items": items, "steps": steps, "seen": {}, "done": False,
+         "plan": plan}
     builds = started(db)
     builds.append(b)
     _save(db, builds)
@@ -193,14 +253,107 @@ def _auto_name(res: mfg.Result, items: list[dict]) -> str:
     return ", ".join(f"{i['units']}× {res.names.get(i['type_id'], i['type_id'])}" for i in items[:3]) or "Build"
 
 
-def finish(db: Session, bid: str) -> bool:
-    """Forget a started build (it is delivered, or you dropped it): nothing is held for it."""
+def finish(db: Session, bid: str, now: datetime | None = None) -> bool:
+    """Release a started build (it is delivered, or you dropped it): nothing is held for it
+    any more. It moves to the past builds, where its plan stays beside what it really cost."""
     builds = started(db)
-    keep = [b for b in builds if b["id"] != bid]
-    if len(keep) == len(builds):
+    gone = next((b for b in builds if b["id"] == bid), None)
+    if gone is None:
         return False
-    _save(db, keep)
+    _save(db, [b for b in builds if b["id"] != bid])
+    everything = _get_json(db, PAST_KEY, {}) or {}
+    mine = list(everything.get(owner.current()) or [])
+    mine.append({**gone, "closed": (now or utcnow()).isoformat()})
+    everything[owner.current()] = mine[-PAST_KEEP:]
+    _set_json(db, PAST_KEY, everything)
+    db.flush()
     return True
+
+
+def past(db: Session) -> list[dict]:
+    """This account's released builds, newest first."""
+    return list(reversed((_get_json(db, PAST_KEY, {}) or {}).get(owner.current()) or []))
+
+
+def _link_jobs(db: Session, everything: dict) -> bool:
+    """Write each counted job's build onto its history row (and make the row if the job was
+    counted before history was kept), so the build's fees outlive the job. True when a row
+    changed."""
+    want = {int(k): b["id"] for builds in everything.values() for b in builds for k in b["seen"]}
+    if not want:
+        return False
+    changed = False
+    rows = {h.job_id: h for h in db.scalars(select(JobHistory).where(JobHistory.job_id.in_(list(want))))}
+    for j in db.scalars(select(IndustryJob).where(IndustryJob.job_id.in_([k for k in want if k not in rows]))):
+        rows[j.job_id] = h = JobHistory(
+            job_id=j.job_id, owner_type=j.owner_type, owner_id=j.owner_id, installer_id=j.installer_id,
+            activity_id=j.activity_id, blueprint_type_id=j.blueprint_type_id, product_type_id=j.product_type_id,
+            runs=j.runs, cost=j.cost, location_id=j.location_id, facility_id=j.facility_id,
+            start_date=j.start_date, end_date=j.end_date, status=j.status, first_seen_at=utcnow())
+        db.add(h)
+        changed = True
+    for jid, h in rows.items():
+        if h.build_id != want[jid]:
+            h.build_id = want[jid]
+            changed = True
+    if changed:
+        db.flush()
+    return changed
+
+
+def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
+    """What each of these builds has really cost and brought in so far, from the job history
+    and from every wallet the app reads (personal and corporation). {build id: {...}}:
+
+    fees / jobs: what the game charged for the jobs counted towards it (a job only partly
+      for the build counts by its share of the runs), and how many jobs.
+    bought / bought_units: market buys since it started, of what it planned to buy, up to
+      the planned amount of each (the oldest build takes a purchase first).
+    sold / sold_units: market sales since it started of what it builds, up to the units built.
+
+    Only the market shows up: a hull sold by contract, or minerals bought from a corp mate,
+    never reach the wallet's market lines, so those stay at zero here."""
+    out = {b["id"]: {"fees": 0.0, "jobs": 0, "bought": 0.0, "bought_units": 0, "sold": 0.0, "sold_units": 0}
+           for b in builds}
+    if not builds:
+        return out
+    ids = [int(k) for b in builds for k in b["seen"]]
+    hist = {h.job_id: h for h in db.scalars(select(JobHistory).where(JobHistory.job_id.in_(ids)))} if ids else {}
+    for b in builds:
+        for key, (_t, runs) in b["seen"].items():
+            h = hist.get(int(key))
+            if h is None or not h.cost:
+                continue
+            out[b["id"]]["fees"] += h.cost * (min(runs, h.runs or runs) / h.runs if h.runs else 1.0)
+            out[b["id"]]["jobs"] += 1
+    order = sorted(builds, key=lambda b: b["at"])
+    types = {int(t) for b in order for k in ("buy_units", "sell_units") for t in (b.get("plan") or {}).get(k, {})}
+    if not types:
+        return out
+    since = _when(order[0]["at"])
+    left = {b["id"]: {"buy": {int(t): n for t, n in (b.get("plan") or {}).get("buy_units", {}).items()},
+                      "sell": {int(t): n for t, n in (b.get("plan") or {}).get("sell_units", {}).items()}}
+            for b in order}
+    for tx in db.scalars(select(WalletTransaction).where(
+            WalletTransaction.type_id.in_(types), WalletTransaction.date >= since).order_by(WalletTransaction.date)):
+        qty, side = int(tx.quantity or 0), ("buy" if tx.is_buy else "sell")
+        for b in order:
+            if qty <= 0:
+                break
+            room = left[b["id"]][side].get(tx.type_id, 0)
+            if room <= 0 or _aware(tx.date) < _when(b["at"]) or (b.get("closed") and _aware(tx.date) > _when(b["closed"])):
+                continue
+            take = min(qty, room)
+            left[b["id"]][side][tx.type_id] = room - take
+            qty -= take
+            o = out[b["id"]]
+            if tx.is_buy:
+                o["bought"] += take * tx.unit_price
+                o["bought_units"] += take
+            else:
+                o["sold"] += take * tx.unit_price
+                o["sold_units"] += take
+    return out
 
 
 def _when(text: str) -> datetime:
@@ -224,8 +377,9 @@ def observe(db: Session) -> bool:
     first; a job counts once per account). Jobs are remembered by id, so a delivered job stays
     counted. Runs with each jobs sync and when the Planner opens. True when something changed."""
     everything = _all(db)
+    linked = _link_jobs(db, everything)
     if not any(not b["done"] for builds in everything.values() for b in builds):
-        return False
+        return linked
     jobs = [j for j in db.scalars(select(IndustryJob).where(
         IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.product_type_id]
     jobs.sort(key=lambda j: _aware(j.start_date))
@@ -253,8 +407,9 @@ def observe(db: Session) -> bool:
                 changed = True
     if changed:
         _set_json(db, STARTED_KEY, everything)
+        _link_jobs(db, everything)
         db.flush()
-    return changed
+    return changed or linked
 
 
 def progress(b: dict) -> dict:
@@ -373,7 +528,7 @@ def targets_view(db: Session, targets: dict) -> list[dict]:
         for t, n in d.items():
             if t in want:
                 have[t] = have.get(t, 0) + n
-    coming, _jobs = supply.running_jobs(db, rec)
+    coming, _jobs = supply.running_jobs(db, rec, {h.system_id for h in mfg.hub_systems(db)})
     held = reserved(db)
     names = mfg.names(db, set(want))
     out = []

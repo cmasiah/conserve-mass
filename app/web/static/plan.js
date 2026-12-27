@@ -30,9 +30,29 @@
   const csrf = tree.dataset.csrf;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const n = v => Math.round(v).toLocaleString('en-US');
+  // A tile's amount: exact up to 99,999, then short (275.6K, 119.2M); the hover card has the
+  // exact number. The same rule as planner.amount on the server.
+  const amt = v => {
+    for (const [d, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;
+    return Math.round(v).toLocaleString('en-US');
+  };
+  // ISK the way every other page writes it (fmt_isk): 1.20M, 15.50K, 1,234
   const isk = v => {
-    const a = Math.abs(v);
-    return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(a < 100 ? 2 : 0);
+    const a = Math.abs(v), two = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    for (const [d, u] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (a >= d) return (v / d).toLocaleString('en-US', two) + u;
+    return Math.round(v).toLocaleString('en-US');
+  };
+  // How well typed letters match a name: the whole text at the start, at a word start,
+  // anywhere, or just the letters in order (0 = no match). Nothing typed matches everything.
+  const fuzzy = (typed, name) => {
+    const a = typed.toLowerCase(), b = name.toLowerCase();
+    if (!a) return 1;
+    const at = b.indexOf(a);
+    if (at === 0) return 5;
+    if (at > 0) return /[\s\-_.']/.test(b[at - 1]) ? 4 : 3;
+    let i = 0;
+    for (const ch of b) if (ch === a[i]) i++;
+    return i === a.length ? 2 : 0;
   };
   const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
@@ -45,28 +65,23 @@
   // ---- what a tile says
   // The amount still short is for the whole build, so it is only printed beside a whole-build
   // amount; beside one product's part of an item the tile says what is left to do in words.
-  const state = (t, whole) => {
-    const verb = t.kind === 'buy' && t.kind !== 'final' ? 'buy' : t.act === 'reaction' ? 'react' : 'build';
-    if (!t.short) return t.kind === 'final' ? ['stock', 'Done'] : t.coming ? ['jobs', 'Building'] : ['stock', 'In stock'];
-    const text = whole ? verb[0].toUpperCase() + verb.slice(1) + ' ' + n(t.short) : 'To ' + verb;
-    return [verb === 'buy' ? 'buy' : 'todo', text];
-  };
-  const isSet = t => !!(t.set_buy || t.picked || t.moved);
+  // What a tile says comes from the model (planner.says), the same for the Build tab's tree.
+  const state = (t, whole) => [t.state, whole ? t.says : t.says_part];
+  const isSet = t => !!(t.set_buy || t.picked || t.moved || (t.own && !t.fixed));
+  const covered = t => t.covered || 0;
 
   function tile(key, path, qty) {
     const t = T[key], [cls, text] = state(t, qty === t.qty);
-    const stock = t.qty ? Math.min(100, t.have * 100 / t.qty) : 0;
-    const jobs = t.qty ? Math.min(100 - stock, t.coming * 100 / t.qty) : 0;
-    const rows = [['Need', n(t.qty), 'in all'], ['In stock', n(t.have), ''], ['Building', n(t.coming), 'running jobs'],
-                  ['Still short', n(t.short), t.kind === 'buy' ? 'to buy' : 'to make'], ['Price each', isk(t.price), t.src]];
+    const [stock, jobs] = t.bar, rows = t.card;
     const el = document.createElement('div');
-    el.className = `pn-tile k-${t.kind} s-${cls}${isSet(t) ? ' is-set' : ''}${st.open.has(path) ? ' is-open' : ''}`;
+    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${st.open.has(path) ? ' is-open' : ''}`;
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
     el.setAttribute('role', 'button'); el.setAttribute('aria-expanded', st.open.has(path) ? 'true' : 'false');
     el.dataset.tipHead = t.name; el.dataset.tipRows = JSON.stringify(rows);
     el.innerHTML = `<img class="ore-ic" src="/img/types/${t.id}/icon?size=64" width="32" height="32" alt="" loading="lazy" data-img-broken="hide">
       <span class="pn-n">${esc(t.name)}</span>
-      <span class="pn-l num"><b>${n(qty)}</b><span class="pn-s">${esc(text)}</span></span>
+      ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
+      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s">${esc(text)}</span></span>
       ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs" style="width:${jobs}%"></i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     return el;
@@ -74,7 +89,9 @@
 
   const fact = (l, v) => `<span>${l} <b>${esc(v)}</b></span>`;
   function facts(t) {
-    const out = [fact('Need', n(t.qty)), fact('In stock', n(t.have))];
+    const out = [fact('Need', n(t.qty))];
+    if (covered(t)) out.push(fact('Already covered', n(covered(t))));
+    out.push(fact('In stock', n(t.have)));
     if (t.coming) out.push(fact('Building', n(t.coming)));
     out.push(fact(t.kind === 'buy' ? 'To buy' : 'To make', n(t.short)));
     if (t.kind === 'buy') out.push(fact('Price', isk(t.price) + ' · ' + t.src), fact('Costs', isk(t.price * t.short)));
@@ -115,9 +132,6 @@
     tree.textContent = '';
     for (const b of document.querySelectorAll('#pn-view [data-view]')) b.setAttribute('aria-pressed', b.dataset.view === st.view ? 'true' : 'false');
     $('#pn-view').hidden = finals.length < 2;
-    const which = $('#pn-which');
-    which.hidden = st.view !== 'one';
-    which.innerHTML = finals.map(f => `<button type="button" class="ore-seg-b" data-which="${f}" aria-pressed="${f === st.which}">${esc(T[f].name)}</button>`).join('');
     const column = (f, keys, one) => {
       const col = document.createElement('section'); col.className = 'pn-col';
       col.innerHTML = '<div class="pn-top"></div><div class="pn-bus"></div><div></div>';
@@ -129,10 +143,25 @@
       if (keys.length) row(host, keys.map(k => [k, T[f].takes[k] || 0]), 'c' + f, one ? f : null, animate);
       else host.outerHTML = '<span class="pn-none">Nothing only this one takes</span>';
     };
+    if (st.view === 'one' && finals.length > 1) {
+      // every product as a tile; the picked one is lit and everything it takes hangs under it
+      const f = st.which, one = document.createElement('section');
+      one.className = 'pn-col pn-one';
+      one.innerHTML = '<div class="pn-strip" role="tablist" aria-label="Product"></div><div class="pn-bus"></div><div></div>';
+      tree.append(one);
+      for (const k of finals) {
+        const el = tile(k, 'p' + k, T[k].qty);
+        el.classList.add('is-pick'); el.classList.toggle('is-picked', k === f);
+        el.setAttribute('role', 'tab'); el.setAttribute('aria-selected', k === f ? 'true' : 'false'); el.removeAttribute('aria-expanded');
+        $('.pn-strip', one).append(el);
+      }
+      const keys = T[f].ins.filter(k => T[k]);
+      if (keys.length) row(one.lastElementChild, keys.map(k => [k, T[f].takes[k] || 0]), 'c' + f, f, animate);
+      return;
+    }
     const cols = document.createElement('div'); cols.className = 'pn-cols'; tree.append(cols);
-    if (st.view === 'one' || finals.length < 2) {
-      const f = finals.length < 2 ? finals[0] : st.which;
-      column(f, T[f].ins.filter(k => T[k]), finals.length > 1);
+    if (finals.length < 2) {
+      column(finals[0], T[finals[0]].ins.filter(k => T[k]), false);
       return;
     }
     // Everything together: under each product what only it takes; then what some share and
@@ -158,6 +187,10 @@
   // ---- open and close
   function toggle(el) {
     const path = el.dataset.path;
+    if (el.classList.contains('is-pick')) {            // the product row of "one at a time"
+      if (el.dataset.key !== st.which) { st.which = el.dataset.key; save(); draw(false); }
+      return;
+    }
     if (el.classList.contains('is-whole')) return;
     // a product among the others: a click shows it alone, with everything it takes
     if (el.classList.contains('k-final')) { st.view = 'one'; st.which = el.dataset.key; save(); draw(false); return; }
@@ -171,7 +204,7 @@
     }
     st.open.add(path); save();
     el.classList.add('is-open'); el.setAttribute('aria-expanded', 'true');
-    sub(el.parentElement, el, el.closest('.pn-col') && st.view === 'one' ? st.which : null, true);
+    sub(el.parentElement, el, el.closest('.pn-one') ? st.which : null, true);
   }
 
   // ---- the change menu: the app's own choices, one click each
@@ -187,7 +220,7 @@
     const opt = (label, on, post, note = '', cls = '') =>
       `<button type="button" class="pn-opt" role="menuitemradio" aria-checked="${on ? 'true' : 'false'}" data-post='${esc(JSON.stringify(post))}'>${esc(label)}${note ? `<small class="${cls}">${esc(note)}</small>` : ''}</button>`;
     const step = '/industry/manufacturing/step/' + t.id;
-    let h = `<div class="pn-menu-h"><b>${esc(t.name)}</b><span>Need ${n(t.qty)} · have ${n(t.have)} · short ${n(t.short)}</span></div>`;
+    let h = `<div class="pn-menu-h"><b>${esc(t.name)}</b><span>Need ${n(t.qty)}${covered(t) ? ` · covered ${n(covered(t))}` : ''} · have ${n(t.have)} · short ${n(t.short)}</span></div>`;
     if (t.kind !== 'final') {
       const buying = t.kind === 'buy';
       if (t.made && !t.never) {
@@ -195,7 +228,10 @@
         for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && t.source === v && !t.fixed, [step, { source: v }]);
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
-        for (const [v, label] of SOURCES) h += opt(label, t.source === v && !t.fixed, [step, { source: v }]);
+        // Automatic: its category's price, and the Fountain market by itself when that
+        // covers all of it for less. The rest pin the item to one price.
+        h += opt('Automatic', !t.own && !t.fixed, [step, { source: 'auto' }], t.own ? '' : t.src, t.home_auto ? 'pos' : '');
+        for (const [v, label] of SOURCES) h += opt(label, t.own && t.source === v && !t.fixed, [step, { source: v }]);
       }
       if (t.fixed) h += `<div class="pn-menu-n">Fixed buy price ${isk(t.price)} is used. Change it under Prices.</div>`;
       else if (t.never) h += '<div class="pn-menu-n">On your Never build list.</div>';
@@ -207,18 +243,46 @@
     if (t.hubs.length) {
       h += `<div class="pn-menu-l">${t.act === 'reaction' ? 'React in' : 'Build in'}</div>`;
       for (const o of t.hubs) {
-        const note = o.cur ? 'now' : !o.ok ? 'no structure' : (o.delta > 0 ? '+' : o.delta < 0 ? '−' : '') + isk(Math.abs(o.delta));
-        h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.delta < 0 ? 'pos' : '');
+        const idx = (o.idx * 100).toFixed(2) + '%';
+        // what it changes once the jump fuel to carry its inputs there and the result back is paid
+        const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
+        const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net));
+        h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
+        if (!o.cur && o.ok && o.haul !== null && Math.abs(o.haul) > 0.5)
+          h += `<div class="pn-menu-n pn-menu-f">jobs ${sign(o.delta)} · fuel ${sign(o.haul)}${o.trips > 0 ? ` · ${o.trips} more trip${o.trips === 1 ? '' : 's'}` : ''}</div>`;
+        else if (!o.cur && o.ok && o.haul === null && o.m3 > 9000)
+          h += `<div class="pn-menu-n pn-menu-f">${n(Math.round(o.m3))} m³ to haul · fuel not priced</div>`;
       }
     }
     if (t.who_opts.length) {
-      h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }]);
-      for (const o of t.who_opts) h += opt(o.name, t.picked === o.id, ['/industry/manufacturing/assign', { type_id: t.id, character_id: o.id }], o.on && !t.picked ? 'now' : '');
+      // Automatic, or one pilot from a short list you narrow by typing (never a wall of names)
+      const mine = t.who_opts.find(o => o.id === t.picked);
+      h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }], t.picked ? '' : t.who.slice(0, 2).join(', '));
+      if (mine) h += opt(mine.name, true, ['/industry/manufacturing/assign', { type_id: t.id, character_id: mine.id }]);
+      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group"></div></div>`;
     }
     menu = document.createElement('div');
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;
     menu.dataset.path = el.dataset.path;
     root.append(menu);
+    const q = menu.querySelector('.pn-who-q');
+    if (q) {
+      const list = menu.querySelector('.pn-who-l');
+      const fill = () => {
+        const hits = t.who_opts.filter(o => o.id !== t.picked).map(o => [fuzzy(q.value.trim(), o.name), o]).filter(x => x[0] > 0)
+          .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name));
+        list.innerHTML = hits.map(([, o]) => opt(o.name, false, ['/industry/manufacturing/assign', { type_id: t.id, character_id: o.id }])).join('')
+          || '<div class="pn-menu-n">No pilot matches</div>';
+        list.scrollTop = 0;
+      };
+      q.addEventListener('input', fill);
+      q.addEventListener('keydown', e => {
+        const first = list.querySelector('.pn-opt');
+        if (e.key === 'Enter' && first) { e.preventDefault(); send(first); }
+        else if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); }
+      });
+      fill();
+    }
     el.classList.add('is-menu');
     // inside the page, never off the screen
     const r = root.getBoundingClientRect(), w = menu.offsetWidth, hh = menu.offsetHeight;
@@ -266,9 +330,8 @@
   root.addEventListener('click', e => {
     const b = e.target.closest('.pn-menu .pn-opt');
     if (b) { send(b); return; }
-    const v = e.target.closest('#pn-view [data-view]'), w = e.target.closest('#pn-which [data-which]');
+    const v = e.target.closest('#pn-view [data-view]');
     if (v) { st.view = v.dataset.view; save(); draw(false); }
-    else if (w) { st.which = w.dataset.which; save(); draw(false); }
   });
   document.addEventListener('click', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.pn-dots, [data-change]')) closeMenu(); });
   document.addEventListener('keydown', e => {

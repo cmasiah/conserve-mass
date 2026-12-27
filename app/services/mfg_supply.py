@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import math
 
 from collections import defaultdict
@@ -21,8 +22,13 @@ from app.models import (AssetWatch, Blueprint, IndustryJob, MarketPrice, MfgPric
                         SyncState)
 
 PRICE_SOURCES = {"buy": "Jita buy", "sell": "Jita sell"}
-# Buying can also walk Jita's sell orders for the quantity needed (big buys move price).
-BUY_SOURCES = {**PRICE_SOURCES, "depth": "Jita sell orders (depth)"}
+# Buying can also walk Jita's sell orders for the quantity needed (big buys move price), or
+# the home market's (Fountain): all of what is listed there ("fountain"), or only the orders
+# under the usual price ("low"). What the home market cannot cover is bought the usual way.
+BUY_SOURCES = {**PRICE_SOURCES, "depth": "Jita sell orders (depth)", "fountain": "Fountain market",
+               "low": "Cheapest of the usual price and Fountain"}
+HOME_SOURCES = ("fountain", "low")
+HOME_BOOK_MAX_AGE_H = 6     # home market orders older than this are not priced from
 JITA_REGION = 10000002
 JITA_STATION = 60003760
 DEPTH_MAX_AGE_MIN = 30
@@ -65,8 +71,9 @@ def round_rule(cat: str | None, group: str | None) -> str:
     if cat in ROUND_GENTLE or (group or "") in ROUND_GENTLE_GROUPS:
         return "gentle"
     return "exact"
-SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping"}
-SOURCE_SHORT = {"buy": "JBV", "sell": "JSV", "depth": "Depth"}
+SOURCE_CHOICES = {"buy": "JBV", "sell": "JSV", "depth": "Market depth", "depth+ship": "Depth + shipping",
+                  "fountain": "Fountain market", "low": "Cheapest: JBV or Fountain"}
+SOURCE_SHORT = {"buy": "JBV", "sell": "JSV", "depth": "Depth", "fountain": "Fountain", "low": "Fountain / JBV"}
 
 
 def category_of(group_name: str, category_name: str) -> str:
@@ -150,6 +157,7 @@ def categories_for(db: Session, ids) -> dict[int, str]:
 
 
 ITEM_CYCLE = ("buy", "depth", "depth+ship")      # the per-item button: JBV → Depth → Depth + ship
+ITEM_SOURCES = ITEM_CYCLE + HOME_SOURCES         # what one item can be set to (the Plan menu)
 
 
 def source_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[str, bool]:
@@ -161,6 +169,20 @@ def source_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[st
     if side not in BUY_SOURCES:
         side = "buy"
     return side, ship == "ship"
+
+
+def usual_for(s: dict, cat: str | None, type_id: int | None = None) -> tuple[str, bool, str]:
+    """(side, add shipping?, home mode) for an item. Home mode is "" or "fountain" / "low":
+    then side is what prices the units the home market does not cover: the item's category
+    source, or JBV when the category itself is set to the home market."""
+    side, ship = source_for(s, cat, type_id)
+    if side not in HOME_SOURCES:
+        return side, ship, ""
+    mode = side
+    side, ship = source_for(s, cat)
+    if side in HOME_SOURCES:
+        side, ship = "buy", False
+    return side, ship, mode
 
 
 def shipping_rate(s: dict, direction: str = "import") -> dict:
@@ -193,6 +215,41 @@ def walk(levels: list, qty: int) -> tuple[float | None, int, float | None]:
     if left > 0:
         cost += left * worst
     return cost / qty, used, worst
+
+
+def take_home(levels: list, qty: int, usual: float | None, only_cheaper: bool) -> dict:
+    """Buying qty off the home market's sell orders, cheapest first: {units, cost, avg,
+    worst, rest}. only_cheaper stops at the first order that is not under the usual price
+    (those units are better bought the usual way); rest is what is left to buy elsewhere."""
+    left, cost, units, worst = max(qty, 0), 0.0, 0, None
+    for price, vol in levels:
+        if left <= 0 or (only_cheaper and usual is not None and price >= usual):
+            break
+        take = min(left, vol)
+        cost += take * price
+        units += take
+        left -= take
+        worst = price
+    return {"units": units, "cost": cost, "avg": cost / units if units else None, "worst": worst, "rest": left}
+
+
+def home_levels(db: Session, s: dict, ids) -> dict[int, tuple[list, object, int]]:
+    """{type: (levels, fetched at, units listed)} in the home market, for items looked up
+    recently enough to price from (an empty list: looked up, none for sale)."""
+    import json as _json
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import HomeDepth
+    ids = set(ids)
+    loc, _name = home_market(db, s)
+    if not loc or not ids:
+        return {}
+    out = {}
+    for d in db.scalars(select(HomeDepth).where(HomeDepth.location_id == loc, HomeDepth.type_id.in_(ids),
+                                                HomeDepth.updated_at >= utcnow() - timedelta(hours=HOME_BOOK_MAX_AGE_H))):
+        lv = _json.loads(d.levels or "[]")
+        out[d.type_id] = (lv, d.updated_at, sum(v for _p, v in lv))
+    return out
 
 
 def depth_levels(db: Session, ids) -> dict[int, tuple[list, object, int]]:
@@ -243,10 +300,18 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
                     qty: dict[int, int] | None = None) -> tuple[dict[int, float], dict[int, dict]]:
     """{type: ISK each} and {type: how it was worked out}. A missing side falls back to
     the other side, then to CCP's average. Groups priced by depth walk Jita's sell orders
-    for `qty` (Jita sell until the order book or the quantity is known)."""
+    for `qty` (Jita sell until the order book or the quantity is known).
+
+    The home market (Fountain) is checked for every item: detail["fountain"] says what is
+    listed there and what buying its cheaper orders would save. With "auto_fountain" on, an
+    item is bought there by itself when its orders cover the whole quantity for less than
+    the usual price (never an item you set a price source for yourself, or a fixed price).
+    An item or category set to the home market is priced from those orders, and the rest
+    the usual way (detail["split"])."""
     ids = set(ids)
     qty = qty or {}
     depth = depth_levels(db, [t for t in ids if qty.get(t)])
+    home = home_levels(db, s, ids)
     rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
     tinfo = {t.type_id: t for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(ids)))} if ids else {}
     rate = shipping_rate(s, "import")
@@ -256,6 +321,8 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
     # A buy order in Jita pays the broker fee on top of its price (optional: see buy_order_fee).
     jita = next((m for m in (s.get("markets") or DEFAULT_MARKETS) if m["name"].lower() == "jita"), None) or {}
     buy_fee = float(jita.get("broker") or 0) / 100 if s.get("buy_order_fee") else 0.0
+    auto_home = bool(s.get("auto_fountain", True))
+    own = s.get("item_sources") or {}                   # items you set a price source for yourself
     for tid in ids:
         t = tinfo.get(tid)
         fx = fixed_price(s, tid, grp.get(tid, ""))
@@ -264,8 +331,9 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
             detail[tid] = {"base": fx, "source": "Your fixed price", "ship": 0.0, "volume": 0,
                            "short": "Fixed", "fixed": True, "category": cats.get(tid, "other"),
                            "updated": None}
+            _home_offer(detail[tid], home.get(tid), qty.get(tid, 0), fx)
             continue
-        side, ship = source_for(s, cats.get(tid), tid)
+        side, ship, mode = usual_for(s, cats.get(tid), tid)
         want_side = side
         row = rows.get(tid)
         extra = {}
@@ -302,7 +370,50 @@ def material_prices(db: Session, ids, s: dict, hub: str, adjusted: dict[int, flo
                        "short": ("CCP avg" if extra.get("ccp_avg") else SOURCE_SHORT.get(want_side, "JBV")) + (" + ship" if ship else ""),
                        "category": cats.get(tid, "other"),
                        "updated": row.updated_at if row is not None else None, **extra}
+        d = detail[tid]
+        _home_offer(d, home.get(tid), qty.get(tid, 0), price[tid])
+        if not mode and auto_home and qty.get(tid) and str(tid) not in own and home.get(tid):
+            # all of it is listed there for less: buy it there, nobody has to click
+            whole = take_home(home[tid][0], qty[tid], price[tid], only_cheaper=False)
+            if not whole["rest"] and whole["cost"] < qty[tid] * price[tid]:
+                mode, d["home_auto"] = "fountain", True
+        if not mode:
+            continue
+        # Set to the home market: its orders first (all of them, or only the cheaper ones),
+        # the rest at the usual price worked out above.
+        d["home_mode"] = mode
+        d["short"] = SOURCE_SHORT[mode]
+        book = home.get(tid)
+        if book is None:                            # not looked up yet: the usual price for now
+            d["home_pending"] = True
+            continue
+        n = qty.get(tid, 0) or 1
+        got = take_home(book[0], n, price[tid], only_cheaper=mode == "low")
+        if not got["units"]:
+            d["source"] = f"{label} (nothing {'cheaper ' if mode == 'low' and book[0] else ''}in the Fountain market)"
+            continue
+        usual = price[tid]
+        price[tid] = (got["cost"] + got["rest"] * usual) / n
+        d["split"] = {"units": got["units"], "avg": got["avg"], "worst": got["worst"], "rest": got["rest"],
+                      "rest_price": usual, "rest_source": label}
+        d.update({"base": price[tid], "ship": 0.0, "broker": 0.0, "ship_m3": 0, "ship_coll": 0,
+                  "source": "Fountain market" + (f", rest {label}" if got["rest"] else "")})
     return price, detail
+
+
+def _home_offer(d: dict, book, qty: int, usual: float) -> None:
+    """Add detail["fountain"]: what the home market lists for this item, and what buying
+    its orders under the usual price would save for this quantity."""
+    if book is None:
+        return
+    levels, at, listed = book
+    n = qty or 1
+    cheap = take_home(levels, n, usual, only_cheaper=True)
+    every = take_home(levels, n, usual, only_cheaper=False)
+    d["fountain"] = {"top": levels[0][0] if levels else None, "listed": listed, "updated": at,
+                     "units": cheap["units"], "avg": cheap["avg"],
+                     "saves": cheap["units"] * usual - cheap["cost"] if cheap["units"] else 0.0,
+                     "all_units": every["units"], "all_avg": every["avg"], "covers": every["rest"] == 0 and bool(levels)}
 
 
 def prices_age(db: Session, ids) -> datetime | None:
@@ -320,7 +431,7 @@ def depth_types(db: Session, ids, s: dict) -> set[int]:
         return set()
     cats = categories_for(db, ids)
     grp = groups_for(db, ids)
-    return {t for t in ids if source_for(s, cats.get(t), t)[0] == "depth"
+    return {t for t in ids if usual_for(s, cats.get(t), t)[0] == "depth"
             and fixed_price(s, t, grp.get(t, "")) is None}
 
 
@@ -600,14 +711,39 @@ def assets_synced(db: Session) -> tuple[datetime | None, datetime | None]:
     return lo, hi
 
 
-def running_jobs(db: Session, recipes: dict) -> tuple[dict[int, int], dict[int, list[IndustryJob]]]:
+def job_systems(db: Session, jobs) -> dict[int, int | None]:
+    """{job id: the system it runs in}, from the structure or station the job is in. None
+    while that place has not been looked up yet (or cannot be: no access)."""
+    from app.models import Location, MfgStructure
+    ids = {i for j in jobs for i in (j.facility_id, j.location_id) if i}
+    if not ids:
+        return {j.job_id: None for j in jobs}
+    where = {loc.location_id: loc.system_id for loc in db.scalars(select(Location).where(Location.location_id.in_(ids)))
+             if loc.system_id}
+    for st in db.scalars(select(MfgStructure).where(MfgStructure.structure_id.in_(ids))):
+        if st.system_id:
+            where.setdefault(st.structure_id, st.system_id)
+    return {j.job_id: where.get(j.facility_id or 0) or where.get(j.location_id or 0) for j in jobs}
+
+
+def running_jobs(db: Session, recipes: dict, systems: set[int] | None = None,
+                 elsewhere: list | None = None) -> tuple[dict[int, int], dict[int, list[IndustryJob]]]:
     """Units coming out of manufacturing and reaction jobs that are running (or done but
-    not delivered), per product."""
+    not delivered), per product. systems: only jobs in these systems count (your hubs): a
+    job somewhere else does not feed a build here. A job whose place is not known yet is
+    counted; it is left out once the place is known to be elsewhere. elsewhere: a list the
+    jobs left out are added to."""
     units: dict[int, int] = defaultdict(int)
     jobs: dict[int, list[IndustryJob]] = defaultdict(list)
-    for j in db.scalars(select(IndustryJob).where(IndustryJob.status.in_(RUNNING),
-                                                  IndustryJob.activity_id.in_(list(JOB_ACTIVITIES)))):
+    rows = list(db.scalars(select(IndustryJob).where(IndustryJob.status.in_(RUNNING),
+                                                     IndustryJob.activity_id.in_(list(JOB_ACTIVITIES)))))
+    where = job_systems(db, rows) if systems is not None else {}
+    for j in rows:
         if not j.product_type_id:
+            continue
+        if systems is not None and where.get(j.job_id) is not None and where[j.job_id] not in systems:
+            if elsewhere is not None:
+                elsewhere.append(j)
             continue
         r = recipes.get(j.product_type_id)
         units[j.product_type_id] += (j.runs or 0) * (r.units_per_run if r else 1)
@@ -617,16 +753,36 @@ def running_jobs(db: Session, recipes: dict) -> tuple[dict[int, int], dict[int, 
 
 # ------------------------------------------------------------------ blueprints
 
+def jobs_without_a_copy(jobs: list[int], copies: list[int]) -> list[int]:
+    """The jobs (runs each) no owned copy can run. A job runs from ONE copy, so that copy
+    needs at least the job's runs: ten 1-run copies do not cover one 10-run job. A copy with
+    runs left over goes on to another job. Largest jobs first, each on the smallest copy
+    that still fits it."""
+    left = sorted(max(c, 0) for c in copies)
+    out = []
+    for runs in sorted(jobs, reverse=True):
+        i = next((i for i, c in enumerate(left) if c >= runs), None)
+        if i is None:
+            out.append(runs)
+            continue
+        rest = left.pop(i) - runs
+        if rest > 0:
+            bisect.insort(left, rest)
+    return out
+
+
 def coverage(db: Session, steps) -> list[dict]:
-    """Per blueprint the plan uses: runs and copies needed, and what you own."""
+    """Per blueprint the plan uses: runs and copies needed, and what you own. Copies are
+    matched job by job (see jobs_without_a_copy), not by adding up their runs."""
     need: dict[int, dict] = {}
     for st in steps:
         bp = st.recipe.blueprint_type_id
         d = need.setdefault(bp, {"blueprint_type_id": bp, "products": [], "runs": 0, "copies": 0,
                                  "activity": st.recipe.activity, "bpo_planned": False,
-                                 "me": st.me, "te": st.te})
+                                 "me": st.me, "te": st.te, "jobs": []})
         d["products"].append(st.type_id)
         d["runs"] += st.runs
+        d["jobs"] += [] if st.bpo or st.recipe.activity == "reaction" else list(st.jobs)
         d["copies"] += 0 if st.bpo or st.recipe.activity == "reaction" else len(st.jobs)
         d["bpo_planned"] = d["bpo_planned"] or st.bpo or st.recipe.activity == "reaction"
     if not need:
@@ -641,16 +797,20 @@ def coverage(db: Session, steps) -> list[dict]:
         copies = [b for b in bs if b.is_copy]
         copy_runs = sum(max(b.runs, 0) for b in copies)
         best = max(bs, key=lambda b: (b.material_efficiency, b.time_efficiency), default=None)
+        # jobs planned on an Original (or a reaction formula) need no copy; the rest one each
+        jobs = d.pop("jobs") or ([d["runs"]] if d["bpo_planned"] else [])
+        uncovered = jobs_without_a_copy(jobs, [b.runs for b in copies])
         if originals:
             status = "original"
-        elif copy_runs >= d["runs"]:
-            status = "covered"
-        elif copy_runs:
+        elif not copies:
+            status = "missing"
+        elif uncovered:
             status = "short"
         else:
-            status = "missing"
+            status = "covered"
         d.update({"originals": len(originals), "copies_owned": len(copies), "copy_runs": copy_runs,
-                  "short_runs": 0 if status in ("original", "covered") else d["runs"] - copy_runs,
+                  "short_runs": 0 if status in ("original", "covered") else sum(uncovered),
+                  "short_jobs": 0 if status in ("original", "covered") else len(uncovered),
                   "best_me": best.material_efficiency if best else None,
                   "best_te": best.time_efficiency if best else None, "status": status,
                   "me_low": bool(best) and best.material_efficiency < d["me"]})
@@ -880,7 +1040,8 @@ def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[in
         same = bool(info["system"]) and ((to["system_id"] is not None and info["system_id"] == to["system_id"])
                                          or (bool(to["system"]) and info["system"] == to["system"]))
         out.append({"site_id": src, "label": info["name"], "places": (labels or {}).get(src) or [],
-                    "system": info["system"], "to_site": dst, "to_label": to["name"], "to_system": to["system"],
+                    "system": info["system"], "system_id": info["system_id"], "to_site": dst, "to_label": to["name"],
+                    "to_system": to["system"], "to_system_id": to["system_id"],
                     "items": rows, "m3": m3, "value": sum(r["value"] for r in rows), "stage": stage,
                     "how": "local" if same else "jump", "ship": local_ship(m3) if same else "Jump freighter"})
     return sorted(out, key=lambda h: (h["how"] != "local", -h["value"]))

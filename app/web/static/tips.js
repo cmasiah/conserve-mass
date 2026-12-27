@@ -5,6 +5,7 @@
 //    note is optional) it is drawn as a full hover card: title, label/value rows, then the
 //    data-tip text as a closing line. The same card everywhere, without per-row markup.
 //    data-tip-when="nav-mini": shown only while <body> has that class (the menu as icons).
+//    data-tip-side="top" (on it or a parent): the card opens above it, not below; "right": beside it.
 //  - title="" and .wb > .wb-tip: turned into [data-tip] on the way in, so the browser's own
 //    tooltip never shows and every hover on every page is the same card.
 //  - .tip > .tip-body: the richer hover cards, copied into a layer on top of the page, keeping
@@ -24,6 +25,10 @@
     if (side === 'right') {
       x = r.right + GAP; y = r.top + r.height / 2 - h / 2;
       if (x + w > innerWidth - GAP) x = r.left - w - GAP;
+    } else if (side === 'top') {
+      // above the thing, so what hangs under it (a tree's next row) stays in view
+      x = r.left + r.width / 2 - w / 2; y = r.top - h - GAP;
+      if (y < GAP && r.bottom + GAP + h <= innerHeight - GAP) y = r.bottom + GAP;
     } else {
       x = side === 'left-edge' ? r.right - w : side === 'start' ? r.left : r.left + r.width / 2 - w / 2;
       y = r.bottom + GAP;
@@ -63,7 +68,8 @@
     const acc = getComputedStyle(t).getPropertyValue('--accent').trim() || getComputedStyle(t).getPropertyValue('--amber').trim();
     label.style.borderLeftColor = acc || '';
     label.classList.add('on');
-    place(label, t.getBoundingClientRect(), t.closest('.dock-tab, [data-tip-side="right"]') ? 'right' : 'center');
+    place(label, t.getBoundingClientRect(), t.closest('.dock-tab, [data-tip-side="right"]') ? 'right'
+          : t.closest('[data-tip-side="top"]') ? 'top' : 'center');
   }
   function hideLabel() { if (label) label.classList.remove('on'); labelFor = null; }
 

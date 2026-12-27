@@ -21,7 +21,7 @@ from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
 from app.services import planner_jobs as pj
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
-from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, too_big
+from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, fetch_home_orders, too_big
 from app.web.routes.manufacturing.money import _shop_sections
 from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _job_spans, _picks, _plan_view, _prefer, _timed
 from app.web.templating import flash, render
@@ -104,10 +104,13 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
     """What has to happen before the first job: buy, haul, hand over, get blueprints."""
     hauls = [h for h in res.hauls if not h.get("suggest") and h.get("stage") != "after"]
     later = [h for h in res.hauls if not h.get("suggest") and h.get("stage") == "after"]
-    moves = [m for m in (handover or {}).get("moves") or [] if m.get("kind") != "deliver"]
+    moves = [dict(m, how=mfg_handover.how(m)) for m in (handover or {}).get("moves") or [] if m.get("kind") != "deliver"]
     bps = [d for d in res.coverage if d["status"] not in ("original", "covered")]
     buy_n = sum(1 for n in res.plan.buy.values() if n > 0)
+    legs = res.haul_legs or []
     return {"hauls": hauls, "later": later, "moves": moves, "bps": bps, "buy_n": buy_n,
+            "fuel": [g for g in legs if g["stage"] != "after" and g["trips"]],
+            "fuel_later": [g for g in legs if g["stage"] == "after" and g["trips"]],
             "ready": not (hauls or moves or bps or buy_n), "shop": shop}
 
 
@@ -119,8 +122,11 @@ def _build_page(loop, request: Request, db: Session):
         db.commit()
     builds = planner.started(db)
     held = planner.reserved(db)
+    past = planner.past(db)
+    act = planner.actuals(db, builds + past)          # what each really cost so far, beside its plan
     ctx = {"tab": "build", "s": s, "sde": st, "data": data, "now": utcnow(),
-           "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b))} for b in builds],
+           "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b)), "a": act[b["id"]]} for b in builds],
+           "past": [{**b, "p": planner.progress(b), "a": act[b["id"]]} for b in past],
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
@@ -133,7 +139,7 @@ def _build_page(loop, request: Request, db: Session):
         rec = mfg.recipes(db)
         ctx["res"] = res
         ctx["ladder"] = planner.ladder(res, data)
-        ctx["tree"] = planner.merged_tree(res, data, rec)
+        tree = ctx["tree"] = planner.merged_tree(res, data, rec)
         slots = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []),
             {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
@@ -153,12 +159,24 @@ def _build_page(loop, request: Request, db: Session):
         ctx["gate"] = _gate(res, mfg_handover.plan(db, res, slots), shop)
         ctx["sell"] = res.sell
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        flows = mfg.hub_flows(db, res, data)
+        cmp_rows = mfg.hub_compare(db, res, data, flows)
+        # Cheaper in another hub once the jump fuel to carry things there and back is paid;
+        # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
         ctx["elsewhere"] = sorted(
-            [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": c["best"]["name"],
-              "system_id": c["best"]["system_id"], "save": -c["best"]["delta"], "fee_here": c["fee"],
-              "fee_there": c["best"]["fee"], "mats": c["best"]["mat_delta"]}
-             for c in mfg.hub_compare(db, res, data) if c["best"] and not c["moved"]],
-            key=lambda r: -r["save"])[:12]
+            [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
+              "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
+              "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
+              "save": -o["net"], "worth": bool(c["best"])}
+             for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
+            key=lambda r: (not r["worth"], -r["save"]))[:12]
+        ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
+        # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
+        hub_cmp = {c["type_id"]: c for c in cmp_rows}
+        model = _plan_model(db, s, res, data, rec, _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s)),
+                            hub_cmp, tree)
+        for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
+            t["m"] = model["tiles"][t["key"]]
         ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                         for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
         ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
@@ -166,6 +184,7 @@ def _build_page(loop, request: Request, db: Session):
         stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
+        fetch_home_orders(loop, db, res, s)
     db.commit()
     _refresh_prices(loop, stale)
     if deep:
@@ -181,10 +200,12 @@ async def plan_page(request: Request, db: Session = Depends(get_db)):
     return await run_in_threadpool(_plan_page, loop, request, db)
 
 
-def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict) -> dict:
-    """What the Plan tree is drawn from: every item once (planner.merged_tree), with what
-    each one takes of its inputs, where it stands, and the choices that can be set on it."""
-    tree = planner.merged_tree(res, data, rec)
+def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict,
+                tree: dict | None = None) -> dict:
+    """What the trees are drawn from: every item once (planner.merged_tree), with what
+    each one takes of its inputs, where it stands (planner.says: the same words, bar and
+    hover card on the Plan tab and the Build tab), and the choices that can be set on it."""
+    tree = tree or planner.merged_tree(res, data, rec)
     takes: dict[str, dict[str, int]] = {}
     for st in res.before.steps:
         acc = takes.setdefault(f"f{st.type_id}" if st.row is not None else str(st.type_id), {})
@@ -200,23 +221,38 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
         det = res.price_detail.get(tid) or {}
         hub = hub_cmp.get(tid) if t["kind"] != "buy" else None
         side, ship = supply.source_for(s, cats.get(tid), tid)
+        act = "reaction" if t["activity"] == "reaction" else "manufacturing"
+        away = next((o for o in (hub["options"] if hub else []) if o["current"] and not o["default"]), None)
         tiles[t["key"]] = {
             "key": t["key"], "id": tid, "name": t["name"], "kind": t["kind"], "act": t["activity"],
-            "qty": t["qty"], "have": t["have"], "short": t["short"],
+            "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"],
             "coming": int(res.plan.from_jobs.get(tid, 0)) if t["kind"] != "final" else 0,
             "ins": [str(x) for x in t["ins"]], "takes": takes.get(t["key"], {}),
             "share": {str(k): v for k, v in t["share"].items()},
             "price": t["price"], "src": t["src"], "fixed": bool(det.get("fixed")),
             "source": side + ("+ship" if ship else ""),
+            "own": str(tid) in (s.get("item_sources") or {}),      # you set its price source yourself
+            "home_auto": bool(det.get("home_auto")),               # bought in Fountain by itself: cheaper for all of it
+            # the home (Fountain) market for this item: cheapest order, units listed, and what
+            # its orders under your price would save on the amount you buy
+            "fountain": ({"top": det["fountain"]["top"], "listed": det["fountain"]["listed"],
+                          "units": det["fountain"]["units"], "saves": det["fountain"]["saves"]}
+                         if det.get("fountain") else None),
             "chan": (res.sell.get(tid) or {}).get("channel") if t["kind"] == "final" else None,
             "moved": bool(hub and hub.get("moved")) and tid not in (res.auto_in or set()),
+            "at": away["name"] if away else "",          # built away from the usual hub: where
             "made": tid in rec, "never": tid in never, "set_buy": t["set_buy"],
             "where": r.get("where", ""), "who": [c["name"] for c in r.get("chars", [])],
             "picked": r.get("picked"),
             "who_opts": [{"id": o["id"], "name": o["name"], "on": o["on"]} for o in r.get("options", [])],
+            # delta: job fee and materials against where it's built now; haul: the change in the
+            # build's jump fuel (null: can't be priced); net: both. m3 / trips: what moving it carries.
             "hubs": [{"id": o["system_id"], "name": o["name"], "delta": o["delta"], "cur": o["current"],
-                      "home": o["default"], "ok": o["structure"], "plan": o["planning"]}
+                      "home": o["default"], "ok": o["structure"], "plan": o["planning"],
+                      "haul": o["haul"], "net": o["net"], "m3": o["haul_m3"], "trips": o["haul_trips"],
+                      "idx": mfg.cost_index(db, o["system_id"], act)[0]}
                      for o in (hub["options"] if hub else [])]}
+        tiles[t["key"]].update(planner.says(tiles[t["key"]]))
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
 
 
@@ -246,12 +282,14 @@ def _plan_page(loop, request: Request, db: Session):
         for r in data["rows"]:
             units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
         ctx.update(res=res, ladder=planner.ladder(res, data), sell=res.sell, slots=slots, units=units,
+                   fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
                    model=_plan_model(db, s, res, data, rec, view, hub_cmp),
                    jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
         from datetime import timedelta
         stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
+        fetch_home_orders(loop, db, res, s)
     db.commit()
     _refresh_prices(loop, stale)
     if deep:
@@ -273,8 +311,7 @@ def item(type_id: int, db: Session = Depends(get_db)):
     s = mfg.settings(db)
     hub = {h.name: h for h in mfg.hub_systems(db)}.get(s["reaction_hub"] if rec.activity == "reaction" else s["build_hub"])
     fac = mfg.facility(db, hub, rec.activity, rec.family)
-    one = calc.job_time(rec.time, 1, rec.activity, d["te"] if rec.activity == "manufacturing" else 0, fac,
-                        pj.SKILL[rec.activity])
+    one = calc.planned_time(rec, 1, d["te"], fac)
     return JSONResponse({**d, "activity": rec.activity, "per_run": rec.units_per_run, "seconds": rec.time,
                          "run_seconds": one, "per_job": s["reaction_runs"]})
 

@@ -335,6 +335,42 @@ def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int
             "unpriced": len(unpriced), "owned": owned, "fee_at": fee_at}
 
 
+def invented_from(db: Session, item_ids) -> dict[int, tuple[int, int]]:
+    """{item: (its blueprint, the Tech I blueprint that one is invented from)} for the items
+    whose blueprint only comes from invention."""
+    ids = set(item_ids)
+    if not ids:
+        return {}
+    made = {p.type_id: p.blueprint_type_id for p in db.scalars(select(SdeProduct).where(
+        SdeProduct.type_id.in_(ids), SdeProduct.activity == "manufacturing"))}
+    if not made:
+        return {}
+    src = {p.type_id: p.blueprint_type_id for p in db.scalars(select(SdeProduct).where(
+        SdeProduct.type_id.in_(set(made.values())), SdeProduct.activity == "invention"))}
+    return {item: (bp, src[bp]) for item, bp in made.items() if bp in src}
+
+
+def copy_costs(db: Session, item_ids) -> dict[int, dict]:
+    """What a run of an invented copy costs, for each item that is built from one: the
+    advisor's best option (the highest expected profit an attempt), so the datacores, the
+    decryptor and the invention job fee spread over the runs of a successful copy.
+    {item: {per_run, decryptor, chance, runs, me, te, t1_blueprint}}. An item whose datacores
+    have no price yet is left out: a number without them would be far too low."""
+    out: dict[int, dict] = {}
+    for item, (bp, t1) in invented_from(db, item_ids).items():
+        ev = evaluate(db, t1, bp)
+        if not ev:
+            continue
+        rt = ev["route"]
+        prices = input_prices(db, set(rt.datacores), ev["basis"])
+        o = ev["chosen"]
+        if any(not prices.get(t) for t in rt.datacores) or o.per_run <= 0:
+            continue
+        out[item] = {"per_run": o.per_run, "decryptor": o.name, "chance": o.chance, "runs": o.runs,
+                     "me": o.me, "te": o.te, "t1_blueprint": t1}
+    return out
+
+
 def _owned(db: Session, t1_bp: int) -> str:
     """Do you hold the Tech I blueprint?  'BPO', 'BPC' or ''."""
     rows = list(db.scalars(select(Blueprint.quantity).where(Blueprint.type_id == t1_bp)))
