@@ -173,10 +173,12 @@ def csrf_token(request: Request) -> str:
 
 
 def render(request: Request, name: str, **ctx):
+    from app.web import timing
     ctx.setdefault("user", request.session.get("user"))
     ctx["csrf"] = csrf_token(request)
     ctx["flash"] = request.session.pop("flash", None)
-    return templates.TemplateResponse(request, name, ctx)
+    with timing.span("render"):
+        return templates.TemplateResponse(request, name, ctx)
 
 
 def flash(request: Request, message: str, level: str = "ok") -> None:

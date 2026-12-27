@@ -705,11 +705,12 @@ async def _sync_divisions(db: Session, corp_id: int) -> None:
 
 def division_names(db: Session, corp_id: int) -> dict[str, str]:
     """location_flag (CorpSAG1..7) -> division name."""
-    out = {}
-    for n in range(1, 8):
-        row = db.get(Setting, f"division:{corp_id}:{n}")
-        out[f"CorpSAG{n}"] = row.value if row else f"Division {n}"
-    return out
+    from app.services import memo
+    keys = [f"division:{corp_id}:{n}" for n in range(1, 8)]
+    # the seven names in one read, remembered for the request
+    named = memo.remember(db, ("divisions", corp_id), lambda: dict(db.execute(
+        select(Setting.key, Setting.value).where(Setting.key.in_(keys))).all()))
+    return {f"CorpSAG{n}": named.get(keys[n - 1]) or f"Division {n}" for n in range(1, 8)}
 
 
 def _owner_blueprints(db: Session, owner_type: str, owner_id: int) -> list[dict]:

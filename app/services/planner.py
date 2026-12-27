@@ -33,7 +33,7 @@ from app.models import IndustryJob, JobHistory, MapSystem, MfgStructure, WalletT
 from app.services import mfg_calc as calc
 from app.services import mfg, owner
 from app.services import mfg_supply as supply
-from app.services.jump import _get_json, _set_json
+from app.services.jump import _get_json, change_json
 
 STARTED_KEY = "mfg:started"          # {account id: [build, ...]}
 PAST_KEY = "mfg:finished"           # {account id: [build, ...]}: released builds, newest last
@@ -226,13 +226,6 @@ def started(db: Session) -> list[dict]:
     return list(_all(db).get(owner.current()) or [])
 
 
-def _save(db: Session, builds: list[dict]) -> None:
-    everything = _all(db)
-    everything[owner.current()] = builds
-    _set_json(db, STARTED_KEY, everything)
-    db.flush()                       # the per-request memo of settings is emptied on a flush
-
-
 def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | None = None) -> dict:
     """Mark the build on screen as started: its jobs (after stock and running jobs) are stored."""
     steps: dict[str, dict] = {}
@@ -250,9 +243,9 @@ def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | N
     b = {"id": uuid.uuid4().hex[:10], "name": (name or "").strip()[:80] or _auto_name(res, items),
          "at": (now or utcnow()).isoformat(), "items": items, "steps": steps, "seen": {}, "done": False,
          "plan": plan}
-    builds = started(db)
-    builds.append(b)
-    _save(db, builds)
+    me = owner.current()
+    # one step under the write lock: a jobs sync counting jobs at this moment keeps its change, and so does this
+    change_json(db, STARTED_KEY, {}, lambda everything: {**everything, me: list(everything.get(me) or []) + [b]})
     return b
 
 
@@ -263,17 +256,24 @@ def _auto_name(res: mfg.Result, items: list[dict]) -> str:
 def finish(db: Session, bid: str, now: datetime | None = None) -> bool:
     """Release a started build (it is delivered, or you dropped it): nothing is held for it
     any more. It moves to the past builds, where its plan stays beside what it really cost."""
-    builds = started(db)
-    gone = next((b for b in builds if b["id"] == bid), None)
-    if gone is None:
+    me = owner.current()
+    if not any(b["id"] == bid for b in started(db)):
         return False
-    _save(db, [b for b in builds if b["id"] != bid])
-    everything = _get_json(db, PAST_KEY, {}) or {}
-    mine = list(everything.get(owner.current()) or [])
-    mine.append({**gone, "closed": (now or utcnow()).isoformat()})
-    everything[owner.current()] = mine[-PAST_KEEP:]
-    _set_json(db, PAST_KEY, everything)
-    db.flush()
+    took: list[dict] = []
+
+    def release(everything: dict):
+        gone = next((b for b in everything.get(me) or [] if b["id"] == bid), None)
+        if gone is None:                         # released a moment ago by another request
+            return None
+        took.append(gone)                        # as it stands now: with every job counted so far
+        return {**everything, me: [b for b in everything[me] if b["id"] != bid]}
+
+    change_json(db, STARTED_KEY, {}, release)
+    if not took:
+        return False
+    closed = {**took[0], "closed": (now or utcnow()).isoformat()}
+    change_json(db, PAST_KEY, {}, lambda everything: {
+        **everything, me: (list(everything.get(me) or []) + [closed])[-PAST_KEEP:]})
     return True
 
 
@@ -431,14 +431,21 @@ def observe(db: Session) -> bool:
     first; a job counts once per account). Jobs are remembered by id, so a delivered job stays
     counted; a cancelled one stops counting. Runs with each jobs sync and when the Planner
     opens. True when something changed."""
-    everything = _all(db)
-    uncounted = _uncount_cancelled(db, everything)
+    everything = _all(db)                 # a look first, with no lock: most of the time nothing has changed
+    changed = _count_jobs(db, everything)
+    if changed:
+        # Something to write: do it again as one step on what is stored at this moment, so a
+        # build started or released by a page meanwhile is not written over.
+        everything = change_json(db, STARTED_KEY, {}, lambda now: now if _count_jobs(db, now) else None)
     linked = _link_jobs(db, everything)
+    return changed or linked
+
+
+def _count_jobs(db: Session, everything: dict) -> bool:
+    """observe()'s work on one copy of the started builds, changed in place. True when it changed."""
+    uncounted = _uncount_cancelled(db, everything)
     if not any(not b["done"] for builds in everything.values() for b in builds):
-        if uncounted:
-            _set_json(db, STARTED_KEY, everything)
-            db.flush()
-        return linked or uncounted
+        return uncounted
     jobs = [j for j in db.scalars(select(IndustryJob).where(
         IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.product_type_id]
     jobs.sort(key=lambda j: _aware(j.start_date))
@@ -464,11 +471,7 @@ def observe(db: Session) -> bool:
             if all(have.get(t, 0) >= d["runs"] for t, d in b["steps"].items()):
                 b["done"] = True
                 changed = True
-    if changed:
-        _set_json(db, STARTED_KEY, everything)
-        _link_jobs(db, everything)
-        db.flush()
-    return changed or linked
+    return changed
 
 
 def progress(b: dict) -> dict:

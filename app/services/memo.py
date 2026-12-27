@@ -34,6 +34,19 @@ def enable(session: Session) -> None:
     session.info["memo_on"] = True
 
 
+def setting(db: Session, key: str) -> str | None:
+    """The text of one settings row, or None when there is no such row. Remembered for the
+    request, a missing row included: the session's own cache only remembers rows that exist,
+    so a helper asking for an unset key ran the same lookup every time it was called."""
+    from app.models import Setting
+    return remember(db, ("setting", key), lambda: (lambda row: row.value if row else None)(db.get(Setting, key)))
+
+
+def forget(session: Session) -> None:
+    """Drop what this session remembers (it is about to read something again on purpose)."""
+    _clear(session)
+
+
 def remember(db: Session, key, load: Callable[[], T]) -> T:
     """load() once per session (until it next writes); the result must not be mutated."""
     if not db.info.get("memo_on") or db.new or db.dirty or db.deleted:

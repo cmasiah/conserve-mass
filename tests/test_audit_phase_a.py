@@ -279,3 +279,215 @@ def test_a_job_priced_without_a_cost_index_is_flagged(client, seeded, monkeypatc
     page = client.get("/industry/build/plan").text
     assert "no cost index" in page and 'href="/industry/build/settings#hubs"' in page
     assert '"no_idx": true' in page and "no cost index" in client.get("/industry/build/build").text
+
+
+# ------------------------------------------------------------------ R1: two writers of one settings row
+
+def test_a_settings_row_changed_as_one_step_loses_nobodys_change(db):
+    """Two requests that each read a row, change their copy and write it back: the second
+    used to drop the first one's change. change_json takes the write lock before it reads,
+    so the second waits and works on what the first one wrote."""
+    import threading
+    import time
+    from app.db import SessionLocal
+    from app.services.jump import _get_json, change_json
+    order: list[str] = []
+
+    def slow(value):                       # the first writer is still busy when the second arrives
+        order.append("first read %d" % value["n"])
+        time.sleep(0.4)
+        return {"n": value["n"] + 1}
+
+    def first():
+        with SessionLocal() as s:
+            change_json(s, "test:counter", {"n": 0}, slow)
+            s.commit()
+            order.append("first wrote")
+
+    def second():
+        time.sleep(0.15)
+        with SessionLocal() as s:
+            change_json(s, "test:counter", {"n": 0}, lambda v: (order.append("second read %d" % v["n"]), {"n": v["n"] + 1})[1])
+            s.commit()
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert order == ["first read 0", "first wrote", "second read 1"]
+    assert _get_json(db, "test:counter", None) == {"n": 2}
+    # nothing to change: the row is left alone and its value handed back
+    assert change_json(db, "test:counter", {}, lambda v: None) == {"n": 2}
+    db.rollback()
+
+
+def test_a_build_started_while_jobs_are_being_counted_is_not_written_over(client, seeded, monkeypatch):
+    """The jobs sync reads the started builds, works out which jobs to count and writes them
+    back. A build started by a page in between used to vanish with that write."""
+    from app.db import SessionLocal
+    from app.services import industry, mfg, planner
+    from datetime import timedelta
+    from app.db import utcnow
+    from tests.test_manufacturing import PART, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "First"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    data = mfg.project_data(mfg.draft(seeded))
+    now = utcnow()
+    industry._replace_jobs(seeded, "character", 1, [{
+        "job_id": 501, "installer_id": 1, "activity_id": 1, "blueprint_type_id": PART + 1000, "product_type_id": PART,
+        "runs": 20, "cost": 1.0, "status": "active", "facility_id": 60,
+        "start_date": (now + timedelta(minutes=1)).isoformat(), "end_date": (now + timedelta(days=2)).isoformat()}])
+    seeded.commit()
+
+    real, fired = planner._uncount_cancelled, []
+
+    def meanwhile(db, everything):          # a page starts a second build while the sync is at work
+        if not fired:
+            fired.append(True)
+            with SessionLocal() as other:
+                planner.start(other, "Second", res, data)
+                other.commit()
+        return real(db, everything)
+    monkeypatch.setattr(planner, "_uncount_cancelled", meanwhile)
+    assert planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    builds = planner.started(seeded)
+    assert [b["name"] for b in builds] == ["First", "Second"]          # the page's build is still there
+    assert builds[0]["seen"] == {"501": [PART, 20]}                    # and the sync's count is too
+
+
+# ------------------------------------------------------------------ P4: static files are kept, pages go out compressed
+
+def test_static_files_have_a_cache_lifetime_and_text_goes_out_compressed(client):
+    """A stylesheet asked for with this build's ?v= never changes at that address: kept for a
+    year, not re-checked on every page. Fonts and pictures: a day. Pages and stylesheets are
+    gzip-compressed; pictures are not (they already are)."""
+    import re
+    page = client.get("/industry/slots")
+    assert page.headers["content-encoding"] == "gzip" and "accept-encoding" in page.headers["vary"].lower()
+    links = re.findall(r'(?:href|src)="(/static/[^"]+\.(?:css|js)[^"]*)"', page.text)
+    assert len(links) > 8 and all("?v=" in u for u in links)             # every stylesheet and script is versioned
+    r = client.get(links[0])
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert r.headers["content-encoding"] == "gzip" and r.headers["etag"]
+    again = client.get(links[0], headers={"if-none-match": r.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "public, max-age=31536000, immutable"
+    bare = client.get(links[0].split("?")[0])                             # no version on the address: checked each time
+    assert bare.headers["cache-control"] == "no-cache"
+    font = client.get("/static/fonts/Rajdhani-Bold.ttf")
+    assert font.status_code == 200 and font.headers["cache-control"] == "public, max-age=86400"
+    icon = client.get("/static/favicon.png")
+    assert icon.headers["cache-control"] == "public, max-age=86400" and "content-encoding" not in icon.headers
+    assert client.get("/static/nope.css?v=1").status_code == 404
+
+
+# ------------------------------------------------------------------ where a page's time goes
+
+def test_every_page_says_how_long_it_took_and_where(client, seeded, monkeypatch):
+    """A Server-Timing header on the app's pages: the whole request, the database's share and
+    the named parts of the heavy pages. It is how the next round of speed work is aimed."""
+    import re
+    from tests.test_manufacturing import _naglfar_x2
+    _naglfar_x2(client, seeded, monkeypatch)
+    st = client.get("/industry/build/buy").headers["server-timing"]
+    parts = dict(re.findall(r"(\w+);dur=([\d.]+)", st))
+    assert {"total", "db", "render", "started", "costing", "slots", "gate", "hubs", "model", "prices", "step"} <= set(parts)
+    assert float(parts["total"]) >= float(parts["render"]) > 0
+    assert re.search(r'db;dur=[\d.]+;desc="\d+ statements"', st)
+    assert re.search(r'costing;dur=[\d.]+;desc="(kept|worked out)"', st)
+    second = client.get("/industry/build/buy").headers["server-timing"]
+    assert 'costing;dur=' in second and 'desc="kept"' in second                    # nothing was written in between
+    assert "plan;dur=" in client.get("/hauling-v2").headers["server-timing"]
+    assert "rows;dur=" in client.get("/industry/assets").headers["server-timing"]
+    assert "server-timing" not in client.get("/static/app.css?v=1").headers       # not for static files
+    assert "server-timing" not in client.get("/link").headers                      # nor the page that may be public
+
+
+def test_a_contract_parked_while_alerts_are_being_sent_stays_on_the_list(db, monkeypatch):
+    """The list of contracts waiting for an alert is read, the items are fetched from EVE, and
+    the list is written back. One parked during the fetch used to be written over, so its
+    alert was never sent."""
+    import asyncio
+    from app.db import SessionLocal
+    from app.esi import client as esi
+    from app.services import inbox_alerts
+    from app.services.jump import _get_json
+    from tests.test_hauls import CORP, _map, _store, bulk_raw
+    _map(db)
+    _store(db, [bulk_raw(1, 5001, 30, price=2_000_000.0, title="WTS minerals")], authorize=False)
+    db.commit()
+    assert _get_json(db, inbox_alerts.PENDING_KEY, []) == [1]
+
+    async def get(path, token=None, params=None):      # while EVE is being asked, another contract is parked
+        with SessionLocal() as other:
+            inbox_alerts.remember(other, 2)
+            other.commit()
+        return [{"record_id": 100, "type_id": 34, "quantity": 5, "is_included": True}]
+
+    async def noop(*a, **k):
+        return None
+    monkeypatch.setattr(esi, "get", get)
+    monkeypatch.setattr(inbox_alerts.prices, "ensure", noop)
+    asyncio.run(inbox_alerts.flush(CORP, "tok"))
+    db.expire_all()
+    assert _get_json(db, inbox_alerts.PENDING_KEY, []) == [2]         # 1 was sent; 2 still waits for its turn
+
+
+# ------------------------------------------------------------------ P1: a step works out only what it draws
+
+def _same_page_both_ways(client, monkeypatch, paths):
+    """Each page rendered the lean way and the full way must be the same page, byte for byte
+    (only the per-request script nonce differs)."""
+    import re
+    from app.web.routes import workspace
+    clean = lambda html: re.sub(r'nonce="[^"]*"', "", html)
+    lean_set = set(workspace.LEAN)
+    for path in paths:
+        for _try in range(2):                           # a clock tick between two renders: look again
+            lean = client.get(path)
+            monkeypatch.setattr(workspace, "LEAN", set())
+            full = client.get(path)
+            monkeypatch.setattr(workspace, "LEAN", lean_set)
+            if clean(lean.text) == clean(full.text):
+                break
+        assert lean.status_code == 200 and clean(lean.text) == clean(full.text), path
+        assert "hubs;dur=" not in lean.headers["server-timing"] and "hubs;dur=" in full.headers["server-timing"], path
+
+
+LEAN_PAGES = ("/industry/build/blueprints", "/industry/build/haul", "/industry/build/sell", "/industry/build/sell?whatif=1",
+              "/industry/overview")
+
+
+def test_steps_that_skip_the_tree_and_hub_work_draw_the_same_page(client, seeded, monkeypatch):
+    """Blueprints, Haul, Sell and the Overview draw neither the tree's tiles nor the hub
+    comparison, so those are no longer worked out for them. The pages must not change by a
+    byte: a small build, then with a started build and a running job."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.services import industry
+    from app.web.routes import workspace
+    from tests.test_manufacturing import HULL, PART, _naglfar_x2
+    assert workspace.LEAN == {"blueprints", "haul", "sell", "overview"}
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    _same_page_both_ways(client, monkeypatch, LEAN_PAGES)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    now = utcnow()
+    industry._replace_jobs(seeded, "character", 1, [{
+        "job_id": 501, "installer_id": 1, "activity_id": 1, "blueprint_type_id": PART + 1000, "product_type_id": PART,
+        "runs": 20, "cost": 1.0, "status": "active", "facility_id": 60,
+        "start_date": (now + timedelta(minutes=1)).isoformat(), "end_date": (now + timedelta(days=2)).isoformat()}])
+    seeded.commit()
+    _same_page_both_ways(client, monkeypatch, LEAN_PAGES)
+
+
+def test_the_lean_steps_draw_the_same_page_on_a_capital_order(client, seeded, monkeypatch):
+    """The same, on three capital hulls over deep shared chains."""
+    from tests.mfg_big import big_build
+    big_build(client, seeded, monkeypatch)
+    _same_page_both_ways(client, monkeypatch, LEAN_PAGES)

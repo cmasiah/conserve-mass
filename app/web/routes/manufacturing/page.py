@@ -10,6 +10,7 @@ from app.services import mfg_supply as supply
 from app.services import mfg_window
 from app.services import owner
 from app.services import sde
+from app.web import timing
 from app.web.templating import render
 from fastapi import Depends
 from fastapi import Request
@@ -19,31 +20,12 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 import asyncio
 import json
-from time import perf_counter
 from fastapi import APIRouter
 from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetch_home_orders, fetching
 from app.web.routes.manufacturing.money import _money, _money_market, _money_production, _price_ctx, _price_list, _shop_sections, _small_jobs
 from app.web.routes.manufacturing.plan import _build_order, _buy_list, _buy_rows, _finals, _job_sheet, _picks, _plan_view, _prefer, _tree, scale_check
 
 router = APIRouter()
-
-
-class _Laps:
-    """Where the time of drawing the page went, as a Server-Timing header (the browser's
-    network panel shows it per step), so a slow page says which step was slow."""
-
-    def __init__(self) -> None:
-        self.t = perf_counter()
-        self.laps: list[tuple[str, float]] = []
-
-    def __call__(self, name: str) -> None:
-        now = perf_counter()
-        self.laps.append((name, (now - self.t) * 1000))
-        self.t = now
-
-    def onto(self, response):
-        response.headers["Server-Timing"] = ", ".join(f"{n};dur={ms:.1f}" for n, ms in self.laps)
-        return response
 
 
 INDEX_ACTS = ("manufacturing", "reaction", "researching_material_efficiency",
@@ -90,7 +72,7 @@ async def page(request: Request, tab: str = "build", db: Session = Depends(get_d
 
 def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Session):
     tab = tab if tab in ("build", "settings", "prices") else "build"
-    lap = _Laps()
+    lap = timing.laps()         # where the time went: the Server-Timing header (app/web/timing.py)
     s = mfg.settings(db)
     st = sde.status(db)
     ctx = {"tab": tab, "s": s, "sde": st, "public": mfg.public_status(db), "now": utcnow(),
@@ -105,16 +87,12 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx.update({k: v for k, v in settings_context(db).items() if k not in ("s", "sde", "public", "now", "calc", "hubs")})
         ctx["buy_sources"] = supply.BUY_SOURCES
         lap("data")
-        out = render(request, "manufacturing.html", **ctx)
-        lap("render")
-        return lap.onto(out)
+        return render(request, "manufacturing.html", **ctx)
     if tab == "prices":
         ctx.update(_price_list(db, s))
         db.commit()
         lap("data")
-        out = render(request, "manufacturing.html", **ctx)
-        lap("render")
-        return lap.onto(out)
+        return render(request, "manufacturing.html", **ctx)
     row = mfg.draft(db)
     data = mfg.project_data(row)
     ctx["data"] = data
@@ -269,9 +247,8 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     if data["rows"] and ctx.get("res") is not None:
         from app.services import market as market_svc
         fetch_home_orders(loop, db, ctx["res"], s)
-    out = render(request, "manufacturing.html", **ctx)
-    lap("render")
-    return lap.onto(out)
+    lap("fetches")
+    return render(request, "manufacturing.html", **ctx)
 
 @router.get("/scale-check")
 def scale_check_view(request: Request, db: Session = Depends(get_db)):

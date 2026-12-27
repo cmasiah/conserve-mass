@@ -158,10 +158,15 @@ def _page_ctx(db: Session, request: Request) -> tuple:
 
 @router.get("")
 def command_center(request: Request, db: Session = Depends(get_db)):
-    ctx, pilots, stand_in, s = _page_ctx(db, request)
-    tanks = [] if stand_in else fuel.status(db, pilots)["pilots"]
-    return render(request, "hauling_v2.html", board=board.board(db, s) if ctx["mode"] == "board" else None,
-                  fleet=board.fleet_strip(pilots, stand_in, s.home, tanks), lanes=board.LANES, **ctx)
+    from app.web import timing
+    with timing.span("plan"):
+        ctx, pilots, stand_in, s = _page_ctx(db, request)
+    with timing.span("fuel"):
+        tanks = [] if stand_in else fuel.status(db, pilots)["pilots"]
+    with timing.span("board"):
+        cards = board.board(db, s) if ctx["mode"] == "board" else None
+        strip = board.fleet_strip(pilots, stand_in, s.home, tanks)
+    return render(request, "hauling_v2.html", board=cards, fleet=strip, lanes=board.LANES, **ctx)
 
 
 @router.get("/plan")

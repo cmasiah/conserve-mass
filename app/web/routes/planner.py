@@ -144,9 +144,13 @@ def _price_note(res: mfg.Result, stale: set[int], deep: set[int], now) -> dict:
 
 
 def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
-                more=None):
+                more=None, lean: bool = False):
     """The Build tab, and (with another template) the build workspace: one set of figures for
-    both. more(db, ctx): adds what only one page needs, once the build is costed."""
+    both. more(db, ctx): adds what only one page needs, once the build is costed. lean: the
+    page draws neither the tree's tiles nor the hub comparison, so they are not worked out
+    (no "model", "plan_view", "elsewhere" or "hub_plans" for it)."""
+    from app.web import timing
+    lap = timing.laps()                 # where this page's time goes (Server-Timing header)
     s = mfg.settings(db)
     st = sde.status(db)
     row, data = _draft(db)
@@ -166,13 +170,16 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
            "stockpiles": supply.stockpiles(db), "stock_choice": supply.stock_choice(data)}
     stale: set[int] = set()
     deep: set[int] = set()
+    lap("started")
     if data["rows"] and st.get("blueprints"):
         data["_reserved"] = held                       # this page only: never saved with the build
         res = mfg.compute(db, data, compare_split=False)
+        lap("costing")
         rec = mfg.recipes(db)
         ctx["res"] = res
         ctx["ladder"] = planner.ladder(res, data)
         tree = ctx["tree"] = planner.merged_tree(res, data, rec)
+        lap("tree")
         slots = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []),
             {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
@@ -182,6 +189,7 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         ctx["slot_use"] = _slot_use(res, db)
         ctx["waves"] = _waves(res, _build_order(res), slots)
         ctx["job_sheet"] = _job_sheet(res, slots)
+        lap("slots")
         pct = float(s.get("buy_buffer_pct", 15) or 0)
         grp = supply.groups_for(db, set(res.plan.buy))
         cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
@@ -197,34 +205,41 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         ctx["_tasks"] = (buffered, sum((buffered[t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items()),
                          [dict(m, how=mfg_handover.how(m)) for m in hand["moves"]])
         ctx["sell"] = res.sell
+        lap("gate")
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
-        flows = mfg.hub_flows(db, res, data)
-        cmp_rows = mfg.hub_compare(db, res, data, flows)
-        # Cheaper in another hub once the jump fuel to carry things there and back is paid;
-        # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
-        ctx["elsewhere"] = sorted(
-            [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
-              "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
-              "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
-              "save": -o["net"], "worth": bool(c["best"])}
-             for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
-            key=lambda r: (not r["worth"], -r["save"]))[:12]
-        ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
-        # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
-        hub_cmp = {c["type_id"]: c for c in cmp_rows}
-        view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
-        model = _plan_model(db, s, res, data, rec, view, hub_cmp, tree)
-        for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
-            t["m"] = model["tiles"][t["key"]]
+        if not lean:
+            # Each made item priced in every hub, and the tiles of the tree: the Plan, Buy and
+            # Build steps draw them. A page that does not is spared the work (about a third
+            # of a big build's page).
+            flows = mfg.hub_flows(db, res, data)
+            cmp_rows = mfg.hub_compare(db, res, data, flows)
+            # Cheaper in another hub once the jump fuel to carry things there and back is paid;
+            # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
+            ctx["elsewhere"] = sorted(
+                [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
+                  "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
+                  "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
+                  "save": -o["net"], "worth": bool(c["best"])}
+                 for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
+                key=lambda r: (not r["worth"], -r["save"]))[:12]
+            ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
+            lap("hubs")
+            # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
+            hub_cmp = {c["type_id"]: c for c in cmp_rows}
+            view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
+            model = ctx["model"] = _plan_model(db, s, res, data, rec, view, hub_cmp, tree)
+            for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
+                t["m"] = model["tiles"][t["key"]]
         units: dict[int, int] = {}
         for r in data["rows"]:
             units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
         # what the Plan step of the workspace draws (the same things the Plan tab does)
-        ctx.update(model=model, units=units, fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
+        ctx.update(units=units, fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
                    jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
         ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                         for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
         ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        lap("model")
         from datetime import timedelta
         stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
@@ -236,8 +251,10 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
     if deep:
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     ctx.update(extra or {})
+    lap("prices")
     if more is not None:
         more(db, ctx)
+    lap("step")
     return render(request, template, **ctx)
 
 
