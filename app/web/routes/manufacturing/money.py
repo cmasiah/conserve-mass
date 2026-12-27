@@ -27,11 +27,7 @@ def _money(res: mfg.Result, data: dict) -> dict:
                          "fee_pct": sv.get("fee_pct", 0), "priced": bool(sv.get("gross")),
                          "channel": sv.get("channel", "")})
     stock_part = max(0.0, res.material_cost_before - res.material_cost)
-    costs = [("Materials to buy", res.material_cost, "at the prices on the Prices tab"),
-             ("Materials from stock", stock_part, "what you already own, counted at market value"),
-             ("Job fees", res.job_cost_before, "index, facility tax and SCC for every job"),
-             ("Blueprint copies", res.bpc_cost_before, "the cost per run you've set"),
-             ("Jump fuel", res.haul_cost, "isotopes for the jump freighter trips between your hubs")]
+    costs = res.cost_lines()
     total = res.total_before
     gross = sum(p["gross"] for p in products)
     net = sum(p["net"] for p in products)

@@ -58,8 +58,6 @@ DEFAULTS = {
     "targets": {},                             # type id (text) -> units to keep on hand
     "rx_hub": "",                              # where reactions run ("" = the Manufacturing setting)
 }
-SKILL = {"manufacturing": calc.skill_multiplier("manufacturing", {"Industry": 5, "Advanced Industry": 5}),
-         "reaction": calc.skill_multiplier("reaction", {"Reactions": 5})}
 
 
 def settings(db: Session) -> dict:
@@ -260,8 +258,7 @@ def make_job(ctx: Ctx, tid: int, runs: int, hub: str, me: int = 10, te: int = 20
     mod = calc.material_modifier(recipe.activity, me, fac)
     takes = calc.job_materials(recipe.materials, [runs], mod)
     fee = calc.job_fee(calc.eiv(recipe.materials, runs, ctx.adjusted), fac).total
-    secs = calc.job_time(recipe.time, runs, recipe.activity, te if recipe.activity == "manufacturing" else 0,
-                         fac, SKILL[recipe.activity])
+    secs = calc.planned_time(recipe, runs, te, fac)
     return Job(tid, ctx.names.get(tid, str(tid)), recipe.activity, runs,
                runs * (units_per_run if units_per_run is not None else recipe.units_per_run), secs, takes,
                sum(n * ctx.price.get(t, 0) for t, n in takes.items()), fee, credit=runs * credit_per_run,
@@ -450,8 +447,7 @@ def fuel_ids(db: Session, ids) -> set[int]:
 
 def runs_in(ctx: Ctx, recipe: calc.Recipe, hub: str, te: int, days: float) -> int:
     """How many runs one job fits in `days` in this hub."""
-    one = calc.job_time(recipe.time, 1, recipe.activity, te if recipe.activity == "manufacturing" else 0,
-                        ctx.facility(hub, recipe), SKILL[recipe.activity])
+    one = calc.planned_time(recipe, 1, te, ctx.facility(hub, recipe))
     return int(days * 86400 // one) if one > 0 else 0
 
 

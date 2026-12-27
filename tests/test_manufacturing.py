@@ -1471,6 +1471,100 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
     assert TRIT in carried                                                      # the minerals bought at home come over
 
 
+def test_an_invented_copy_costs_what_inventing_it_costs_unless_you_type_a_cost(client, seeded, monkeypatch):
+    """A Tech II item is built from an invented copy. With no cost typed, the build takes the
+    cost per run from the invention advisor (datacores, decryptor and job fee, spread over
+    the runs of a successful copy); a typed cost wins, and clearing it goes back."""
+    from app.services import invention_advisor as adv, mfg
+    from tests.test_invention import T1BP, T2BP, T2ITEM, DC1, _seed
+    _setup(seeded, monkeypatch)
+    _seed(seeded)
+    csrf = _csrf(client)
+    client.post("/industry/manufacturing/structures/add", data={"csrf": csrf, "manual": "1", "system": "AC2E-3", "kind": "Sotiyo"})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": T2ITEM, "units": "4", "me": "0", "te": "0"})
+
+    def now():
+        seeded.expire_all()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert adv.invented_from(seeded, {T2ITEM, HULL}) == {T2ITEM: (T2BP, T1BP)}
+    res = now()
+    best = adv.evaluate(seeded, T1BP, T2BP)["chosen"]
+    step = next(st for st in res.before.steps if st.type_id == T2ITEM)
+    assert not step.bpo and step.runs == 4
+    auto = res.bpc_auto[T2ITEM]
+    assert auto["per_run"] == pytest.approx(best.per_run) and best.per_run > 0
+    assert (auto["decryptor"], auto["runs"], auto["me"]) == (best.name, best.runs, best.me)
+    assert res.bpc_each[T2ITEM] == pytest.approx(best.per_run)
+    assert res.bpc_cost_before == pytest.approx(4 * best.per_run) and res.total_before >= res.bpc_cost_before
+    page = client.get("/industry/planner").text
+    assert "Invented copy" in page and "from the Invention page" in page          # the build list says where it comes from
+    assert "invented" in client.get("/industry/manufacturing").text
+    # Your own cost per run wins...
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": T2ITEM, "value": "2m"})
+    res = now()
+    assert res.bpc_each[T2ITEM] == 2_000_000 and T2ITEM not in res.bpc_auto and res.bpc_cost_before == 8_000_000
+    # ...and clearing it goes back to the advisor's.
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": T2ITEM, "value": ""})
+    res = now()
+    assert res.bpc_each[T2ITEM] == pytest.approx(best.per_run) and T2ITEM in res.bpc_auto
+    # Datacores with no price: a number without them would be far too low, so none is used.
+    from app.models import MarketPrice
+    seeded.delete(seeded.get(MarketPrice, DC1))
+    seeded.commit()
+    res = now()
+    assert not res.bpc_auto and not res.bpc_each.get(T2ITEM) and res.bpc_cost_before == 0
+
+
+def test_profit_and_job_length_are_each_worked_out_in_one_place(client, seeded, monkeypatch):
+    """Every breakdown shows the build's own cost lines and its one profit figure, and every
+    planned job length comes from calc.planned_time, Tech II science skills included."""
+    import subprocess
+    from app.models.manufacturing import SdeSkill, SdeType
+    from app.services import mfg, mfg_calc as calc, planner
+    from app.web.routes.manufacturing import _money
+    from tests.test_invention import SC1, SC2, T2BP, T2ITEM, _seed
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    # Profit: the lines add up to the cost, and the Planner's ladder and the Money cards repeat them.
+    lines = res.cost_lines()
+    assert [l for l, _v, _w in lines] == ["Materials to buy", "Materials from stock", "Job fees", "Blueprint copies", "Jump fuel"]
+    assert sum(v for _l, v, _w in lines) == pytest.approx(res.total_before)
+    assert res.profit == pytest.approx(res.sell_net - res.total_before) and res.profit is not None
+    lad, money = planner.ladder(res, data), _money(res, data)
+    assert lad["profit"] == money["profit"] == res.profit
+    assert lad["sale"] - lad["cost"] == pytest.approx(res.profit)                     # sale, less every line, is the profit
+    assert money["costs"] == lines and money["total"] == pytest.approx(res.total_before)
+    assert sum(v for _l, v in res.sale_lines()) == pytest.approx(res.sell_gross - res.sell_net)
+    # Job length: a Tech II job gets 1% a level off for each science skill its blueprint asks for.
+    _seed(seeded)
+    seeded.get(SdeType, T2ITEM).meta_group_id = 2
+    seeded.add_all([SdeSkill(blueprint_type_id=T2BP, activity="manufacturing", skill_id=SC1, level=4),
+                    SdeSkill(blueprint_type_id=T2BP, activity="manufacturing", skill_id=SC2, level=4)])
+    seeded.commit()
+    mfg.clear_caches()
+    rec = mfg.recipes(seeded)
+    assert rec[T2ITEM].science == 2 and rec[PART].science == 0 and rec[HULL].science == 0
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": T2ITEM, "units": "3", "me": "0", "te": "0"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    st = next(x for x in res.before.steps if x.type_id == T2ITEM)
+    plain = calc.job_time(st.recipe.time, 1, "manufacturing", st.te, st.facility,
+                          calc.skill_multiplier("manufacturing", calc.PLAN_SKILLS))
+    assert calc.planned_time(st.recipe, 1, st.te, st.facility) == pytest.approx(plain * 0.95 ** 2)
+    assert st.seconds == pytest.approx(sum(calc.planned_time(st.recipe, r, st.te, st.facility) for r in st.jobs))
+    assert mfg._job_time(st, 3) == pytest.approx(calc.planned_time(st.recipe, 3, st.te, st.facility))
+    hull = next(x for x in res.before.steps if x.type_id == HULL)                       # nothing changes for Tech I
+    assert calc.planned_time(hull.recipe, 1, hull.te, hull.facility) == pytest.approx(
+        calc.job_time(hull.recipe.time, 1, "manufacturing", hull.te, hull.facility,
+                      calc.skill_multiplier("manufacturing", calc.PLAN_SKILLS)))
+    # Nothing else times a job by hand: only the function itself and the slot plan (per character) call job_time.
+    hits = subprocess.run(["grep", "-rln", "calc.job_time(", "app"], capture_output=True, text=True).stdout.split()
+    assert sorted(hits) == ["app/services/mfg_slots.py"]
+
+
 def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client, seeded, monkeypatch):
     from app.services import mfg
     from app.web.routes.manufacturing import COMMON_BUY_SWITCHES, _buy_list

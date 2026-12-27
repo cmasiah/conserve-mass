@@ -42,7 +42,9 @@
     {% set bc = res.bpc_each.get(r.type_id) if (res is defined and res) else none %}
     <td class="num">{% if rx or r.bpo %}<span class="dim">—</span>{% else %}<form method="post" action="/industry/manufacturing/note" class="pl-inline" data-post data-auto><input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="bpc"><input type="hidden" name="type_id" value="{{ r.type_id }}">
-      <input class="pl-n pl-n-w" name="value" value="{{ bc | isk if bc else '' }}" placeholder="none" aria-label="BPC cost a run"></form>{% endif %}</td>
+      {% set inv = (res.bpc_auto or {}).get(r.type_id) if (res is defined and res) else none %}
+      <input class="pl-n pl-n-w" name="value" value="{{ bc | isk if bc and not inv else '' }}" placeholder="{{ (inv.per_run | isk) if inv else 'none' }}" aria-label="BPC cost a run"
+        {% if inv %}{{ tc('Invented copy', [['A run', inv.per_run | isk, 'from the Invention page'], ['Decryptor', inv.decryptor | replace(' Decryptor', ''), ''], ['Chance', '%.1f' | format(inv.chance * 100) ~ '%', ''], ['Copy', inv.runs ~ ' runs', 'ME ' ~ inv.me ~ ' · TE ' ~ inv.te]], 'Type a cost to use your own') }}{% endif %}></form>{% endif %}</td>
     <td class="num"><form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="delete" value="1"><button class="ore-chip dim" aria-label="Remove">✕</button></form></td>
   </tr>
   {% endfor %}

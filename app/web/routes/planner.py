@@ -308,8 +308,7 @@ def item(type_id: int, db: Session = Depends(get_db)):
     s = mfg.settings(db)
     hub = {h.name: h for h in mfg.hub_systems(db)}.get(s["reaction_hub"] if rec.activity == "reaction" else s["build_hub"])
     fac = mfg.facility(db, hub, rec.activity, rec.family)
-    one = calc.job_time(rec.time, 1, rec.activity, d["te"] if rec.activity == "manufacturing" else 0, fac,
-                        pj.SKILL[rec.activity])
+    one = calc.planned_time(rec, 1, d["te"], fac)
     return JSONResponse({**d, "activity": rec.activity, "per_run": rec.units_per_run, "seconds": rec.time,
                          "run_seconds": one, "per_job": s["reaction_runs"]})
 

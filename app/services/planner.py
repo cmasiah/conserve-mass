@@ -39,28 +39,20 @@ STARTED_KEY = "mfg:started"          # {account id: [build, ...]}
 # ------------------------------------------------------------------ money ladder
 
 def ladder(res: mfg.Result, data: dict) -> dict:
-    """Sale down to profit, one line per thing that takes money off, largest first kept in a
-    fixed order so the eye learns it. Every amount is for the whole build."""
-    units: dict[int, int] = {}
-    for r in data["rows"]:
-        units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
-    gross = sum(n * ((res.sell.get(t) or {}).get("gross") or 0) for t, n in units.items())
-    export = sum(n * ((res.sell.get(t) or {}).get("export") or 0) for t, n in units.items())
-    net = sum(n * ((res.sell.get(t) or {}).get("net") or 0) for t, n in units.items())
-    fees = max(0.0, gross - net - export)
-    stock = max(0.0, res.material_cost_before - res.material_cost)
-    unpriced = [t for t in units if not (res.sell.get(t) or {}).get("gross")]
-    steps = [("Materials to buy", res.material_cost), ("Materials from stock", stock),
-             ("Job fees", res.job_cost_before), ("Blueprint copies", res.bpc_cost_before),
-             ("Jump fuel", res.haul_cost), ("Market fees", fees), ("Shipping out", export)]
+    """Sale down to profit, one line per thing that takes money off, in a fixed order so the
+    eye learns it. Every amount is for the whole build. The lines and the profit are the
+    build's own (Result.cost_lines, sale_lines, profit): nothing is added up again here."""
+    units = res.sold_units or {}
+    gross = res.sell_gross
+    steps = [(label, isk) for label, isk, _what in res.cost_lines()] + res.sale_lines()
     cost = sum(v for _l, v in steps)
-    profit = gross - cost if gross and not unpriced else None
+    profit = res.profit
     hulls = sum(units.values())
     return {"sale": gross, "steps": [{"label": l, "isk": v, "pct": (v / gross * 100) if gross else 0.0}
                                      for l, v in steps if v > 0.5],
             "cost": cost, "profit": profit, "margin": (profit / cost * 100) if profit is not None and cost else None,
             "each": (profit / hulls) if profit is not None and len(units) == 1 and hulls else None,
-            "units": hulls, "one_kind": len(units) == 1, "unpriced": unpriced,
+            "units": hulls, "one_kind": len(units) == 1, "unpriced": list(res.unpriced or []),
             "to_spend": res.total}
 
 

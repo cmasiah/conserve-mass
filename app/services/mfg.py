@@ -254,6 +254,15 @@ def recipes(db: Session) -> dict[int, calc.Recipe]:
     published = {tid: _TypeBits(gid, cid, pub) for tid, gid, cid, pub in db.execute(
         select(SdeType.type_id, SdeType.group_id, SdeType.category_id, SdeType.published))}
     groups = _groups(db)
+    # Tech II jobs run 1% faster for each level of each science skill the blueprint asks for.
+    from app.models import SdeSkill
+    from app.services.mfg_slots import BASE_SKILLS
+    t2 = set(db.scalars(select(SdeType.type_id).where((SdeType.meta_group_id == 2) | (SdeType.tech_level == 2))))
+    asked: dict[int, set[int]] = {}
+    for bid, sid in db.execute(select(SdeSkill.blueprint_type_id, SdeSkill.skill_id).where(SdeSkill.activity == "manufacturing")):
+        asked.setdefault(bid, set()).add(sid)
+    skill_ids = {sid for ids in asked.values() for sid in ids}
+    plain = set(db.scalars(select(SdeType.type_id).where(SdeType.type_id.in_(skill_ids), SdeType.name.in_(BASE_SKILLS)))) if skill_ids else set()
     out: dict[int, calc.Recipe] = {}
     for bid, act, tid, qty in db.execute(
             select(SdeProduct.blueprint_type_id, SdeProduct.activity, SdeProduct.type_id, SdeProduct.quantity)
@@ -269,7 +278,8 @@ def recipes(db: Session) -> dict[int, calc.Recipe]:
                                mats.get((bid, act), {}),
                                times.get((bid, act), 0),
                                max_runs.get(bid, 1),
-                               family(db, published.get(tid), act, bgroup))
+                               family(db, published.get(tid), act, bgroup),
+                               len(asked.get(bid, set()) - plain) if act == "manufacturing" and tid in t2 else 0)
     _CACHE["recipes"] = out
     return out
 
@@ -967,6 +977,8 @@ class Result:
     fountain_cheaper: list = None      # partly cheaper in the home market, not taken: [{type_id, name, qty, usual, top, units, avg, saves, listed}]
     fountain_bought: list = None       # bought in the home market: [{type_id, name, units, avg, rest, saves, auto}]
     home_at: object = None             # oldest Fountain price used (datetime | None)
+    sold_units: dict = None            # {product: units on the build list}
+    bpc_auto: dict = None              # copy cost taken from the invention advisor: {product: {per_run, decryptor, chance, runs, me, te}}
     haul_cost: float = 0.0             # jump fuel for this build's hauls between systems (see mfg_haul)
     haul_legs: list = None             # the round trips that fuel pays for: [{from, to, stage, out_m3, back_m3, ship, trips, fuel, isk, pilot, hull, ly}]
     haul_unpriced: int = 0             # hauls between systems that could not be priced (no jump pilot or route)
@@ -989,8 +1001,24 @@ class Result:
     @property
     def profit(self) -> float | None:
         """Net sales less the full cost (stock counted at market value). None while any
-        product has no sale price: its sale would count as nothing and the figure would be wrong."""
+        product has no sale price: its sale would count as nothing and the figure would be wrong.
+        The one profit figure: every page shows this, and cost_lines() is what it is made of."""
         return self.sell_net - self.total_before if self.sell_net and not self.unpriced else None
+
+    def cost_lines(self) -> list[tuple[str, float, str]]:
+        """What the whole build costs, line by line: (label, ISK, what it is). They add up
+        to total_before, the cost profit is worked out from. Every breakdown uses these."""
+        return [("Materials to buy", self.material_cost, "at the prices on the Prices tab"),
+                ("Materials from stock", max(0.0, self.material_cost_before - self.material_cost),
+                 "what you already own, counted at market value"),
+                ("Job fees", self.job_cost_before, "index, facility tax and SCC for every job"),
+                ("Blueprint copies", self.bpc_cost_before, "the cost per run you've set, or what inventing the copy costs"),
+                ("Jump fuel", self.haul_cost, "isotopes for the jump freighter trips between your hubs")]
+
+    def sale_lines(self) -> list[tuple[str, float]]:
+        """What selling takes off the sale: market fees, and shipping the products out."""
+        export = sum(n * ((self.sell.get(t) or {}).get("export") or 0) for t, n in self.sold_units.items())
+        return [("Market fees", max(0.0, self.sell_gross - self.sell_net - export)), ("Shipping out", export)]
 
 
 def build_costs(plan: calc.Plan, price: dict[int, float], which: set[int]) -> dict[int, float]:
@@ -1182,13 +1210,9 @@ def compute(db: Session, data: dict, compare_split: bool = True) -> Result:
     return res
 
 
-# Job lengths are shown with the same skills the plan splits jobs by (all at 5).
-_SKILLED = {a: calc.skill_multiplier(a, {"Industry": 5, "Advanced Industry": 5, "Reactions": 5})
-            for a in ("manufacturing", "reaction")}
-
-
 def _job_time(st: calc.Step, runs: int) -> float:
-    return calc.job_time(st.recipe.time, runs, st.recipe.activity, st.te, st.facility, _SKILLED[st.recipe.activity])
+    """A job's length as the plan counts it (calc.planned_time: the same sum that splits jobs)."""
+    return calc.planned_time(st.recipe, runs, st.te, st.facility)
 
 
 def _longest(plan: calc.Plan, activity: str | None = None) -> float:
@@ -1458,6 +1482,13 @@ def _compute(db: Session, data: dict) -> Result:
 
     bpc_notes = supply.latest_notes(db, "bpc", {st.type_id for st in before.steps})
     bpc_each = {t: n.value for t, n in bpc_notes.items()}
+    # A copy that is invented costs what inventing it costs, unless you typed a cost per run
+    # yourself (clearing yours goes back to this).
+    from app.services import invention_advisor
+    bpc_auto = invention_advisor.copy_costs(db, {
+        st.type_id for st in before.steps
+        if not st.bpo and st.recipe.activity == "manufacturing" and not bpc_each.get(st.type_id)})
+    bpc_each.update({t: v["per_run"] for t, v in bpc_auto.items()})
 
     def bpc(plan: calc.Plan) -> float:
         return sum(st.runs * bpc_each.get(st.type_id, 0) for st in plan.steps
@@ -1560,7 +1591,7 @@ def _compute(db: Session, data: dict) -> Result:
         material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()) - alch_credit_before,
         job_cost=sum(st.fee.total for st in p.steps if st.fee),
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
-        bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each,
+        bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each, bpc_auto=bpc_auto, sold_units=dict(units),
         home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
         unpriced=[t for t in units if not sell[t]["gross"]],
         jobs_elsewhere=sum(1 for j in far_jobs if j.product_type_id in before.demand or j.product_type_id in products),
@@ -1719,7 +1750,7 @@ def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | No
             continue
         here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
         cur_sys = moved.get(st.type_id)
-        unit_time = calc.job_time(st.recipe.time, 1, st.recipe.activity, st.te, st.facility) or 1.0
+        unit_time = calc.planned_time(st.recipe, 1, st.te, st.facility) or 1.0
         per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
         opts = []
         for h in hubs:
@@ -1732,7 +1763,7 @@ def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | No
             mats = sum(q * ratio * res.price.get(m, 0) for m, q in st.materials.items())
             cost = fee + mats
             current = (cur_sys == h.system_id) if cur_sys else (h.name == default)
-            secs = per_run_secs * (calc.job_time(st.recipe.time, 1, st.recipe.activity, st.te, fac) / unit_time)
+            secs = per_run_secs * (calc.planned_time(st.recipe, 1, st.te, fac) / unit_time)
             mv = flows.moved(st.type_id, h.system_id)
             haul = None if mv["unpriced"] else mv["isk"]
             opts.append({"system_id": h.system_id, "name": h.name, "fee": fee, "mat_delta": mats - (here_cost - (st.fee.total if st.fee else 0.0)),
