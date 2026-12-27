@@ -1406,12 +1406,18 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
     assert hull["best"] is None and hull["eaten"]["name"] == "R3W-XU"          # shown, never suggested
     # The whole build: all of it in R3W only carries minerals (a blockade runner), so that wins.
     plans = mfg.hub_plans(seeded, res, data, cmp_rows)
-    assert [r["name"] for r in plans] == ["As planned", "R3W-XU"] and plans[0]["hub"] == "AC2E-3"
+    assert [(r["name"], bool(r.get("split"))) for r in plans] == [("As planned", False), ("R3W-XU", False), ("R3W-XU", True)]
+    assert plans[0]["hub"] == "AC2E-3"
+    # ...and the hulls alone in R3W with every part built at home: the same sum as moving the hull.
+    only = plans[2]
+    assert only["parts_in"] == "AC2E-3" and only["haul"] == trip and only["trips"] == 1 and not only.get("best")
+    assert only["net"] == pytest.approx(there["net"]) and only["delta"] == pytest.approx(there["delta"])
     r3w = plans[1]
     assert r3w["best"] and r3w["haul"] == 0 and r3w["trips"] == 0 and 0 < r3w["m3"] < 9_000
     assert r3w["net"] == pytest.approx(r3w["delta"]) and r3w["delta"] < there["delta"] < 0
     page = client.get("/industry/planner").text
     assert "Where to build" in page and "Everything in R3W-XU" in page and "Build it all here" in page
+    assert "Products in R3W-XU, parts in AC2E-3" in page and 'name="products_in" value="30000002"' in page
     assert 'class="is-eaten"' in page and "After fuel" in page                 # the hull row: greyed, with its fuel
     assert "Everything in R3W-XU" in client.get("/industry/manufacturing").text
     model = json.loads(re.search(r'id="pn-model">(.*?)</script>', client.get("/industry/planner/plan").text, re.S).group(1))
@@ -1442,8 +1448,17 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
     assert [(i["type_id"], i["qty"], i["bought"]) for i in mins["items"]] == [(TRIT, 1898, 1898)]
     assert (mins["ship"], mins["fuel_isk"]) == ("Blockade runner", 0.0)
     page = client.get("/industry/planner").text
-    assert "1 round trip · AC2E-3 ⇄ R3W-XU" in page and ">Fuel</i>" in page and "Jump fuel" in page
-    assert 'action="/industry/manufacturing/haul/buy"' not in page[page.index("AC2E-3 → R3W-XU"):page.index("⇄")]   # bought, not stock: nothing to "buy instead"
+    # The haul's own row carries its ship, its fuel and the round trip (no separate fuel line).
+    assert ">Jump Freighter</i>" in page and "fuel</i>" in page and "1 round trip · 15,975 isotopes · flown by Hauler (Nomad)" in page
+    assert ">Blockade Runner</i>" in page and "Jump fuel" in page and ">Fuel</i>" not in page
+    assert parts["leg"]["trips"] == 1 and parts["leg"]["hauls"] == 1 and "leg" not in mins
+    # "Products there, parts here" does in one click what moving the hull did.
+    client.post("/industry/manufacturing/build-in/reset", data={"csrf": csrf})
+    client.post("/industry/manufacturing/hubs", data={"csrf": csrf, "build_hub": "AC2E-3", "all_here": "1", "products_in": "30000002"})
+    res, data = now()
+    assert data["build_in"] == {str(HULL): 30000002} and res.haul_cost == trip
+    page = client.get("/industry/planner").text
+    assert 'class="pl-moved"' in page and "Move back" in page and "Undo all 1" in page      # each move is listed, with its own way back
     assert "Jump fuel" in client.get("/industry/manufacturing").text
     # Where things stand now: moving it back saves the fuel, and the plans say so.
     plans = mfg.hub_plans(seeded, res, data)
@@ -1767,13 +1782,13 @@ def test_stock_in_someone_elses_hangar_becomes_a_hand_over_task(client, seeded, 
     m = next(x for x in mv if x["kind"] == "before")     # ...so the home-corp builder needs it handed over
     assert m["from"] == ("char", b) and m["to"] == ("corp", 98_999_998)
     assert {r["type_id"] for r in m["items"]} == {TRIT} and m["items"][0]["qty"] <= 300
-    assert "Home Inc corp hangar" in m["to_label"] and mfg_handover.how(m) == "Item exchange to the corp."
+    assert "Home Inc Hangar" in m["to_label"] and mfg_handover.how(m) == "Item exchange to the corp."
     # It's on the page and a task, by itself.
     page = client.get("/industry/manufacturing").text
     assert "Hand-overs: into the builder" in page
     seeded.expire_all()
     t = seeded.scalar(select(MfgTask).where(MfgTask.kind == "hand", MfgTask.status == "open"))
-    assert t and "Home Inc corp hangar" in t.title and "Tritanium" in t.items
+    assert t and "Home Inc Hangar" in t.title and "Tritanium" in t.items
     # The other way round: the main builds, the stock is in the corp hangar.
     leave_out(a)
     seeded.execute(update(Asset).where(Asset.item_id == 7_000_001).values(owner_type="corporation", owner_id=98_999_998,
@@ -1788,7 +1803,7 @@ def test_stock_in_someone_elses_hangar_becomes_a_hand_over_task(client, seeded, 
     client.get("/industry/manufacturing")
     seeded.expire_all()
     open_hand = seeded.scalars(select(MfgTask).where(MfgTask.kind == "hand", MfgTask.status == "open")).all()
-    assert open_hand and all("Home Inc corp hangar" not in x.title for x in open_hand)   # the old one closed itself
+    assert open_hand and all("Home Inc Hangar" not in x.title for x in open_hand)   # the old one closed itself
 
 
 def test_window_build_runs_picked_items_in_the_window_hub_with_hauls_and_a_checklist(client, seeded, monkeypatch):

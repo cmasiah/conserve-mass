@@ -87,3 +87,45 @@ async def overview_page(request: Request, db: Session = Depends(get_db)):
     extra = {"tab": "overview", "steps": STEPS, "needs": _needs_you(db)}
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra)
+
+
+@router.post("/orchard-request")
+async def orchard_request(request: Request, db: Session = Depends(get_db)):
+    """Ask the Cherry Orchard for the blueprint copies this build is short of, as this
+    account's main character: the same request its Bulk request box would place."""
+    from app.models import Account, Character, OrchardMember
+    from app.security import require_csrf
+    from app.services import orchard, owner
+    from app.web.templating import flash
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    back = RedirectResponse(BASE + "/blueprints", status_code=303)
+    acct = db.get(Account, owner.current()) if owner.current() else None
+    char = db.get(Character, acct.main_character_id) if acct and acct.main_character_id else None
+    if char is None:
+        char = db.scalars(select(Character).where(Character.account_id == owner.current()).order_by(Character.name)).first()
+    if char is None:
+        flash(request, "No character on this account to ask the Orchard as.")
+        return back
+    lines, unknown = orchard.parse_bulk(db, str(form.get("lines", "")))
+    ok = [ln for ln in lines if ln["available"]]
+    skipped = [ln["name"] for ln in lines if not ln["available"]] + unknown
+    if not ok:
+        flash(request, "Nothing to ask for: " + (", ".join(skipped[:5]) + " not in the Orchard right now." if skipped else "no copies are short."))
+        return back
+    member = db.get(OrchardMember, char.character_id)
+    if member is None:
+        member = OrchardMember(character_id=char.character_id, name=char.name, corporation_id=char.corporation_id)
+        db.add(member)
+        db.flush()
+    try:
+        order = orchard.place_order(db, member, [{"id": ln["id"], "runs": ln["runs"]} for ln in ok], note="From the Build page")
+    except orchard.OrchardError as e:
+        db.rollback()
+        flash(request, str(e))
+        return back
+    db.commit()
+    flash(request, f"Asked the Orchard for {sum(ln['copies'] for ln in ok)} cop{'ies' if sum(ln['copies'] for ln in ok) != 1 else 'y'} "
+                   f"of {len(ok)} blueprint{'s' if len(ok) != 1 else ''} as {char.name} (request {order.id})."
+                   + (f" Left out: {', '.join(skipped[:5])}." if skipped else ""))
+    return back

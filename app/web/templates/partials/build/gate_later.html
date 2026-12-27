@@ -1,4 +1,3 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
     {% for h in gate.later %}{{ haul_row(h, 'Later haul', '', false) }}{% endfor %}
-    {% for g in gate.fuel_later %}{{ fuel_row(g) }}{% endfor %}

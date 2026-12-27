@@ -480,7 +480,8 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
     buy0, plates0 = res.plan.buy.get(TRIT, 0), res.plan.from_stock[PART]
     page = client.get("/industry/planner").text
     row = page[page.index('<details class="pl-gx">'):]
-    assert "R3W-XU → AC2E-3" in row and "2 items" in row                         # the line
+    assert f"{haul['label']} → {haul['to_label']}" in row and "2 items" in row      # the line: place to place
+    assert 'class="hv-pill pl-ship' in row and haul["ship"] in ("Blockade runner", "Jump freighter", "Freighter", "Deep space transport")   # the ship that flies it, first
     assert 'data-tip-rows=' in row and "Capital Armor Plates" in row and "for Naglfar" in row  # its hover: what, and what for
     assert 'action="/industry/manufacturing/haul/buy"' in row and "Buy instead" in row and "Buy all 2 instead" in row
     # leave the Tritanium in R3W: it is bought, the plates still come over
@@ -861,3 +862,44 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": ""})
     _, data = now()
     assert data["make_total"] == {}
+
+
+def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchard(client, seeded, monkeypatch):
+    """Feedback on the first Build page: a buy list opens to its items; the steps only say
+    what applies; Blueprints shows what is short (in copies), folds the covered ones away and
+    can ask the Orchard for the copies as your main."""
+    from types import SimpleNamespace
+    from app.models import Account, Character, OrchardMember
+    from app.services import mfg, orchard, owner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    buy = client.get("/industry/build/buy").text
+    assert 'data-sort-key="build-buy-items"' in buy and ">Tritanium</td>" in buy          # the items, one click away
+    assert "Open a list to see its items" in buy and "Keepstar" not in buy.split('class="bw-todo"')[1].split("</div>")[0]   # no Fountain list: no Fountain line
+    bps = client.get("/industry/build/blueprints").text
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    miss = [d for d in res.coverage if d["short_runs"]]
+    assert miss and f"{sum(d['short_jobs'] for d in miss)} cop" in bps and "Copies short" in bps
+    assert 'action="/industry/build/orchard-request"' in bps and "Ask the Orchard" in bps
+    have = [d for d in res.coverage if not d["short_runs"]]
+    assert ('id="bw-bps-have"' in bps) == bool(have)
+    # Asking: the short copies go to the Orchard as a normal request from this account's main.
+    asked = {}
+    monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: (asked.setdefault("text", text) and [
+        {"id": 9001, "name": "Naglfar Blueprint", "asked": 2, "available": True, "runs": 2, "copies": 2},
+        {"id": 9002, "name": "Gone Blueprint", "asked": 1, "available": False, "runs": 1, "copies": 1}], ["what is this 3"]))
+    monkeypatch.setattr(orchard, "place_order", lambda db, member, wanted, note="", **k: asked.update(member=member.name, wanted=wanted, note=note) or SimpleNamespace(id=7))
+    me = seeded.scalars(select(Character).where(Character.account_id == "test-account").order_by(Character.name)).first()
+    r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/industry/build/blueprints"
+    assert asked["text"] == "Naglfar\t2\n" and asked["wanted"] == [{"id": 9001, "runs": 2}] and asked["note"] == "From the Build page"
+    assert me is not None and asked["member"] == me.name and seeded.get(OrchardMember, me.character_id) is not None
+    page = client.get("/industry/build/blueprints").text
+    assert "Asked the Orchard for 2 copies of 1 blueprint" in page and "Gone Blueprint" in page
+    # Nothing it can supply: it says so and places nothing.
+    asked.clear()
+    monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: ([], ["Naglfar 2"]))
+    after = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}).text
+    assert "wanted" not in asked and "Nothing to ask for" in after
+    js = Path("app/web/static/plan.js").read_text()
+    assert 'role="group" hidden' in js and "q.addEventListener('focus', show)" in js     # the pilot list opens only when asked for

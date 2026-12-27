@@ -40,10 +40,21 @@
 {%- endmacro %}
 {#- One haul: a line that opens into its items. Stock that would be hauled can be left where
     it is and bought instead (not what a job here makes for a job elsewhere). -#}
+{# One haul: what flies it, how much, how many items, from where to where. Inside one system
+   the system is named once. A jump haul carries its share of the round trip's fuel. #}
 {% macro haul_row(h, label, pill, can_buy) -%}
+    {%- set ship = {'Blockade runner': 'Blockade Runner', 'Jump freighter': 'Jump Freighter'}.get(h.ship, h.ship or 'Hauler') -%}
+    {%- set same = h.how == 'local' or (h.system and h.system == h.to_system) -%}
+    {%- set a = h.label | replace((h.system or '') ~ ' - ', '') if same and h.system else h.label -%}
+    {%- set b = h.to_label | replace((h.to_system or '') ~ ' - ', '') if same and h.to_system else h.to_label -%}
+    {%- set g = h.leg -%}
+    {%- set foot = (g.trips ~ ' round trip' ~ ('s' if g.trips != 1 else '') ~ ' · ' ~ '{:,}'.format(g.fuel) ~ ' isotopes · flown by ' ~ g.pilot ~ ' (' ~ g.hull ~ ')' ~ (' · shared by ' ~ g.hauls ~ ' hauls' if g.hauls > 1 else '')) if g else (h.label ~ ' → ' ~ h.to_label) -%}
     <details class="pl-gx">
-      <summary class="pl-g" data-tip-head="{{ label }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {{ h.m3 | m3 }} · {{ h.value | isk }}" data-tip-rows='{{ item_rows(h['items']) }}' data-tip="{{ h.label }} → {{ h.to_label }} · {{ h.ship }}{% if h.fuel_isk %} · {{ h.fuel_isk | isk }} jump fuel{% elif h.unpriced %} · jump fuel not priced{% endif %}">
-        <i class="hv-pill {{ pill }}">{{ label }}</i><span>{{ h.label if h.how == 'local' else (h.system or h.label) }} → {{ h.to_label if h.how == 'local' else (h.to_system or h.to_label) }} · {{ h.m3 | m3 }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }}</span>
+      <summary class="pl-g pl-haul" data-tip-head="{{ ship }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {{ h.m3 | m3 }} · {{ h.value | isk }}{% if h.fuel_isk %} · {{ h.fuel_isk | isk }} fuel{% endif %}" data-tip-rows='{{ item_rows(h['items']) }}' data-tip="{{ foot }}">
+        <i class="hv-pill pl-ship {{ 'pl-ship-jf' if h.ship == 'Jump freighter' else ('pl-ship-br' if h.ship == 'Blockade runner' else '') }}">{{ ship }}</i>
+        <span>{% if label != 'Haul' %}After reactions · {% endif %}<b class="num">{{ h.m3 | m3 }}</b> · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {% if same %}{{ h.system or h.to_system }} · {% endif %}{{ a }} → {{ b }}</span>
+        {% if same %}<i class="hv-pill pl-tag">In system</i>{% elif h.fuel_isk %}<i class="hv-pill pl-tag pl-fuel">{{ h.fuel_isk | isk }} fuel</i>{% elif h.unpriced %}<i class="hv-pill pl-tag dim">fuel not priced</i>{% else %}<i></i>{% endif %}
+        {% if g %}<a class="ore-chip" href="/jump?tab=route&frm={{ (h.system or '') | urlencode }}&to={{ (h.to_system or '') | urlencode }}">Route</a>{% else %}<i></i>{% endif %}
         <button type="button" class="ore-chip" data-copy="{% for it in h['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></summary>
       <table class="ore-t sortable" data-sort-key="planner-haul"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">For</th>{% if can_buy %}<th></th>{% endif %}</tr></thead>
         <tbody>{% for it in h['items'] %}<tr><td class="pl-gx-n" data-v="{{ it.name }}" {{ tc(it.name, [['Units', '{:,}'.format(it.qty), ''], ['Value', it.value | isk, ''], ['Volume', it.m3 | m3, '']]) }}>{{ ic(it.type_id) }} {{ it.name }}</td><td class="num" data-v="{{ it.qty }}">{{ '{:,}'.format(it.qty) }}</td>

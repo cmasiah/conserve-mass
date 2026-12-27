@@ -1824,6 +1824,24 @@ def hub_plans(db: Session, res: Result, data: dict, cmp_rows: list[dict] | None 
         rows.append({"system_id": h.system_id, "name": h.name, "now": False, "jobs": jobs, "delta": jobs - here,
                      "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"], "trips": f["trips"],
                      "net": jobs - here + ((f["isk"] - now["isk"]) if priced else 0.0)})
+    # The products alone in another hub, every part in the build system: the parts are hauled
+    # over once made, the hulls are assembled there.
+    home = next((h for h in hubs if h.name == default), None)
+    finals = {int(r["type_id"]) for r in data.get("rows") or []} & {c["type_id"] for c in cmp_rows}
+    for h in hubs if home is not None and finals else []:
+        if h.system_id == home.system_id:
+            continue
+        pick = {c["type_id"]: next((o for o in c["options"]
+                                    if o["system_id"] == (h.system_id if c["type_id"] in finals else home.system_id)), None)
+                for c in cmp_rows}
+        if any(o is None or not o["structure"] for o in pick.values()) or all(o["current"] for o in pick.values()):
+            continue
+        jobs = sum(o["cost"] for o in pick.values())
+        f = flows.with_moves({t: o["system_id"] for t, o in pick.items()})
+        priced = not (f["unpriced"] or now["unpriced"])
+        rows.append({"system_id": h.system_id, "name": h.name, "now": False, "split": True, "parts_in": home.name,
+                     "jobs": jobs, "delta": jobs - here, "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"],
+                     "trips": f["trips"], "net": jobs - here + ((f["isk"] - now["isk"]) if priced else 0.0)})
     best = min((r for r in rows if not r["now"]), key=lambda r: r["net"], default=None)
     if best is not None and best["net"] < -0.5:
         best["best"] = True

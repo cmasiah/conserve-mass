@@ -265,7 +265,7 @@
       const mine = t.who_opts.find(o => o.id === t.picked);
       h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }], t.picked ? '' : t.who.slice(0, 2).join(', '));
       if (mine) h += opt(mine.name, true, ['/industry/manufacturing/assign', { type_id: t.id, character_id: mine.id }]);
-      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group"></div></div>`;
+      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot who can ${t.act === 'reaction' ? 'react' : 'build'} it" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group" hidden></div></div>`;
     }
     menu = document.createElement('div');
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;
@@ -288,13 +288,16 @@
           || '<div class="pn-menu-n">No pilot matches</div>';
         list.scrollTop = 0;
       };
-      q.addEventListener('input', fill);
+      // the list stays shut until the box is clicked or typed in
+      const show = () => { list.hidden = false; fill(); };
+      q.addEventListener('input', show);
+      q.addEventListener('focus', show);
+      q.addEventListener('click', show);
       q.addEventListener('keydown', e => {
         const first = list.querySelector('.pn-opt');
         if (e.key === 'Enter' && first) { e.preventDefault(); send(first); }
         else if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); }
       });
-      fill();
     }
     el.classList.add('is-menu');
     // inside the page, never off the screen

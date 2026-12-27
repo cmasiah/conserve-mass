@@ -67,11 +67,11 @@ def plan(db: Session, res, slots, held: dict | None = None) -> dict:
         kind, oid = p
         if kind == "corp":
             c = corps.get(oid)
-            return f"{(c.ticker and '[' + c.ticker + '] ') or ''}{(c.name if c else None) or 'Corp'} corp hangar"
+            return f"{(c.ticker and '[' + c.ticker + '] ') or ''}{(c.name if c else None) or 'Corp'} Hangar"
         if kind == "haul":
             return "the haul / purchase"
         c = chars.get(oid)
-        return f"{c.name if c else oid}'s hangar"
+        return f"{c.name if c else oid}'s Hangar"
 
     # Who runs each item, and how many runs.
     share: dict[int, dict[int, int]] = defaultdict(lambda: defaultdict(int))
@@ -167,7 +167,7 @@ def _vol(res, t: int) -> float:
 
 def how(m: dict) -> str:
     """How to make the hand-over happen in the game, in a few words."""
-    who = m["to_label"].replace(chr(39) + "s hangar", "")
+    who = m["to_label"].replace(chr(39) + "s Hangar", "").replace(chr(39) + "s hangar", "")
     if m["kind"] == "deliver":
         return f"Once hauled or bought: contract to {who}."
     frm, to = m["from"], m["to"]
