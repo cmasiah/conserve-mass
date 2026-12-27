@@ -866,3 +866,25 @@ body .sync-now button.sync-fill.sync-fill.stale { border-color: #e5484d; box-sha
 body .sync-now button.sync-fill.sync-fill.synced { border-color: #3ecf8e; box-shadow: 0 0 0 1px rgba(62,207,142,.45); }
 
 /* A full hover card drawn from data-tip-head / data-tip-rows (tips.js): title, rows, closing line */
+
+/* Section tabs (partials/section_tabs.html): the pages behind one side-menu entry. Used on
+   pages of every look, so it carries its own colours. */
+.sec-tabs { display: flex; flex-wrap: wrap; gap: .15rem; margin: 0 0 .9rem; border-bottom: 1px solid rgba(255, 255, 255, .09); }
+.sec-tabs a { padding: .42rem .85rem; color: #8b93a1; font-size: .78rem; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.sec-tabs a:hover { color: #e6e8ec; }
+.sec-tabs a[aria-current="page"] { color: #f0aa3c; border-bottom-color: #f0aa3c; }
+
+/* In-game buttons (partials/ingame.html): the answer shows on the button for a moment */
+.ig-form { display: inline; margin: 0; }
+.ig-form button.ig-ok { color: #3fbf7f; border-color: #3fbf7f; }
+.ig-form button.ig-no { color: #e5534b; border-color: #e5534b; }
+
+/* A link that leaves for the Orchard's own website (partials/cherry_icon.html): the cherry
+   sways as it does in the side menu, rings while the link is hovered, and an arrow follows. */
+.ext-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; margin-right: .3rem; }
+.ext-ico .ch-sway { transform-box: view-box; transform-origin: 12px 4px; animation: ch-sway 3.4s ease-in-out infinite; }
+a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinite; }
+.ext-arrow { margin-left: .3rem; font-size: .85em; opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .ext-ico .ch-sway { animation: none !important; } }

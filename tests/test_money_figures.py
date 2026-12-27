@@ -1,0 +1,316 @@
+"""Money figures: the real extra on each buy line, and contract sales in a build's actual profit."""
+import pytest
+
+from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
+from tests.test_manufacturing import _as_logged_in_pilot   # noqa: F401  (pages run as the test pilot)
+
+
+# ------------------------------------------------------------------ L3: the extra you set against the extra you buy
+
+def test_each_buy_line_shows_what_the_extra_and_the_rounding_really_add(client, seeded, monkeypatch):
+    """The amount gets the extra %, then rounds up a tidy step, so 15% can really be 30%. The
+    amounts stay as they are; each line now says what was really added, and an amount typed
+    under the need shows as a shortfall."""
+    import re
+    from app.services import mfg, mfg_supply as supply
+    from tests.test_manufacturing import _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    assert mfg.buffered(456, 15) == 600 and mfg.buffered(1150, 15) == 1400       # the ladder itself is unchanged
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    res = mfg.compute(seeded, data)
+    pct = float(mfg.settings(seeded).get("buy_buffer_pct", 15) or 0)
+    grp = supply.groups_for(seeded, set(res.plan.buy))
+    want = {}
+    for t, n in res.plan.buy.items():
+        if n > 0:
+            rule = supply.round_rule((res.price_detail.get(t) or {}).get("category"), grp.get(t))
+            want[t] = (mfg.buffered(n, pct, rule) - n) / n * 100
+    assert want and any(v > pct + 0.05 for v in want.values())        # the test world has a line that rounds past the extra
+    page = client.get("/industry/build/buy").text
+    assert ">Extra</th>" in page
+    shown = [float(x) for x in re.findall(r'<td class="num (?:dim|warn|neg)" data-v="(-?[\d.]+)" data-tip-head="Extra"', page)]
+    assert {round(v, 2) for v in shown} == {round(v, 2) for v in want.values()}      # every line, its own figure
+    worst = max(want.values())
+    assert f"{worst:+.1f}%" in page and "Really added" in page
+
+    # An amount typed under the need: the line says how far short it is.
+    tid, need = next((t, n) for t, n in res.plan.buy.items() if n >= 10)
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": tid, "qty": str(need // 2)})
+    page = client.get("/industry/build/buy").text
+    short = (need // 2 - need) / need * 100
+    assert f'class="num neg" data-v="{short:.2f}"' in page and f"{short:+.1f}%" in page
+
+
+# ------------------------------------------------------------------ A1: a hull sold by contract
+
+def _sale(cid, price, when=None, **kw):
+    from app.db import utcnow
+    return {"contract_id": cid, "type": "item_exchange", "status": "finished", "issuer_id": 1, "acceptor_id": 2112000099,
+            "price": price, "date_completed": (when or utcnow()).isoformat(), **kw}
+
+
+def test_a_hull_sold_by_contract_reaches_its_builds_actual_profit(client, seeded, monkeypatch):
+    """A hull sold by private contract never shows in the wallet's market lines. The finished
+    contract is read once, lands on the oldest build of that hull with units left, and once
+    every unit is sold the build has an actual profit. It can be moved, repriced or typed in."""
+    import asyncio
+    from datetime import timedelta
+    from sqlalchemy import select
+    from app.db import utcnow
+    from app.models import BuildSale, EntityName
+    from app.services import build_sales, char_contracts, planner
+    from tests.test_manufacturing import HULL, TRIT, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})
+    seeded.add(EntityName(entity_id=2112000099, name="Hull Buyer", category="character"))
+    seeded.commit()
+    seeded.expire_all()
+    b = planner.started(seeded)[0]
+    pl = b["plan"]
+    assert pl["sell_units"] == {str(HULL): 2} and pl["keep"] == pytest.approx(1.0)      # contract sale: no fees
+    a = planner.actuals(seeded, [b])[b["id"]]
+    assert (a["sold"], a["sold_units"], a["sell_units"], a["sold_all"], a["profit"]) == (0.0, 0, 2, False, None)
+
+    asked: list[str] = []
+    contents = {7001: [{"type_id": HULL, "quantity": 1, "is_included": True}],
+                7002: [{"type_id": TRIT, "quantity": 500, "is_included": True}],          # minerals: no build sells them
+                7003: [{"type_id": HULL, "quantity": 1, "is_included": True},
+                       {"type_id": TRIT, "quantity": 9, "is_included": False}]}           # asked for in return: not sold
+
+    async def token(db, cid):
+        return "t"
+
+    async def get(path, token=None, **kw):
+        asked.append(path)
+        return contents[int(path.split("/contracts/")[1].split("/")[0])]
+    monkeypatch.setattr(char_contracts.esi, "access_token", token)
+    monkeypatch.setattr(char_contracts.esi, "get", get)
+
+    def read(*rows):
+        n = asyncio.run(char_contracts.read_sales(list(rows)))
+        seeded.expire_all()
+        return n
+
+    def act():
+        seeded.expire_all()
+        builds = planner.started(seeded) + planner.past(seeded)
+        return planner.actuals(seeded, builds), builds
+
+    # An open contract, a courier and an unpaid exchange are not sales; nothing is asked for them.
+    assert read(_sale(6999, 3.1e9, status="outstanding"), dict(_sale(6998, 0)), dict(_sale(6997, 5e6), type="courier")) == 0
+    assert asked == []
+    # The first hull sells; a mineral contract is looked into once and kept out.
+    assert read(_sale(7001, 3_100_000_000.0), _sale(7002, 40_000_000.0)) == 1
+    assert asked == ["/characters/1/contracts/7001/items/", "/characters/1/contracts/7002/items/"]
+    assert read(_sale(7001, 3_100_000_000.0), _sale(7002, 40_000_000.0)) == 0 and len(asked) == 2      # once each
+    row = seeded.scalars(select(BuildSale)).one()
+    assert (row.contract_id, row.type_id, row.quantity, row.price, row.seller_id, row.buyer_id) == \
+        (7001, HULL, 1, 3_100_000_000.0, 1, 2112000099)
+    a = act()[0][b["id"]]
+    assert (a["sold"], a["sold_units"], a["sold_contract"], a["sold_all"], a["profit"]) == (3.1e9, 1, 3.1e9, False, None)
+
+    # The second hull sells: every unit is sold, so the build has its actual profit.
+    assert read(_sale(7003, 2_950_000_000.0)) == 1
+    a = act()[0][b["id"]]
+    assert a["sold"] == pytest.approx(6.05e9) and a["sold_units"] == 2 and a["sold_all"]
+    cost = pl["sale"] - pl["profit"]
+    assert a["profit"] == pytest.approx(6.05e9 - cost) and a["profit"] == pytest.approx(pl["profit"] + 0.05e9)
+    assert a["profit_actual"] == []                       # no job seen, nothing bought on the market: the plan's cost
+
+    page = client.get("/industry/build/sell").text
+    assert "Sold off the market" in page and "Hull Buyer" in page and "2 sales" in page
+    assert 'value="3,100,000,000"' in page and "Two Naglfars · auto" in page
+    assert "Sold off the market" in client.get("/industry/planner").text                  # the old tab shows it too
+
+    # Not a build's sale: it stops counting. Back to automatic: it counts again.
+    sid = row.id
+    assert client.post(f"/industry/planner/sales/{sid}", data={"csrf": csrf, "build": "none"}, follow_redirects=False).status_code == 303
+    a = act()[0][b["id"]]
+    assert a["sold_units"] == 1 and a["profit"] is None and a["sold"] == pytest.approx(2.95e9)
+    client.post(f"/industry/planner/sales/{sid}", data={"csrf": csrf, "build": "auto"})
+    assert act()[0][b["id"]]["sold_units"] == 2
+    assert client.post(f"/industry/planner/sales/{sid}", data={"csrf": csrf, "build": "nope"}).status_code == 404
+
+    # A retyped price counts; an empty box puts the contract's price back.
+    client.post(f"/industry/planner/sales/{sid}", data={"csrf": csrf, "price": "3.2b"})
+    assert act()[0][b["id"]]["sold"] == pytest.approx(6.15e9)
+    assert 'class="pl-n pl-n-w warn" name="price" value="3,200,000,000"' in client.get("/industry/build/sell").text
+    client.post(f"/industry/planner/sales/{sid}", data={"csrf": csrf, "price": ""})
+    assert act()[0][b["id"]]["sold"] == pytest.approx(6.05e9)
+
+    # A released build still takes its sale, and shows the profit beside the plan.
+    client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
+    acts, builds = act()
+    assert [x["id"] for x in builds] == [b["id"]] and builds[0].get("closed")
+    assert acts[b["id"]]["sold_units"] == 2 and acts[b["id"]]["profit"] == pytest.approx(pl["profit"] + 0.05e9)
+    page = client.get("/industry/build/sell").text
+    assert ">Profit</th>" in page and "By contract" in page and "Against the plan" in page
+
+    # A second build of the same hull: a later sale goes to it, since the first has none left.
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two more"})
+    seeded.expire_all()
+    second = planner.started(seeded)[0]
+    assert second["id"] != b["id"]
+    # typed in by hand: a sale the app never saw
+    r = client.post("/industry/planner/sales/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "price": "3b"}, follow_redirects=False)
+    assert r.status_code == 303
+    acts, _ = act()
+    assert acts[second["id"]]["sold"] == pytest.approx(3e9) and acts[second["id"]]["sales"][0]["contract_id"] is None
+    assert acts[b["id"]]["sold_units"] == 2                                               # the first build is unchanged
+    hand = seeded.scalars(select(BuildSale).where(BuildSale.contract_id.is_(None))).one()
+    # moved by hand to the first build: placed sales are counted first
+    client.post(f"/industry/planner/sales/{hand.id}", data={"csrf": csrf, "build": b["id"]})
+    acts, _ = act()
+    # a build cannot sell more than it made: the sale you placed takes a unit, and the newest
+    # contract (from before the second build started) is left without a build, in plain sight
+    assert [x["id"] for x in acts[b["id"]]["sales"]] == [hand.id, sid] and acts[second["id"]]["sold_units"] == 0
+    assert ">Automatic</option>" in client.get("/industry/build/sell").text
+    # only a typed sale can be removed; a contract's row would only be read again
+    assert client.post(f"/industry/planner/sales/{sid}/remove", data={"csrf": csrf}).status_code == 404
+    assert client.post(f"/industry/planner/sales/{hand.id}/remove", data={"csrf": csrf}, follow_redirects=False).status_code == 303
+    assert act()[0][b["id"]]["sold_units"] == 2
+    # something no build makes cannot be typed in
+    client.post("/industry/planner/sales/add", data={"csrf": csrf, "type_id": TRIT, "units": "1", "price": "5"})
+    seeded.expire_all()
+    assert seeded.scalars(select(BuildSale).where(BuildSale.contract_id.is_(None))).all() == []
+
+    # A sale from before a build started is not that build's.
+    old = build_sales.add(seeded, HULL, 1, 2.5e9, when=utcnow() - timedelta(days=30))
+    seeded.commit()
+    acts, _ = act()
+    assert all(s["id"] != old.id for x in acts.values() for s in x["sales"])
+
+
+def test_market_sales_count_after_fees_in_the_actual_profit(client, seeded, monkeypatch):
+    """A build sold on the market: the wallet line is the price before fees, so the actual
+    profit keeps the share the plan kept (sale after fees over sale before)."""
+    from app.services import planner
+    b = {"id": "b1", "name": "Modules", "at": "2026-12-01T00:00:00+00:00", "seen": {}, "done": True, "steps": {}, "items": [],
+         "plan": {"fees": 10.0, "buy": 100.0, "sale": 950.0, "profit": 200.0, "keep": 0.95, "buy_units": {}, "sell_units": {"34": 10}}}
+    o = {"fees": 12.0, "jobs": 1, "cancelled": 0, "bought": 0.0, "bought_units": 0, "sold": 1000.0, "sold_units": 10,
+         "sold_contract": 0.0, "sold_contract_units": 0, "sales": [], "sell_units": 0, "sold_all": False, "profit": None,
+         "profit_actual": []}
+    planner._actual_profit(b, o)
+    # 1000 before fees keeps 950; the plan's cost of 750 with the fees as paid (12, not 10)
+    assert o["sold_all"] and o["profit"] == pytest.approx(950.0 - (750.0 + 2.0)) and o["profit_actual"] == ["fees"]
+    half = dict(o, sold_units=9, profit=None, profit_actual=[])
+    planner._actual_profit(b, half)
+    assert not half["sold_all"] and half["profit"] is None
+
+
+def test_the_extra_changes_every_list_at_once_and_typed_amounts_can_be_reset(client, seeded, monkeypatch):
+    """The extra % changes the amounts in every list and what Copy everything copies, as soon
+    as a chip is clicked or the box is left (it used to save on Enter only). Copy exact never
+    changes. An amount typed by hand does not follow the %; one click puts them all back."""
+    import re
+    from app.services import mfg, mfg_supply as supply
+    from tests.test_manufacturing import _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    grp = supply.groups_for(seeded, set(res.plan.buy))
+    tid, need = max(((t, n) for t, n in res.plan.buy.items() if n > 0), key=lambda x: x[1])
+    name = res.names[tid]
+    rule = supply.round_rule((res.price_detail.get(tid) or {}).get("category"), grp.get(tid))
+
+    def shown(pct):
+        client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_buffer_pct": str(pct)})
+        page = client.get("/industry/build/buy").text
+        amount = int(re.search(rf'aria-label="Amount of {re.escape(name)} to buy"', page) and
+                     re.search(rf'name="qty" value="([\d,]+)" inputmode="numeric" aria-label="Amount of {re.escape(name)} to buy"', page).group(1).replace(",", ""))
+        everything = re.search(r'data-copy="([^"]*)">Copy everything', page).group(1)
+        exact = re.search(r'data-copy="([^"]*)" [^>]*>Copy exact', page).group(1)
+        return page, amount, everything, exact
+    page, amount, everything, exact = shown(0)
+    box = page.split('aria-label="Extra percent"')[0].rsplit("<form", 1)[1]
+    assert "data-post" in box and "data-auto" in box                    # saved when the box is left, not only on Enter
+    seen = set()
+    for pct in (0, 15, 50, 120):
+        page, amount, everything, exact = shown(pct)
+        want = mfg.buffered(need, pct, rule)
+        assert amount == want and f"{name} {want}" in everything and f"{name} {need}" in exact, pct
+        seen.add(amount)
+    assert len(seen) >= 3                                               # the list really moves with the %
+    assert "typed · reset" not in page
+
+    # An amount typed by hand stays whatever the %, and says so; one click resets them all.
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": tid, "qty": "12345"})
+    page, amount, everything, _exact = shown(0)
+    assert amount == 12345 and f"{name} 12345" in everything and "1 typed · reset" in page and "your own amount" in page
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "clear": "1"})
+    page, amount, _e, _x = shown(0)
+    assert amount == mfg.buffered(need, 0, rule) and "typed · reset" not in page
+
+
+
+# ------------------------------------------------------------------ Build or buy: "Buy it" saves what it says
+
+def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_build_cost(client, seeded, monkeypatch):
+    """Build or buy used to price a part's inputs at their market price even when the build
+    makes them itself, so a part looked dearer to build than it is: "Buy it" promised a
+    saving and the profit fell. Now making a part counts what the build really pays, and the
+    saving shown is exactly what the total cost drops by (and the profit rises by)."""
+    from app.db import utcnow
+    from app.models import MarketPrice
+    from app.services import mfg
+    from tests.test_manufacturing import GAS, GEL, HULL, PART, TRIT, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})   # a sale price: a profit to watch
+    # Plates bought at Jita buy for 1,500 each. Their gel sells for 1,000 a unit but costs
+    # far less to react here, so making 20 plates costs about 735 each, not about 2,170.
+    mfg.save_settings(seeded, {"item_sources": {str(PART): "buy"}})
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=1500.0, jita_sell=1650.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        return res, data
+    res, data = now()
+    step = {st.type_id: st for st in res.before.steps}
+    gel_made = step[GEL].materials[GAS] * res.price[GAS] + step[GEL].fee.total
+    plates = step[PART].materials[TRIT] * res.price[TRIT] + gel_made + step[PART].fee.total
+    old_way = (sum(q * res.price[m] for m, q in step[PART].materials.items()) + step[PART].fee.total) / 20
+    adv = {r["type_id"]: r for r in mfg.build_or_buy(seeded, res, data)}
+    assert adv[PART]["buy_each"] == 1500.0 and old_way > 1500.0 > plates / 20  # the old sum said "buy"; the real one says "build"
+    assert adv[PART]["build_all"] == pytest.approx(plates) and adv[PART]["build_each"] == pytest.approx(plates / 20)
+    assert adv[PART]["saves"] == pytest.approx(plates - 1500.0 * 20) and adv[PART]["saves"] < 0
+    assert adv[GEL]["units"] == step[GEL].units_needed == 35                   # what would be bought: the need, not what a run makes
+    page = client.get("/industry/build/plan").text
+    advice = page.split('id="bw-advice"')[1].split("</section>")[0]
+    assert "Building is cheaper" in advice and "Buy it</button>" not in advice and "parts made here at their own cost" in advice
+
+    # Every row: switch it to Buy and the cost moves by exactly what the row said.
+    for r in list(adv.values()):
+        before, _d = now()
+        client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "1"})
+        after, _d = now()
+        assert after.before.step_for(r["type_id"]) is None and after.before.buy[r["type_id"]] == r["units"]   # off the build, on the buy list
+        assert before.total_before - after.total_before == pytest.approx(r["saves"], abs=1.0)
+        assert after.profit - before.profit == pytest.approx(r["saves"], abs=1.0)
+        client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "0"})
+
+    # Cheap enough to beat the real build cost: now it is offered, and it saves what it says.
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=500.0, jita_sell=550.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    mfg.clear_caches()
+    res, data = now()
+    row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == PART)
+    assert row["saves"] == pytest.approx(plates - 500.0 * 20) and row["saves"] > 0
+    assert f'action="/industry/manufacturing/step/{PART}"' in client.get("/industry/build/plan").text
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    after, _d = now()
+    assert after.profit - res.profit == pytest.approx(row["saves"], abs=1.0)
+
+    # A part that is also on the build list in its own right: Buy switches both, so both count.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": GEL, "units": "400", "me": "0", "te": "0"})
+    res, data = now()
+    row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == GEL)
+    assert row["units"] == 435                                                 # 35 for the plates and the 400 listed
+    client.post(f"/industry/manufacturing/step/{GEL}", data={"csrf": csrf, "buy": "1"})
+    after, _d = now()
+    assert after.before.buy[GEL] == 435 and res.total_before - after.total_before == pytest.approx(row["saves"], abs=1.0)

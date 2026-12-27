@@ -156,6 +156,13 @@ def start() -> None:
     from app.services import alerts, market
     scheduler.add_job(_guarded(market.sync_wallets), _every(minutes=60), id="wallets",
                       next_run_time=datetime.now() + timedelta(minutes=3))
+    # The mining ledger and the game's own notifications (characters that granted the "game"
+    # scopes). ESI renews both every ten minutes; nothing is read between its renewals.
+    from app.services import game_feeds
+    scheduler.add_job(_guarded(game_feeds.sync_mining), _every(minutes=60), id="mining_ledger",
+                      next_run_time=datetime.now() + timedelta(minutes=8))
+    scheduler.add_job(_guarded(game_feeds.sync_notifications), _every(minutes=10), id="game_notifications",
+                      next_run_time=datetime.now() + timedelta(minutes=5))
     scheduler.add_job(_guarded(market.sync_orders), _every(minutes=20), id="market_orders",
                       next_run_time=datetime.now() + timedelta(minutes=4))
     scheduler.add_job(_guarded(market.sync_planets), _every(minutes=30), id="planets",

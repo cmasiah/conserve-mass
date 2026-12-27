@@ -1,0 +1,36 @@
+{% from "partials/tipcard.html" import tc %}
+{#- Sales that never reach the market lines: a hull sold by contract, or a sale typed in. Each
+    lands on the oldest build of that item with units left; it can be moved or repriced here. -#}
+{% if started or past %}
+<section class="ore-panel" id="bw-sold">
+  <div class="pl-th"><h2>Sold off the market</h2>
+    {% if sales %}<i class="hv-pill">{{ sales | length }} sale{{ 's' if sales | length != 1 }}</i><i class="hv-pill hv-pill-ok">{{ sales | rejectattr('choice', 'equalto', 'none') | sum(attribute='price') | isk }}</i>
+    {% else %}<i class="hv-pill" {{ tc('Sales by contract', [['Read from', 'finished contracts', 'your characters put up'], ['Counted for', 'the oldest build', 'of that item, with units left'], ['Not seen', 'older than a week', 'type it in below']]) }}>None seen</i>{% endif %}</div>
+  {% if sales %}
+  <table class="ore-t sortable" data-sort-key="build-sold">
+    <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">Buyer</th>
+      <th class="num" data-sort="num">Price</th><th data-sort="text">Counts for</th><th data-nosort></th></tr></thead>
+    <tbody>{% for s in sales %}
+      <tr class="{{ 'is-off' if s.choice == 'none' }}"><td data-v="{{ s.date.isoformat() }}">{{ s.date.strftime('%Y-%m-%d') }}</td>
+        <td data-v="{{ s.name }}">{{ s.name }}</td>
+        <td class="num" data-v="{{ s.units }}">{{ '{:,}'.format(s.units) }}</td>
+        <td class="dim" data-v="{{ s.buyer or ('~' if s.by_hand else '') }}">{% if s.by_hand %}<i class="hv-pill">Typed in</i>{% else %}{{ s.buyer or '—' }}{% endif %}</td>
+        <td class="num" data-v="{{ s.price }}"><form method="post" action="/industry/planner/sales/{{ s.id }}" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <input class="pl-n pl-n-w {{ 'warn' if s.retyped }}" name="price" value="{{ '{:,.0f}'.format(s.price) }}" inputmode="decimal" aria-label="Price of the {{ s.name }} sale" {{ tc('Price', [['Contract paid', (s.contract_price | isk) if not s.by_hand else '—', ''], ['Yours', (s.price | isk) if (s.retyped or s.by_hand) else '—', 'type a price; empty goes back' if not s.by_hand else 'type a price']]) }} data-tip-side="top"></form></td>
+        <td data-v="{{ s.on | join(', ') if s.choice != 'none' else '~' }}"><form method="post" action="/industry/planner/sales/{{ s.id }}" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <select name="build" class="pl-sel bw-sold-to" aria-label="Build the {{ s.name }} sale counts for">
+            <option value="auto" {{ 'selected' if s.choice == 'auto' }}>{{ (s.on | join(', ')) if s.choice == 'auto' and s.on else 'Automatic' }}{{ ' · auto' if s.choice == 'auto' and s.on }}</option>
+            {% for b in s.builds %}<option value="{{ b.id }}" {{ 'selected' if s.choice == b.id }}>{{ b.name }}</option>{% endfor %}
+            <option value="none" {{ 'selected' if s.choice == 'none' }}>Not a build's sale</option></select></form></td>
+        <td class="num">{% if s.by_hand %}<form method="post" action="/industry/planner/sales/{{ s.id }}/remove" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim">Remove</button></form>{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
+  {% endif %}
+  {% if sale_names %}
+  <form method="post" action="/industry/planner/sales/add" data-post class="pl-inline bw-sold-add"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="type_id" class="pl-sel" aria-label="Item sold">{% for t, n in sale_names | dictsort(by='value') %}<option value="{{ t }}">{{ n }}</option>{% endfor %}</select>
+    <input class="pl-n pl-n-s" name="units" value="1" inputmode="numeric" aria-label="Units sold">
+    <input class="pl-n pl-n-w" name="price" placeholder="Price" inputmode="decimal" aria-label="What it sold for">
+    <button class="ore-chip" {{ tc('Add a sale', [['For', 'a sale the app never saw', ''], ['Such as', 'a contract older than a week', 'or a character that is not linked'], ['Counts for', 'the oldest build', 'of that item, with units left']]) }}>Add a sale</button></form>
+  {% endif %}
+</section>
+{% endif %}

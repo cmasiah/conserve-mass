@@ -67,5 +67,9 @@ def _no_esi_pause_left_over():
     tickets._opened_at.clear()
     from app.services import prices
     prices.forget_waits()           # "Jita was down a minute ago" must not stop the next test's price read
+    from app.services import needs_you
+    needs_you.forget()              # Home's list is kept for a moment: never across tests
+    from app.web import templating
+    templating.forget_ingame()      # "can anyone take the in-game buttons" is kept for half a minute
     yield
     client.clear_pause()

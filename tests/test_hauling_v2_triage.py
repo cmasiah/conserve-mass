@@ -288,6 +288,50 @@ def test_alliances_are_looked_up_once_and_remembered(db, monkeypatch):
     assert asyncio.run(customers.refresh_alliances({5001, 5002, 5003})) == 0 and asked == ["/corporations/5002/"]
 
 
+def test_a_senders_alliance_is_looked_up_by_the_contract_sync_and_asked_again_weekly(db, monkeypatch):
+    """Nothing used to fill the corporation-to-alliance list, so nobody outside the home corp
+    got the Initiative tier by itself and the "outside the alliance" flag never showed. The
+    contract sync now looks up the corporations of recent senders, and asks again after a
+    week, since corporations join and leave alliances."""
+    from app.db import utcnow
+    from app.esi import client as esi
+    from app.services.jump import _get_json, _set_json
+    _set_json(db, customers.ALLIANCES_KEY, [99000001])                    # the alliance you serve
+    _contract(db, 31, issuer=9101, name="Ally", corp=5101, corp_name="Ally Corp")
+    _contract(db, 32, issuer=9102, name="Stranger", corp=5102, corp_name="Far Corp")
+    db.commit()
+    assert customers.corps_to_check(db) >= {5101, 5102}
+    assert customers.in_alliance(db, 5101) is None and customers.in_alliance(db, 5102) is None      # not looked up yet
+    answers = {5101: 99000001, 5102: 99000555}
+    asked = []
+
+    async def fake_get(path, **kw):
+        cid = int(path.strip("/").split("/")[1])
+        asked.append(cid)
+        return {"alliance_id": answers[cid]} if answers.get(cid) else {"name": "No alliance"}
+    monkeypatch.setattr(esi, "get", fake_get)
+    assert asyncio.run(customers.refresh_alliances(customers.corps_to_check(db))) >= 2
+    db.expire_all()
+    assert customers.in_alliance(db, 5101) is True and customers.in_alliance(db, 5102) is False
+    asked.clear()
+    assert asyncio.run(customers.refresh_alliances({5101, 5102})) == 0 and asked == []           # fresh: not asked again
+
+    # Over a week later Ally Corp has left the alliance: asked again, and the answer changes.
+    old = (utcnow() - timedelta(days=8)).isoformat()
+    _set_json(db, customers.CORP_CHECKED_KEY, {k: old for k in _get_json(db, customers.CORP_CHECKED_KEY, {})})
+    db.commit()
+    answers[5101] = 0
+    assert asyncio.run(customers.refresh_alliances({5101, 5102})) == 1 and sorted(asked) == [5101, 5102]
+    db.expire_all()
+    assert customers.in_alliance(db, 5101) is False
+
+    # A long list is worked through a few at a time, the ones never asked first.
+    asked.clear()
+    many = set(range(6000, 6000 + customers.LOOKUPS_PER_RUN + 10))
+    asyncio.run(customers.refresh_alliances(many | {5101}))
+    assert len(asked) == customers.LOOKUPS_PER_RUN and 5101 not in asked
+
+
 # ------------------------------------------------------------------ quote block
 
 def test_a_blocked_person_gets_a_message_instead_of_a_quote(db):

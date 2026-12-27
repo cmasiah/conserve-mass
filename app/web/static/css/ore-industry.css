@@ -17,6 +17,9 @@
 .ore-hud .is-loading, .hud.ore .is-loading { opacity: .55; transition: opacity .15s; }
 .ore-copied { display: inline-block; margin-left: .4rem; padding: 0 .4rem; border: 1px solid #10b981; border-radius: 2px; color: #10b981; font: 600 .7rem "Rajdhani", sans-serif; letter-spacing: .1em; }
 .ore-hud [data-copy], .hud.ore [data-copy] { cursor: copy; }
+/* A count beside a copyable name: a click copies "Name 290800". */
+.ore-hud td[data-copy-n], .hud.ore td[data-copy-n] { cursor: copy; }
+.ore-hud td[data-copy-n]:hover, .hud.ore td[data-copy-n]:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
 .ore-hud .ore-spin, .hud.ore .ore-spin { display: inline-block; width: .7rem; height: .7rem; margin-left: .4rem; border: 2px solid var(--steel, #71717a); border-top-color: var(--amber, #f59e0b); border-radius: 50%; animation: ore-spin .7s linear infinite; }
 @keyframes ore-spin { to { transform: rotate(360deg); } }
 .ore-toast { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 90; max-width: 24rem; padding: .6rem .9rem; background: #131519; border: 1px solid #ef4444; border-radius: 2px; color: #e4e4e7; font: .9rem "JetBrains Mono", ui-monospace, monospace; }

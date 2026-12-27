@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% block title %}Mining · Wallet · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{% macro url(r=range, w=who) %}?range={{ r }}&who={{ w }}{% endmacro %}
+{% set T = v.total %}
+<div class="ore-hud">
+  <header class="ore-head">
+    <h1>Mining</h1><span class="ore-sub">what each character mined · valued at Jita sell</span>
+    <span class="ore-r">
+      <nav class="ore-seg" aria-label="Period"><span class="ore-seg-l">Period</span>{% for r in ranges %}<a class="ore-seg-b" href="{{ url(r=r) }}" aria-pressed="{{ 'true' if r == range else 'false' }}">{{ r }}</a>{% endfor %}</nav>
+      {% if v.miners | length > 1 %}<nav class="ore-seg" aria-label="Whose"><span class="ore-seg-l">Whose</span><a class="ore-seg-b" href="{{ url(w=0) }}" aria-pressed="{{ 'true' if not who else 'false' }}">All</a>{% for m in v.miners %}<a class="ore-seg-b" href="{{ url(w=m.id) }}" aria-pressed="{{ 'true' if who == m.id else 'false' }}">{{ m.name }}</a>{% endfor %}</nav>{% endif %}
+      <a class="ore-chip" href="/wallet">Wallet</a>
+    </span>
+  </header>
+
+  {% if not v.sharing and not v.miners %}
+  <div class="ore-panel"><span class="ore-empty">No character shares its mining ledger yet</span> <a class="ore-chip" href="/characters" {{ tc('Mining ledger', [['Where', 'Characters, Add characters', ''], ['Tick', 'In-game buttons, notifications and mining', ''], ['Then', 'sign each miner in once', '']]) }}>Characters</a></div>
+  {% else %}
+  <div class="ore-kpis">
+    <div class="ore-kpi"><span class="k-l">Value</span><span class="k-v pos">{{ T.isk | isk }}</span>
+      <span class="k-m">{% if v.unpriced %}{% set np = namespace(r=[]) %}{% for n in v.unpriced[:10] %}{% set np.r = np.r + [[n, 'counted as 0', '']] %}{% endfor %}<i class="hv-pill hv-pill-front" {{ tc('No Jita price', np.r) }}>{{ v.unpriced | length }} with no price</i>{% else %}<i class="hv-pill">Jita sell, today</i>{% endif %}</span></div>
+    <div class="ore-kpi"><span class="k-l">Volume</span><span class="k-v">{{ '{:,.0f}'.format(T.m3) }}<span class="dim"> m³</span></span>
+      <span class="k-m"><i class="hv-pill">{{ '{:,}'.format(T.units) }} units</i></span></div>
+    <div class="ore-kpi"><span class="k-l">Days mined</span><span class="k-v {{ '' if v.days_mined else 'dim' }}">{{ v.days_mined }}</span>
+      <span class="k-m">{% if v.days_mined %}<i class="hv-pill">{{ (T.isk / v.days_mined) | isk }} a day</i>{% endif %}</span></div>
+    <div class="ore-kpi"><span class="k-l">Miners</span><span class="k-v">{{ v.chars | length }}</span>
+      <span class="k-m"><i class="hv-pill" {{ tc('Ledger', [['Sharing', v.sharing, 'characters'], ['The game keeps', '30 days', ''], ['Kept here', 'from the first read on', '']]) }}>{{ v.sharing }} sharing</i></span></div>
+  </div>
+
+  {% if not v.chars %}<div class="ore-panel"><span class="ore-empty">Nothing mined in this period</span></div>{% else %}
+  <div class="pl-cols">
+  <section class="ore-panel">
+    <div class="pl-th"><h2>By character</h2></div>
+    <table class="ore-t sortable" data-sort-key="mining-chars">
+      <thead><tr><th data-sort="text">Character</th><th data-sort="text">Mostly</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num" data-default="desc">Value</th></tr></thead>
+      <tbody>{% for c in v.chars %}<tr><td data-v="{{ c.name }}"><a href="{{ url(w=c.id) }}">{{ c.name }}</a></td><td class="dim" data-v="{{ c.top }}">{{ c.top or '—' }}</td>
+        <td class="num" data-v="{{ c.units }}">{{ '{:,}'.format(c.units) }}</td><td class="num dim" data-v="{{ c.m3 }}">{{ '{:,.0f}'.format(c.m3) }}</td>
+        <td class="num pos" data-v="{{ c.isk }}">{{ c.isk | isk }}</td></tr>{% endfor %}</tbody></table>
+  </section>
+  <section class="ore-panel">
+    <div class="pl-th"><h2>By system</h2></div>
+    <table class="ore-t sortable" data-sort-key="mining-systems">
+      <thead><tr><th data-sort="text">System</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num" data-default="desc">Value</th></tr></thead>
+      <tbody>{% for c in v.systems %}<tr><td data-v="{{ c.name }}">{{ c.name }}</td>
+        <td class="num" data-v="{{ c.units }}">{{ '{:,}'.format(c.units) }}</td><td class="num dim" data-v="{{ c.m3 }}">{{ '{:,.0f}'.format(c.m3) }}</td>
+        <td class="num pos" data-v="{{ c.isk }}">{{ c.isk | isk }}</td></tr>{% endfor %}</tbody></table>
+  </section>
+  </div>
+  <section class="ore-panel">
+    <div class="pl-th"><h2>By ore</h2></div>
+    <table class="ore-t sortable" data-sort-key="mining-ores">
+      <thead><tr><th data-sort="text">Ore</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Jita sell</th><th class="num" data-sort="num" data-default="desc">Value</th></tr></thead>
+      <tbody>{% for o in v.ores %}<tr><td data-v="{{ o.name }}">{{ o.name }}</td>
+        <td class="num" data-v="{{ o.units }}">{{ '{:,}'.format(o.units) }}</td><td class="num dim" data-v="{{ o.m3 }}">{{ '{:,.0f}'.format(o.m3) }}</td>
+        <td class="num dim" data-v="{{ o.price or 0 }}">{{ ('{:,.2f}'.format(o.price)) if o.price else '—' }}</td>
+        <td class="num {{ 'pos' if o.isk else 'dim' }}" data-v="{{ o.isk }}">{{ o.isk | isk if o.isk else '—' }}</td></tr>{% endfor %}</tbody></table>
+  </section>
+  <section class="ore-panel">
+    <div class="pl-th"><h2>By day</h2></div>
+    <table class="ore-t sortable" data-sort-key="mining-days">
+      <thead><tr><th data-sort="text" data-default="desc">Day</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num">Value</th></tr></thead>
+      <tbody>{% for d in v.by_day %}<tr><td data-v="{{ d.day }}">{{ d.day }}</td>
+        <td class="num" data-v="{{ d.units }}">{{ '{:,}'.format(d.units) }}</td><td class="num dim" data-v="{{ d.m3 }}">{{ '{:,.0f}'.format(d.m3) }}</td>
+        <td class="num pos" data-v="{{ d.isk }}">{{ d.isk | isk }}</td></tr>{% endfor %}</tbody></table>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}

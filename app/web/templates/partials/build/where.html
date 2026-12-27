@@ -31,7 +31,7 @@
     <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th><th data-sort="text">In</th><th class="num" data-sort="num">Jobs save</th>
       <th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Jump fuel</th><th class="num" data-sort="num" data-default="desc">After fuel</th><th data-nosort></th></tr></thead>
     <tbody>{% for r in elsewhere %}
-      <tr class="{{ '' if r.worth else 'is-eaten' }}"><td data-v="{{ r.name }}" {{ tc(r.name, [['Fee here', r.fee_here | isk, ''], ['Fee in ' ~ r.hub, r.fee_there | isk, ''], ['Materials', (('+' if r.mats > 0 else '−') ~ (r.mats | abs | isk)) if r.mats | abs > 0.5 else 'same', 'rigs']]) }}>{{ ic(r.type_id) }} {{ r.name }}</td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
+      <tr class="{{ '' if r.worth else 'is-eaten' }}"><td data-v="{{ r.name }}" {{ tc(r.name, [['Fee here', r.fee_here | isk, ''], ['Fee in ' ~ r.hub, r.fee_there | isk, ''], ['Materials', (('+' if r.mats > 0 else '−') ~ (r.mats | abs | isk)) if r.mats | abs > 0.5 else 'same', 'rigs']]) }}>{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
         <td data-v="{{ r.hub }}"><i class="hv-pill {{ 'hv-pill-ok' if r.worth }}">{{ r.hub }}</i></td>
         <td class="num" data-v="{{ r.jobs }}">{{ r.jobs | isk }}</td>
         <td class="num dim" data-v="{{ r.m3 }}">{{ r.m3 | m3 if r.m3 >= 1 else '—' }}</td>

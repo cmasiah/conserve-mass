@@ -256,14 +256,17 @@ async def sale_channel(request: Request, db: Session = Depends(get_db, scope="fu
 @router.post("/buy-qty")
 async def buy_qty(request: Request, db: Session = Depends(get_db, scope="function")):
     """The Buy step: buy this many of an item instead of the worked-out amount (the build's
-    need plus the extra, rounded). Empty or 0 goes back to the worked-out amount."""
+    need plus the extra, rounded). Empty or 0 goes back to the worked-out amount; clear=1
+    does that for every item (typed amounts do not follow the extra %)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     row = mfg.draft(db)
     data = mfg.project_data(row)
     typed = {str(k): int(v) for k, v in (data.get("buy_qty") or {}).items()}
     tid, qty = _int(form.get("type_id")), _int(form.get("qty"), 0) or 0
-    if tid:
+    if form.get("clear") == "1":                   # every typed amount: back to the worked-out ones
+        typed = {}
+    elif tid:
         if 0 < qty <= MAKE_MORE_MAX * 100_000:
             typed[str(tid)] = qty
         else:

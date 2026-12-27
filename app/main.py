@@ -366,6 +366,8 @@ app.include_router(workspace_routes.router)
 app.include_router(workspace_routes.overview)
 app.include_router(market_routes.router)
 app.include_router(wallet_routes.router)
+from app.web.routes import game as game_routes  # noqa: E402
+app.include_router(game_routes.router)
 app.include_router(jump_routes.router)
 app.include_router(settings_routes.router)
 app.include_router(discord_page_routes.router)

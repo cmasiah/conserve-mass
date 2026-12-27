@@ -7,7 +7,7 @@
   <table class="ore-t sortable" data-sort-key="planner-targets">
     <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Keep</th><th class="num" data-sort="num">Have</th><th class="num" data-sort="num">In jobs</th><th class="num" data-sort="num">Held</th><th class="num" data-sort="num">Short</th><th data-nosort></th></tr></thead>
     <tbody>{% for t in targets %}
-      <tr><td data-v="{{ t.name }}">{{ ic(t.type_id) }} {{ t.name }}{% if t.reaction %} <i class="hv-pill hv-pill-react">reaction</i>{% endif %}</td>
+      <tr><td data-v="{{ t.name }}">{{ ic(t.type_id) }} <span data-copy="{{ t.name }}">{{ t.name }}</span>{% if t.reaction %} <i class="hv-pill hv-pill-react">reaction</i>{% endif %}</td>
         <td class="num" data-v="{{ t.keep }}"><form method="post" action="/industry/planner/targets" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ t.type_id }}">
           <input class="pl-n" name="keep" value="{{ '{:,}'.format(t.keep) }}" inputmode="numeric" aria-label="Keep"></form></td>
         <td class="num" data-v="{{ t.have }}">{{ '{:,}'.format(t.have) }}</td><td class="num dim" data-v="{{ t.coming }}">{{ '{:,}'.format(t.coming) if t.coming else '—' }}</td>

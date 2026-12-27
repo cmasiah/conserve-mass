@@ -3,8 +3,10 @@
 {% from "partials/clip.html" import copy_button, clip_script, type_icon %}
 {% block title %}Materials · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="hud flat">
+{{ section_tabs('assets', 'materials') }}
 <div id="materials" class="{{ 'shop-mode' if shop_mode }}">
 <div class="toolbar">
   <h1 style="margin:0">Materials</h1>

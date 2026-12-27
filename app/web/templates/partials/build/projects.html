@@ -1,0 +1,59 @@
+{% from "partials/tipcard.html" import tc %}
+{#- Projects: saved builds. Three parts, top to bottom: the list as it stands now (save it,
+    or update the project it came from), every saved project (open, update with the list,
+    delete), and adding a pasted list or fit. Opening a project or starting a new build never
+    loses a list with unsaved changes: it is kept as a project of its own first. -#}
+{% set P = proj %}{% set C = P.current %}
+<details class="ore-drawer bw-projects" id="bw-projects" data-keep="bw-projects">
+  <summary>Projects{% if P.rows %} · {{ P.rows | length }} saved{% endif %}{% if C.unsaved %} <i class="hv-pill hv-pill-front">{{ 'List changed' if C.source else 'List not saved' }}</i>{% endif %}</summary>
+  <div class="bw-pj">
+    <section class="bw-pj-now" aria-label="The list now">
+      <div class="pl-th"><h3>On the list now</h3>
+        {% if C.empty %}<i class="hv-pill">Empty</i>
+        {% elif C.source and not C.changed %}<i class="hv-pill hv-pill-ok" {{ tc('Saved', [['Project', C.source.name, ''], ['The list', 'is the same', 'nothing to save']]) }}>Saved as {{ C.source.name }}</i>
+        {% elif C.source %}<i class="hv-pill hv-pill-front" {{ tc('Changed', [['Opened from', C.source.name, ''], ['Since then', 'the list has changed', ''], ['Update', 'puts the list into that project', '']]) }}>Changed since {{ C.source.name }}</i>
+        {% else %}<i class="hv-pill hv-pill-front">Not saved yet</i>{% endif %}</div>
+      {% if not C.empty %}
+      <div class="bw-pj-holds">{% for name, n in C.lines %}<i class="hv-pill">{{ '{:,}'.format(n) }} × {{ name }}</i>{% endfor %}</div>
+      <div class="bw-pj-acts">
+        {% if C.source and C.changed %}<form method="post" action="/industry/manufacturing/projects/save" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="project_id" value="{{ C.source.id }}">
+          <button class="ore-preset small" {{ tc('Update', [['Project', C.source.name, ''], ['Becomes', 'the list as it is now', ''], ['Its name', 'stays', '']]) }}>Update {{ C.source.name }}</button></form>{% endif %}
+        <form method="post" action="/industry/manufacturing/projects/save" class="pl-inline bw-pj-new" data-pj-names='{{ P.rows | map(attribute="name") | list | tojson }}'><input type="hidden" name="csrf" value="{{ csrf }}">
+          <input class="ore-find" name="name" placeholder="Name for a new project" aria-label="Name for a new project" maxlength="120" autocomplete="off" required {{ tc('Save the list', [['A new name', 'saves a new project', ''], ['A name already saved', 'updates that project', '']]) }} data-tip-side="top"><button class="ore-chip" data-pj-save>Save as new</button></form>
+        <form method="post" action="/industry/manufacturing/clear" class="pl-inline" data-confirm="Start a new build?"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="ore-chip dim" {{ tc('New build', [['Empties', 'the build list', 'your settings stay'], ['The list you have', 'kept as a project first' if C.unsaved else 'is already saved', '']]) }}>New build</button></form>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="bw-pj-saved" aria-label="Saved projects">
+      <div class="pl-th"><h3>Saved projects</h3><i class="hv-pill">{{ P.rows | length }}</i></div>
+      {% if P.rows %}
+      <table class="ore-t sortable" data-sort-key="build-projects">
+        <thead><tr><th data-sort="text">Project</th><th data-sort="text">Holds</th><th data-sort="text" data-default="desc">Saved</th><th data-nosort></th></tr></thead>
+        <tbody>{% for p in P.rows %}
+          {% set tip = namespace(r=[]) %}{% for name, n in p.lines[:12] %}{% set tip.r = tip.r + [[name, '{:,}'.format(n), '']] %}{% endfor %}
+          <tr class="{{ 'is-now' if p.current }}">
+            <td data-v="{{ p.name }}"><span class="bw-pj-n">{{ p.name }}</span>{% if p.current %} <i class="hv-pill {{ 'hv-pill-front' if C.changed else 'hv-pill-ok' }}">{{ 'On the list · changed' if C.changed else 'On the list' }}</i>{% endif %}</td>
+            <td class="dim bw-pj-h" data-v="{{ p.holds }}" {% if tip.r %}{{ tc(p.name, tip.r) }}{% endif %}>{{ p.holds }}</td>
+            <td class="dim" data-v="{{ p.saved.isoformat() }}">{{ p.saved | dt }}</td>
+            <td class="num bw-pj-row">
+              {% if not (p.current and not C.changed) %}<form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="ore-chip" {{ tc('Open', [['Puts', 'this project on the list', ''], ['The list you have', 'kept as a project first' if C.unsaved else ('is already saved' if not C.empty else 'is empty'), '']]) }}>{{ 'Open again' if p.current else 'Open' }}</button></form>{% endif %}
+              {% if not C.empty and not p.same %}<form method="post" action="/industry/manufacturing/projects/save" class="pl-inline" data-confirm="Replace it with the list?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="project_id" value="{{ p.id }}">
+                <button class="ore-chip dim" {{ tc('Update', [['Project', p.name, ''], ['Becomes', 'the list as it is now', ''], ['What it held', 'is replaced', '']]) }}>Update</button></form>{% endif %}
+              <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="pl-inline" data-confirm="Delete it?"><input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="ore-chip dim">Delete</button></form>
+            </td></tr>{% endfor %}
+        </tbody></table>
+      {% else %}<span class="ore-empty">Nothing saved yet</span>{% endif %}
+    </section>
+
+    <section class="bw-pj-bulk" aria-label="Add in bulk">
+      <div class="pl-th"><h3>Add in bulk</h3></div>
+      <form method="post" action="/industry/manufacturing/bulk-add" class="bw-pj-paste"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <textarea name="lines" rows="3" class="ore-find bw-paste" placeholder="Paste a list (Name 10 per line) or a ship fit" aria-label="Paste a list or a fit"></textarea>
+        <button class="ore-chip">Add to the build list</button></form>
+    </section>
+  </div>
+</details>

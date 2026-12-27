@@ -6,7 +6,7 @@
   <table class="ore-t sortable" data-sort-key="planner-past">
     <thead><tr><th data-sort="text">Build</th><th data-sort="text" data-default="desc">Started</th><th data-sort="text">Released</th>
       <th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">Fees planned</th><th class="num" data-sort="num">Fees paid</th>
-      <th class="num" data-sort="num">Buy planned</th><th class="num" data-sort="num">Bought</th><th class="num" data-sort="num">Sold</th><th class="num" data-sort="num">Profit planned</th></tr></thead>
+      <th class="num" data-sort="num">Buy planned</th><th class="num" data-sort="num">Bought</th><th class="num" data-sort="num">Sold</th><th class="num" data-sort="num">Profit planned</th><th class="num" data-sort="num">Profit</th></tr></thead>
     <tbody>{% for b in past %}{% set pl = b.plan or {} %}
       <tr><td data-v="{{ b.name }}">{{ b.name }}</td><td data-v="{{ b.at }}">{{ b.at[:10] }}</td><td data-v="{{ b.closed }}">{{ b.closed[:10] }}</td>
         <td class="num" data-v="{{ b.p.pct }}" {{ tc('Jobs', [['Installed', b.p.installed ~ ' / ' ~ b.p.runs, 'runs'], ['Counted', b.a.jobs, 'jobs']]) }}>{{ b.p.pct }}%</td>
@@ -14,8 +14,9 @@
         <td class="num {{ 'neg' if pl.fees and b.a.fees > pl.fees * 1.02 else '' }}" data-v="{{ b.a.fees }}">{{ b.a.fees | isk if b.a.fees else '—' }}</td>
         <td class="num dim" data-v="{{ pl.buy or 0 }}">{{ pl.buy | isk if pl.buy else '—' }}</td>
         <td class="num" data-v="{{ b.a.bought }}" {{ tc('Bought', [['Units', '{:,}'.format(b.a.bought_units), 'on the market'], ['Not seen', 'off-market buys', 'contracts, corp mates']]) }}>{{ b.a.bought | isk if b.a.bought else '—' }}</td>
-        <td class="num" data-v="{{ b.a.sold }}" {{ tc('Sold', [['Units', '{:,}'.format(b.a.sold_units), 'on the market'], ['Not seen', 'contract sales', '']]) }}>{{ b.a.sold | isk if b.a.sold else '—' }}</td>
-        <td class="num {{ 'pos' if pl.profit and pl.profit > 0 else '' }}" data-v="{{ pl.profit or 0 }}">{{ pl.profit | isk if pl.profit else '—' }}</td></tr>{% endfor %}
+        <td class="num" data-v="{{ b.a.sold }}" {{ tc('Sold', [['Units', '{:,}'.format(b.a.sold_units) ~ ' / ' ~ '{:,}'.format(b.a.sell_units), 'of what it set out to sell'], ['On the market', (b.a.sold - b.a.sold_contract) | isk, '{:,}'.format(b.a.sold_units - b.a.sold_contract_units) ~ ' units'], ['By contract', b.a.sold_contract | isk, '{:,}'.format(b.a.sold_contract_units) ~ ' units']]) }}>{{ b.a.sold | isk if b.a.sold else '—' }}</td>
+        <td class="num dim" data-v="{{ pl.profit or 0 }}">{{ pl.profit | isk if pl.profit else '—' }}</td>
+        <td class="num {{ ('pos' if b.a.profit > 0 else 'neg') if b.a.profit is not none else 'dim' }}" data-v="{{ b.a.profit if b.a.profit is not none else 0 }}" {% if b.a.profit is not none %}{{ tc('Profit', [['Sold', b.a.sold | isk, 'as it came in'], ['Job fees', 'as paid' if 'fees' in b.a.profit_actual else 'as planned', ''], ['Bought', 'as paid' if 'buy' in b.a.profit_actual else 'as planned', 'not all seen on the market' if 'buy' not in b.a.profit_actual else ''], ['Stock used', 'as planned', 'at the price on the day'], ['Against the plan', ('%+.1f%%' | format((b.a.profit - pl.profit) / (pl.profit | abs) * 100)) if pl.profit else '—', '']]) }}{% else %}{{ tc('Profit', [['Sold so far', '{:,}'.format(b.a.sold_units) ~ ' / ' ~ '{:,}'.format(b.a.sell_units), 'units'], ['Shown', 'once every unit is sold', '']]) }}{% endif %}>{{ b.a.profit | isk if b.a.profit is not none else '—' }}</td></tr>{% endfor %}
     </tbody></table>
 </details>
 {% endif %}

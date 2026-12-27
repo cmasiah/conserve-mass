@@ -450,6 +450,16 @@ async def sync_corporation_contracts() -> None:
         await bulk.after_sync(corp_id, token)
     except Exception:  # noqa: BLE001 — never let bulk processing break courier sync
         log.exception("Bulk job processing failed")
+
+    # Which alliance each sender's corporation is in (public ESI, a few at a time): the
+    # automatic tier and the "outside the alliance" flag rest on it.
+    try:
+        from app.services.hauling_v2 import customers as hv2_customers
+        with session_scope() as db:
+            corps = hv2_customers.corps_to_check(db)
+        await hv2_customers.refresh_alliances(corps)
+    except Exception:  # noqa: BLE001 — a lookup that failed is asked again next sync
+        log.exception("Alliance lookup failed")
     try:
         from app.services import inbox_alerts
         await inbox_alerts.flush(corp_id, token)

@@ -3,10 +3,12 @@
 {% from "partials/clip.html" import type_icon, copy_button, clip_script %}
 {% block title %}Doctrines · Ships · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 {% set T = st.totals %}
 {% macro isk(v) %}{{ v | isk if v else '—' }}{% endmacro %}
 <div class="hud flat dc">
+{{ section_tabs('assets', 'ships') }}
 <div class="toolbar">
   <h1 style="margin:0">Ships</h1>
   <nav class="tabs dc-tabs"><a href="/industry/ships">All ships</a><a class="active" href="/industry/ships/doctrines">Doctrines</a></nav>

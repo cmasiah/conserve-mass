@@ -219,7 +219,8 @@ def test_the_page_its_tabs_and_the_sidebar(client, center):  # noqa: F811
     assert client.get("/discord/bot", follow_redirects=False).headers["location"] == "/discord#settings"
     for url in ("/discord/customers", "/discord/quotes", "/discord/notifications", "/discord/logs"):
         assert client.get(url).status_code == 200, url
-    assert 'href="/discord/notifications" class="nav-item active"' in client.get("/discord/notifications").text
+    page = client.get("/discord/notifications").text                 # a tab of System in the side menu
+    assert 'href="/system" class="nav-item active"' in page and 'aria-current="page">Notifications</a>' in page
     assert client.get("/settings/notifications", follow_redirects=False).headers["location"] == "/discord/notifications"
     assert client.get("/hauling-v2/win-loss", follow_redirects=False).headers["location"].startswith("/discord/quotes")
 

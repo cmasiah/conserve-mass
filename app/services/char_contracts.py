@@ -134,6 +134,30 @@ def evaluate(db: Session, rows: list[dict], owners: dict[int, str], now: datetim
     return n
 
 
+async def read_sales(sold: list[dict]) -> int:
+    """Finished item exchanges your characters put up, for themselves or for their corporation:
+    read what was in each, once, and keep what a build makes (build_sales). Network first, one
+    short write per contract. Returns how many sale rows were added."""
+    from app.services import build_sales
+    with session_scope() as db:
+        todo = build_sales.unread(db, sold)
+    added = 0
+    for r in todo:
+        cid, by = int(r["contract_id"]), r["issuer_id"]
+        with session_scope() as db:
+            try:
+                tok = await esi.access_token(db, by)
+                db.commit()
+                items = await esi.get(f"/characters/{by}/contracts/{cid}/items/", token=tok) or []
+            except (esi.EsiError, esi.NoValidToken) as e:
+                log.info("Items of sold contract %s unavailable: %s", cid, e)
+                continue
+        with session_scope() as db:
+            added += build_sales.store(db, r, items)
+            db.commit()
+    return added
+
+
 async def check() -> int:
     """Read your characters' contracts (and the corp's own) and queue the DMs."""
     from app.esi import resolver
@@ -143,6 +167,7 @@ async def check() -> int:
     rows: list[dict] = []
     owners: dict[int, str] = {}
     home: int | None = None
+    sold: list[dict] = []          # finished item exchanges your characters put up: a build's hull may be in one
     with session_scope() as db:
         chars = [(c.character_id, c.name) for c in watchers(db)]
         corp = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
@@ -170,6 +195,8 @@ async def check() -> int:
                 continue
             from app.services import own_couriers
             own_couriers.remember(db, res.data or [], home, {c for c, _n in chars})     # what your pilots flew, theirs or accepted
+            from app.services import build_sales
+            sold += [r for r in res.data or [] if r.get("issuer_id") == cid and build_sales.is_sale(r)]
             mine = [r for r in res.data or [] if r.get("issuer_id") == cid and r.get("type") in TYPES
                     and not r.get("for_corporation")]
             keep = ("contract_id", "type", "status", "issuer_id", "assignee_id", "acceptor_id", "price",
@@ -179,6 +206,10 @@ async def check() -> int:
             _set_json(db, f"charcon:rows:{cid}", mine)
             db.commit()
             rows += mine
+    try:
+        await read_sales(sold)
+    except Exception as e:  # noqa: BLE001 — a sale that could not be read is tried again next time
+        log.info("Contract sales skipped: %s", e)
     # Your characters' own contracts can be bulk returns too (made from a personal hangar).
     try:
         from app.services import bulk

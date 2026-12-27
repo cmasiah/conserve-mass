@@ -36,6 +36,8 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
 //                                          and Save / Discard / Stay before a link leaves the page
 //   [data-pop="/url"]                      loads that page part into the ORE pop-up; [data-pop-close]
 //                                          closes it; <div data-pop-auto="/url"> opens one on load
+//   details[data-keep="name"]              stays as you left it (open or folded) in this browser
+//                                          tab: across a reload and an update in place
 (() => {
   document.addEventListener('submit', (e) => {
     const f = e.target.closest && e.target.closest('form[data-confirm]');
@@ -209,3 +211,18 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   }, true);
 })();
 
+// A fold that remembers: <details data-keep="name"> comes back open (or folded) the way it was
+// left, so a save that reloads the page does not shut the drawer you were working in.
+(() => {
+  const key = (d) => 'keep:' + d.dataset.keep;
+  const restore = (root) => (root || document).querySelectorAll('details[data-keep]').forEach((d) => {
+    try { const v = sessionStorage.getItem(key(d)); if (v !== null) d.open = v === '1'; } catch (_) { /* private mode */ }
+  });
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!d || d.tagName !== 'DETAILS' || !d.dataset.keep) return;
+    try { sessionStorage.setItem(key(d), d.open ? '1' : '0'); } catch (_) { /* private mode */ }
+  }, true);
+  restore();
+  document.addEventListener('cmass:live', (e) => restore(e.detail));
+})();

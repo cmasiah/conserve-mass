@@ -146,9 +146,18 @@ def _price_note(res: mfg.Result, stale: set[int], deep: set[int], now) -> dict:
 def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
                 more=None, lean: bool = False):
     """The Build tab, and (with another template) the build workspace: one set of figures for
-    both. more(db, ctx): adds what only one page needs, once the build is costed. lean: the
-    page draws neither the tree's tiles nor the hub comparison, so they are not worked out
-    (no "model", "plan_view", "elsewhere" or "hub_plans" for it)."""
+    both (build_ctx)."""
+    return render(request, template, **build_ctx(loop, request, db, extra, more, lean))
+
+
+def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, more=None, lean: bool = False,
+              fetch: bool = True) -> dict:
+    """Everything a page about the build on your list is drawn from: the Build tab, the build
+    workspace, and Home's "Needs you" list. more(db, ctx): adds what only one page needs,
+    once the build is costed. lean: the page draws neither the tree's tiles nor the hub
+    comparison, so they are not worked out (no "model", "plan_view", "elsewhere" or
+    "hub_plans" for it). fetch=False: nothing is asked of Jita or ESI in the background; the
+    page shows what is already kept (Home reloads itself, and must not keep prices fetching)."""
     from app.web import timing
     lap = timing.laps()                 # where this page's time goes (Server-Timing header)
     s = mfg.settings(db)
@@ -160,9 +169,13 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
     held = planner.reserved(db)
     past = planner.past(db)
     act = planner.actuals(db, builds + past)          # what each really cost so far, beside its plan
+    from app.services import build_sales
+    sale_names = mfg.names(db, {int(t) for b in builds + past for t in ((b.get("plan") or {}).get("sell_units") or {})})
     ctx = {"tab": "build", "s": s, "sde": st, "data": data, "now": utcnow(),
            "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b)), "a": act[b["id"]]} for b in builds],
            "past": [{**b, "p": planner.progress(b), "a": act[b["id"]]} for b in past],
+           # sales by contract, or typed in: where each landed, and where it can be moved
+           "sales": build_sales.rows_for(db, builds + past, act, sale_names), "sale_names": sale_names,
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
@@ -180,27 +193,37 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         ctx["ladder"] = planner.ladder(res, data)
         tree = ctx["tree"] = planner.merged_tree(res, data, rec)
         lap("tree")
-        slots = mfg_slots.plan_slots(
-            db, res.plan, res.names, set(data.get("slot_off") or []),
-            {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
-            reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
-            ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
+        # The heavy parts below rest on the costed build and the database alone, and every step
+        # of the Build page asks for the same ones: each is kept as the costing is (mfg.kept_part).
+        kept = mfg.build_key(db, data)
+
+        def slot_parts():
+            sl = mfg_slots.plan_slots(
+                db, res.plan, res.names, set(data.get("slot_off") or []),
+                {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
+                reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
+                ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
+            return sl, _slot_use(res, db), _waves(res, _build_order(res), sl), _job_sheet(res, sl)
+        slots, ctx["slot_use"], ctx["waves"], ctx["job_sheet"] = mfg.kept_part(kept, "slots", slot_parts)
         ctx["slots"] = slots
-        ctx["slot_use"] = _slot_use(res, db)
-        ctx["waves"] = _waves(res, _build_order(res), slots)
-        ctx["job_sheet"] = _job_sheet(res, slots)
         lap("slots")
         pct = float(s.get("buy_buffer_pct", 15) or 0)
-        grp = supply.groups_for(db, set(res.plan.buy))
-        cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
-        worked = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t))) for t, n in res.plan.buy.items()}
-        buffered = typed_amounts(data, worked)                # an amount typed on the Buy step wins
+
+        def gate_parts():
+            grp = supply.groups_for(db, set(res.plan.buy))
+            cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
+            worked = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t))) for t, n in res.plan.buy.items()}
+            buffered = typed_amounts(data, worked)            # an amount typed on the Buy step wins
+            shop = _shop_sections(res, buffered, cat_of)
+            hand = mfg_handover.plan(db, res, slots)
+            return worked, buffered, shop, hand, _gate(res, hand, shop)
+        worked, buffered, shop, hand, ctx["gate"] = mfg.kept_part(kept, "gate", gate_parts)
         ctx["buy_worked"] = worked
-        shop = _shop_sections(res, buffered, cat_of)
+        # What the extra % and the rounding really add to each item, against what the build needs.
+        ctx["buy_extra"] = {t: {"need": n, "buy": buffered[t], "pct": (buffered[t] - n) / n * 100}
+                            for t, n in res.plan.buy.items() if n > 0}
         ctx["buffer_pct"] = pct
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
-        hand = mfg_handover.plan(db, res, slots)
-        ctx["gate"] = _gate(res, hand, shop)
         # what the task list is kept in step with (the workspace's Overview ticks them off)
         ctx["_tasks"] = (buffered, sum((buffered[t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items()),
                          [dict(m, how=mfg_handover.how(m)) for m in hand["moves"]])
@@ -211,18 +234,20 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
             # Each made item priced in every hub, and the tiles of the tree: the Plan, Buy and
             # Build steps draw them. A page that does not is spared the work (about a third
             # of a big build's page).
-            flows = mfg.hub_flows(db, res, data)
-            cmp_rows = mfg.hub_compare(db, res, data, flows)
-            # Cheaper in another hub once the jump fuel to carry things there and back is paid;
-            # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
-            ctx["elsewhere"] = sorted(
-                [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
-                  "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
-                  "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
-                  "save": -o["net"], "worth": bool(c["best"])}
-                 for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
-                key=lambda r: (not r["worth"], -r["save"]))[:12]
-            ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
+            def hub_parts():
+                flows = mfg.hub_flows(db, res, data)
+                rows = mfg.hub_compare(db, res, data, flows)
+                # Cheaper in another hub once the jump fuel to carry things there and back is paid;
+                # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
+                elsewhere = sorted(
+                    [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
+                      "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
+                      "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
+                      "save": -o["net"], "worth": bool(c["best"])}
+                     for c in rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
+                    key=lambda r: (not r["worth"], -r["save"]))[:12]
+                return rows, elsewhere, mfg.hub_plans(db, res, data, rows, flows)
+            cmp_rows, ctx["elsewhere"], ctx["hub_plans"] = mfg.kept_part(kept, "hubs", hub_parts)
             lap("hubs")
             # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
             hub_cmp = {c["type_id"]: c for c in cmp_rows}
@@ -245,17 +270,19 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
         ctx["price_note"] = _price_note(res, stale, deep, ctx["now"])
-        fetch_home_orders(loop, db, res, s)
+        if fetch:
+            fetch_home_orders(loop, db, res, s)
     db.commit()
-    _refresh_prices(loop, stale)
-    if deep:
-        _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
+    if fetch:
+        _refresh_prices(loop, stale)
+        if deep:
+            _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     ctx.update(extra or {})
     lap("prices")
     if more is not None:
         more(db, ctx)
     lap("step")
-    return render(request, template, **ctx)
+    return ctx
 
 
 # ------------------------------------------------------------------ the Plan page
@@ -463,6 +490,58 @@ async def finish_build(request: Request, bid: str, db: Session = Depends(get_db,
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     if not planner.finish(db, bid):
+        raise HTTPException(404)
+    db.commit()
+    return _back()
+
+
+# ------------------------------------------------------------------ sales off the market
+
+@router.post("/sales/add")
+async def add_sale(request: Request, db: Session = Depends(get_db, scope="function")):
+    """A sale the app never saw: an item one of your builds makes, the units and what was paid."""
+    from app.services import build_sales
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    type_id, units, price = _int(form.get("type_id")), _int(form.get("units")) or 1, _f(form.get("price"))
+    mine = {int(t) for b in planner.started(db) + planner.past(db) for t in ((b.get("plan") or {}).get("sell_units") or {})}
+    if type_id not in mine or price <= 0:
+        flash(request, "Pick an item one of your builds makes and type what it sold for.", "error")
+        return _back()
+    build = str(form.get("build", "") or "")
+    build_sales.add(db, type_id, units, price, build_id=build if build not in ("", "auto") else None)
+    db.commit()
+    return _back()
+
+
+@router.post("/sales/{sid}")
+async def change_sale(request: Request, sid: int, db: Session = Depends(get_db, scope="function")):
+    """Move a sale to another build (or back to automatic, or off every build), or retype its
+    price. An empty price puts the contract's own figure back."""
+    from app.services import build_sales
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    build = form.get("build")
+    if build is not None:
+        build = str(build)
+        mine = {b["id"] for b in planner.started(db) + planner.past(db)}
+        if build not in ("auto", build_sales.NOT_A_SALE) and build not in mine:
+            raise HTTPException(404)
+    typed = form.get("price")
+    blank = typed is not None and not str(typed).strip()
+    if not build_sales.change(db, sid, build=build, price=None if typed is None or blank else _f(typed),
+                              reset_price=blank):
+        raise HTTPException(404)
+    db.commit()
+    return _back()
+
+
+@router.post("/sales/{sid}/remove")
+async def remove_sale(request: Request, sid: int, db: Session = Depends(get_db, scope="function")):
+    from app.services import build_sales
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    if not build_sales.remove(db, sid):
         raise HTTPException(404)
     db.commit()
     return _back()

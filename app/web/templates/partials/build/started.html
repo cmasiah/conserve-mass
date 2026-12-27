@@ -7,7 +7,9 @@
   <div class="pl-st {{ 'is-done' if b.done }}" {{ tc(b.name, [['Started', b.at[:10], ''], ['Jobs installed', b.p.installed ~ ' / ' ~ b.p.runs, 'runs'], ['Items held', b.held, ''],
        ['Job fees paid', b.a.fees | isk, ('of ' ~ (pl.fees | isk) ~ ' planned') if pl.fees else (b.a.jobs ~ ' jobs')],
        ['Bought on market', b.a.bought | isk, ('of ' ~ (pl.buy | isk) ~ ' planned') if pl.buy else '']]
-       + ([['Cancelled in game', b.a.cancelled ~ (' job' if b.a.cancelled == 1 else ' jobs'), 'fee paid, runs owed again']] if b.a.cancelled else [])) }}>
+       + ([['Cancelled in game', b.a.cancelled ~ (' job' if b.a.cancelled == 1 else ' jobs'), 'fee paid, runs owed again']] if b.a.cancelled else [])
+       + ([['Sold', b.a.sold | isk, '{:,}'.format(b.a.sold_units) ~ ' / ' ~ '{:,}'.format(b.a.sell_units) ~ ' units']] if b.a.sold_units else [])
+       + ([['Profit', b.a.profit | isk, 'every unit sold']] if b.a.profit is not none else [])) }}>
     <span class="pl-st-n">{{ b.name }}</span>
     <span class="meter {{ 'done' if b.done }}"><span style="width:{{ b.p.pct }}%"></span></span>
     <i class="hv-pill {{ 'hv-pill-ok' if b.done else 'hv-pill-front' }}">{{ 'Done' if b.done else b.p.pct ~ '%' }}</i>

@@ -45,3 +45,11 @@
   background: radial-gradient(ellipse at 40% 50%, rgba(2, 3, 6, .55) 0, rgba(2, 3, 6, .3) 45%, transparent 72%); }
 /* A narrow banner: the ship sits higher and further right, so its bow stays clear of the welcome line */
 @container (max-width: 1000px) { .ore-hud .hero-live .hs-emblem { top: -42%; left: calc(78cqw - min(62.71cqw, 606.2px)); } }
+
+/* Needs you: the list of what is waiting, and the build's step track under it */
+.ore-hud .home-needs { margin: 0 0 1rem; }
+.ore-hud .home-needs .pl-gate { margin-top: 0; }
+.ore-hud .home-needs .bw-track { margin-bottom: 0; }
+.ore-hud .home-needs a.hv-pill { text-decoration: none; }
+.ore-hud .home-needs a.hv-pill:hover { border-color: var(--amber); color: var(--amber); }
+.ore-hud .home-start { justify-self: start; }

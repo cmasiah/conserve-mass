@@ -72,6 +72,17 @@ LOC_OK_KEY = "sso:location_scopes_ok"
 # and from then on once one such sign-in has worked.
 FATIGUE_SCOPE = "esi-characters.read_fatigue.v1"
 FAT_OK_KEY = "sso:fatigue_scope_ok"
+# In-game buttons ("Set destination", "Open in market"), the game's own notifications and a
+# character's mining ledger. Never asked for by default, like fatigue: a scope that isn't
+# ticked on the EVE developer app makes every sign-in fail. Asked for when the Add characters
+# panel's box is ticked, and from then on once one such sign-in has worked.
+GAME_SCOPES = [
+    "esi-ui.open_window.v1",
+    "esi-ui.write_waypoint.v1",
+    "esi-characters.read_notifications.v1",
+    "esi-industry.read_character_mining.v1",
+]
+GAME_OK_KEY = "sso:game_scopes_ok"
 CORP_INDUSTRY_SCOPES = [
     "esi-industry.read_corporation_jobs.v1",
     "esi-assets.read_corporation_assets.v1",

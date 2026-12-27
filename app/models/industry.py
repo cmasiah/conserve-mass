@@ -1,7 +1,7 @@
 """Industry: character skills, industry jobs, blueprints."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, UTCDateTime, utcnow
@@ -220,3 +220,55 @@ class MarketPrice(Base):
     jita_sell: Mapped[float | None] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(16))      # fuzzwork | esi
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class BuildSale(Base):
+    """A build's product sold off the market: one item kind in a finished contract one of your
+    characters (or its corporation) put up, or a sale you typed in. The Planner gives it to
+    the oldest build of that item that still has units to sell, unless you moved it."""
+
+    __tablename__ = "build_sales"
+    __table_args__ = (UniqueConstraint("contract_id", "type_id", name="uq_build_sales_contract_type"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, index=True)      # None: typed by hand
+    seller_id: Mapped[int | None] = mapped_column(BigInteger)                   # the character that put it up
+    buyer_id: Mapped[int | None] = mapped_column(BigInteger)
+    date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)             # when it was accepted
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    price: Mapped[float] = mapped_column(Float, default=0.0)                    # ISK for these units, as the contract paid
+    price_typed: Mapped[float | None] = mapped_column(Float)                    # your own figure, when you retyped it
+    build_id: Mapped[str | None] = mapped_column(String(16), index=True)        # moved by hand; "none" = not a build's sale
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MiningEntry(Base):
+    """One line of a character's mining ledger (ESI keeps 30 days): what it mined of one ore
+    in one system on one day. The day's figure grows until the day is over."""
+
+    __tablename__ = "mining_ledger"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)               # 2026-12-27
+    solar_system_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    quantity: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class GameNotification(Base):
+    """One of the game's own notifications to a character that is worth acting on (a structure
+    low on fuel or under attack, a moon extraction). Kept until it is old; one you have dealt
+    with is marked and leaves the list."""
+
+    __tablename__ = "game_notifications"
+
+    notification_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    character_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    type: Mapped[str] = mapped_column(String(64), index=True)
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    dismissed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+

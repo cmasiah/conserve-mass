@@ -214,7 +214,7 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     page = client.get("/industry/build/plan").text
     assert "Atmospheric Gases has no price" in page and 'href="/industry/build/settings#st-buying"' in page
     assert "Atmospheric Gases has no price" in client.get("/industry/build/buy").text       # on every step
-    assert "1 material with no price" in client.get("/industry/overview").text
+    assert "1 material with no price" in client.get("/").text                             # Home's "Needs you" list
     prices_page = client.get("/industry/build/prices").text
     assert "1 with no price" in prices_page and "Counted as 0" in prices_page
     assert "1 material with no price" in client.get("/industry/manufacturing").text      # never "set a sale price"
@@ -458,8 +458,7 @@ def _same_page_both_ways(client, monkeypatch, paths):
         assert "hubs;dur=" not in lean.headers["server-timing"] and "hubs;dur=" in full.headers["server-timing"], path
 
 
-LEAN_PAGES = ("/industry/build/blueprints", "/industry/build/haul", "/industry/build/sell", "/industry/build/sell?whatif=1",
-              "/industry/overview")
+LEAN_PAGES = ("/industry/build/blueprints", "/industry/build/haul", "/industry/build/sell", "/industry/build/sell?whatif=1")
 
 
 def test_steps_that_skip_the_tree_and_hub_work_draw_the_same_page(client, seeded, monkeypatch):
@@ -471,7 +470,7 @@ def test_steps_that_skip_the_tree_and_hub_work_draw_the_same_page(client, seeded
     from app.services import industry
     from app.web.routes import workspace
     from tests.test_manufacturing import HULL, PART, _naglfar_x2
-    assert workspace.LEAN == {"blueprints", "haul", "sell", "overview"}
+    assert workspace.LEAN == {"blueprints", "haul", "sell"}
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
     _same_page_both_ways(client, monkeypatch, LEAN_PAGES)
@@ -491,3 +490,69 @@ def test_the_lean_steps_draw_the_same_page_on_a_capital_order(client, seeded, mo
     from tests.mfg_big import big_build
     big_build(client, seeded, monkeypatch)
     _same_page_both_ways(client, monkeypatch, LEAN_PAGES)
+
+
+# ------------------------------------------------------------------ P1/P7: the heavy parts of a Build page are kept
+
+ALL_BUILD_PAGES = ("/industry/build/plan", "/industry/build/blueprints", "/industry/build/buy", "/industry/build/haul",
+                   "/industry/build/build", "/industry/build/sell", "/industry/planner")
+
+
+def _same_page_kept_and_fresh(client, paths):
+    """A page drawn from the kept slot plan, buy lists and hub comparison must be the page
+    drawn from scratch, byte for byte (only the per-request script nonce differs)."""
+    import re
+    from app.services import mfg
+    clean = lambda html: re.sub(r'nonce="[^"]*"', "", html)
+    for path in paths:
+        for _try in range(3):                           # a clock tick between two renders: look again
+            mfg.clear_caches()
+            fresh = client.get(path)                    # worked out, and kept
+            before = mfg._parts.hits
+            kept = client.get(path)                     # from the kept parts
+            assert mfg._parts.hits > before, path       # it really was drawn from them
+            if clean(fresh.text) == clean(kept.text):
+                break
+        assert fresh.status_code == 200 and clean(fresh.text) == clean(kept.text), path
+
+
+def test_a_build_page_drawn_from_kept_parts_is_the_same_page(client, seeded, monkeypatch):
+    """The slot plan, the buy lists with the hand-overs and the hub comparison rest on the
+    costed build and the database alone, so they are kept between page loads like the costing
+    (every step asks for the same ones). No page may change by a byte: a small build, then with
+    a started build, a running job and a typed buy amount; and a saved change drops them."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.services import industry, mfg
+    from tests.test_manufacturing import HULL, PART, TRIT, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    _same_page_kept_and_fresh(client, ALL_BUILD_PAGES)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    now = utcnow()
+    industry._replace_jobs(seeded, "character", 1, [{
+        "job_id": 501, "installer_id": 1, "activity_id": 1, "blueprint_type_id": PART + 1000, "product_type_id": PART,
+        "runs": 20, "cost": 1.0, "status": "active", "facility_id": 60,
+        "start_date": (now + timedelta(minutes=1)).isoformat(), "end_date": (now + timedelta(days=2)).isoformat()}])
+    seeded.commit()
+    _same_page_kept_and_fresh(client, ALL_BUILD_PAGES)
+
+    # Anything saved drops the kept parts at once: a typed buy amount shows on the very next load.
+    page = client.get("/industry/build/buy").text
+    assert 'value="77,777"' not in page
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": TRIT, "qty": "77777"})
+    assert 'value="77,777"' in client.get("/industry/build/buy").text
+    # and a page with a change of its own not saved yet never reads or writes them
+    assert mfg.build_key(seeded, {"rows": []}) is not None
+    seeded.merge(__import__("app.models", fromlist=["Setting"]).Setting(key="test:unsaved", value="1"))
+    seeded.flush()
+    assert mfg.build_key(seeded, {"rows": []}) is None
+    seeded.rollback()
+
+
+def test_kept_parts_draw_the_same_pages_on_a_capital_order(client, seeded, monkeypatch):
+    """The same, on three capital hulls over deep shared chains."""
+    from tests.mfg_big import big_build
+    big_build(client, seeded, monkeypatch)
+    _same_page_kept_and_fresh(client, ALL_BUILD_PAGES)

@@ -60,9 +60,35 @@ def sender_of(c: Contract) -> tuple[str, int, str]:
     return "character", c.issuer_id, c.from_name
 
 
+def _kept_for_request(db: Session) -> bool:
+    """A page's own session with nothing unsaved: what is read once can be reused for every
+    contract on the page (see services/memo.py)."""
+    return bool(db.info.get("memo_on")) and not (db.new or db.dirty or db.deleted)
+
+
+def _groups_by_member(db: Session) -> dict[tuple[str, int], HaulCustomerGroup]:
+    """{(kind, id): group} for every member of every customer group, read once for the page
+    (two queries). The board looks a sender up for each of several hundred contracts; asking
+    the database each time was most of its time."""
+    from sqlalchemy.orm import selectinload
+
+    from app.services import memo
+
+    def load():
+        groups = db.scalars(select(HaulCustomerGroup).options(selectinload(HaulCustomerGroup.members))).all()
+        return {(m.kind, m.entity_id): g for g in groups for m in g.members}
+    return memo.remember(db, ("hv2", "groups-by-member"), load)
+
+
 def group_of(db: Session, kind: str, entity_id: int, corp_id: int | None = None) -> HaulCustomerGroup | None:
     """The customer group this sender belongs to: its own link, else (for a character) its
     corporation's."""
+    if _kept_for_request(db):
+        index = _groups_by_member(db)
+        group = index.get((kind, entity_id))
+        if group is None and kind == "character" and corp_id:
+            group = index.get(("corporation", corp_id))
+        return group
     row = db.scalar(select(HaulGroupMember).where(HaulGroupMember.kind == kind,
                                                   HaulGroupMember.entity_id == entity_id))
     if row is None and kind == "character" and corp_id:
@@ -75,11 +101,22 @@ def group_of(db: Session, kind: str, entity_id: int, corp_id: int | None = None)
 
 def our_alliances(db: Session) -> set[int]:
     """Alliances that are served. Unless set by hand: the alliance of the owner's own
-    characters in the home corporation."""
+    characters in the home corporation. Read once for a page (the result is not to be changed)."""
+    from app.services import memo
+    return memo.remember(db, ("hv2", "our-alliances"), lambda: _our_alliances(db))
+
+
+def _home_corp_id(db: Session) -> int | None:
+    from app.services import memo
+    return memo.remember(db, ("hv2", "home-corp"), lambda: db.scalar(
+        select(Corporation.corporation_id).where(Corporation.is_home.is_(True))))
+
+
+def _our_alliances(db: Session) -> set[int]:
     saved = {int(a) for a in (_json(db, ALLIANCES_KEY, []) or [])}
     if saved:
         return saved
-    home = db.scalar(select(Corporation.corporation_id).where(Corporation.is_home.is_(True)))
+    home = _home_corp_id(db)
     q = select(Character.alliance_id).where(Character.alliance_id.is_not(None))
     if home:
         q = q.where(Character.corporation_id == home)
@@ -104,21 +141,49 @@ def in_alliance(db: Session, corp_id: int | None) -> bool | None:
     """True / False, or None while the sender's alliance is still unknown."""
     ally = alliance_of_corp(db, corp_id)
     if ally is None:
-        home = db.scalar(select(Corporation.corporation_id).where(Corporation.is_home.is_(True)))
+        home = _home_corp_id(db)
         return True if corp_id and corp_id == home else None
     return ally in our_alliances(db)
 
 
+CORP_CHECKED_KEY = "hv2:corp_alliance_at"   # {corporation id: when its alliance was last asked}
+RECHECK_DAYS = 7                            # corporations join and leave alliances: ask again weekly
+LOOKUPS_PER_RUN = 40                        # public ESI calls a run, one per corporation
+
+
+def corps_to_check(db: Session, days: int = 45) -> set[int]:
+    """The corporations of everyone who sent a contract lately: the ones whose alliance decides
+    a tier or a flag."""
+    from datetime import timedelta
+
+    from app.db import utcnow
+    from app.models import Contract
+    since = utcnow() - timedelta(days=days)
+    return {int(c) for c in db.scalars(select(Contract.issuer_corp_id).where(
+        Contract.issuer_corp_id.is_not(None), Contract.last_seen_at >= since).distinct()) if c}
+
+
 async def refresh_alliances(corp_ids: set[int]) -> int:
-    """Look up the alliance of corporations not seen before (public ESI, one call each) and
-    remember it. Network first, one short write after. Returns how many were added."""
-    from app.db import session_scope
+    """Look up the alliance of these corporations (public ESI, one call each) and remember it:
+    the ones never asked first, then the ones last asked over a week ago, at most
+    LOOKUPS_PER_RUN a run. Network first, one short write after. Called at the end of every
+    contract sync. Returns how many answers are new or changed."""
+    from datetime import timedelta
+
+    from app.db import session_scope, utcnow
     from app.esi import client as esi
-    from app.services.jump import _set_json
+    from app.services.jump import change_json
     with session_scope() as db:
         known = dict(_json(db, CORP_ALLIANCE_KEY, {}) or {})
+        asked = dict(_json(db, CORP_CHECKED_KEY, {}) or {})
+    now = utcnow()
+    stale = (now - timedelta(days=RECHECK_DAYS)).isoformat()
+    want = {int(c) for c in corp_ids if c}
+    todo = sorted(c for c in want if str(c) not in known)
+    todo += sorted((c for c in want if str(c) in known and asked.get(str(c), "") < stale),
+                   key=lambda c: asked.get(str(c), ""))
     found: dict[str, int] = {}
-    for cid in sorted({int(c) for c in corp_ids if c} - {int(k) for k in known}):
+    for cid in todo[:LOOKUPS_PER_RUN]:
         try:
             info = await esi.get(f"/corporations/{cid}/")
         except esi.EsiError as e:
@@ -127,8 +192,9 @@ async def refresh_alliances(corp_ids: set[int]) -> int:
         found[str(cid)] = int((info or {}).get("alliance_id") or 0)
     if found:
         with session_scope() as db:
-            _set_json(db, CORP_ALLIANCE_KEY, {**(_json(db, CORP_ALLIANCE_KEY, {}) or {}), **found})
-    return len(found)
+            change_json(db, CORP_ALLIANCE_KEY, {}, lambda cur: {**cur, **found})
+            change_json(db, CORP_CHECKED_KEY, {}, lambda cur: {**cur, **{k: now.isoformat() for k in found}})
+    return sum(1 for k, v in found.items() if known.get(k) != v)
 
 
 def is_cherry(db: Session, corp_id: int | None, corp_name: str | None) -> bool:
@@ -207,7 +273,15 @@ def profile_of(db: Session, c: Contract, legacy_allowed: set[str] | None = None)
 
 def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
     """Alts and alt corps linked to a Cherry member get Cherry prices: true when any member
-    of the group is a Cherry corporation, or a character known to be in one."""
+    of the group is a Cherry corporation, or a character known to be in one. Worked out once
+    for a page: a group's contracts all ask the same thing."""
+    from app.services import memo
+    if group.id is None:
+        return _is_cherry_group(db, group)
+    return memo.remember(db, ("hv2", "cherry-group", group.id), lambda: _is_cherry_group(db, group))
+
+
+def _is_cherry_group(db: Session, group: HaulCustomerGroup) -> bool:
     for m in group.members:
         if m.kind == "corporation" and is_cherry(db, m.entity_id, m.name):
             return True
