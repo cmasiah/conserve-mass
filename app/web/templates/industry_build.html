@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/planner_list.html" import add_form, build_list with context %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% block title %}Build · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/plan-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
+{#- What to do on each step, in order: a few words each. -#}
+{% set TODO = {
+  'plan': ['Check the tree', 'Right-click a tile to change it', 'Pick where it is built'],
+  'blueprints': ['See what is short', 'Copy or buy those blueprints', 'Type a copy cost on the list'],
+  'buy': ['Copy a list', 'Paste it into multibuy', 'Buy Fountain items in the Keepstar'],
+  'haul': ['Open a haul to see its load', 'Fly it, or buy instead', 'Hand items to the builder'],
+  'build': ['Name it and start the build', 'Install wave 1', 'Come back when a wave ends'],
+  'sell': ['Set a price for each product', 'Check the profit', 'Release the build when sold']} %}
+{% block content %}
+<div class="ore-hud pl plan bw" id="live">
+<header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
+  <span class="ore-r">
+    <a class="ore-chip" href="/industry/overview">Overview</a><a class="ore-chip" href="/industry/planner/reactions">Reactions</a><a class="ore-chip" href="/industry/invention">Invention</a><a class="ore-chip" href="/industry/planner/window">Window</a><a class="ore-chip" href="/industry/planner/finder">Finder</a>
+    <a class="ore-chip dim" href="/industry/manufacturing?tab=prices">Prices</a><a class="ore-chip dim" href="/industry/manufacturing?tab=settings">Settings</a></span></header>
+
+{% if not sde.blueprints %}
+<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/manufacturing?tab=settings">Settings</a></div>
+{% elif not (res is defined and res) %}
+<div class="ore-panel bw-empty"><h2>Start a build</h2>
+  {{ add_form() }}
+  {{ build_list() }}
+</div>
+{% include "partials/build/started.html" %}
+{% include "partials/build/past.html" %}
+{% else %}
+{% set L = ladder %}
+{% set moves_n = gate.hauls | length + gate.moves | length %}
+{% set status = {
+  'plan': (units | length) ~ ' product' ~ ('s' if units | length != 1 else ''),
+  'blueprints': (gate.bps | length ~ ' short') if gate.bps else 'Covered',
+  'buy': (gate.buy_n ~ ' to buy') if gate.buy_n else 'Stocked',
+  'haul': (moves_n ~ ' to move') if moves_n else 'Nothing',
+  'build': (waves | length) ~ ' wave' ~ ('s' if waves | length != 1 else ''),
+  'sell': (L.profit | isk) if L.profit is not none else 'Set a price'} %}
+{% set todo = {'plan': 0, 'blueprints': gate.bps | length, 'buy': gate.buy_n, 'haul': moves_n, 'build': 1, 'sell': 0} %}
+{% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
+
+{% include "partials/build/plan_verdict.html" %}
+
+{#- The step track: where you are, what each step has waiting, and which one is next. -#}
+<nav class="bw-track" aria-label="Steps">
+  {% for k, label in steps %}
+  <a class="bw-step{{ ' is-here' if k == step }}{{ ' is-next' if k == ns.next and k != step }}{{ ' is-clear' if not todo[k] and k not in ('plan', 'sell') }}" href="/industry/build/{{ k }}" {{ 'aria-current="step"' | safe if k == step }}>
+    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s">{{ status[k] }}</i></a>
+  {% endfor %}
+</nav>
+<div class="bw-todo" aria-label="What to do here">
+  {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
+</div>
+
+{% if step == 'plan' %}
+  {% include "partials/build/plan_list.html" %}
+  {% include "partials/build/plan_stock.html" %}
+  {% include "partials/build/plan_tree.html" %}
+  {% include "partials/build/where.html" %}
+{% elif step == 'blueprints' %}
+  <section class="ore-panel" id="bw-bps">
+    <div class="pl-th"><h2>Blueprints</h2>{% if not gate.bps %}<i class="hv-pill hv-pill-ok">Covered</i>{% else %}<i class="hv-pill hv-pill-cap">{{ gate.bps | sum(attribute='short_runs') }} runs short</i>{% endif %}
+      <a class="ore-chip" href="/industry/manufacturing#blueprints">Every blueprint</a></div>
+    <table class="ore-t sortable" data-sort-key="build-bps">
+      <thead><tr><th data-sort="text">Makes</th><th data-sort="text">Kind</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Copies</th><th class="num" data-sort="num" data-default="desc">Runs short</th><th data-sort="text">Cover</th></tr></thead>
+      <tbody>{% for d in res.coverage %}{% set short = d.short_runs or 0 %}
+        <tr><td data-v="{{ res.names.get(d.products[0], '') }}">{{ ic(d.products[0]) }} {{ res.names.get(d.products[0], d.products[0]) }}{% if d.products | length > 1 %} <span class="dim">+{{ d.products | length - 1 }}</span>{% endif %}</td>
+          <td class="dim" data-v="{{ d.activity }}">{{ 'Reaction' if d.activity == 'reaction' else ('Original' if d.bpo_planned else 'Copy') }}</td>
+          <td class="num" data-v="{{ d.runs }}">{{ '{:,}'.format(d.runs) }}</td><td class="num" data-v="{{ d.copies }}">{{ d.copies or '—' }}</td>
+          <td class="num {{ 'neg' if short }}" data-v="{{ short }}">{{ '{:,}'.format(short) if short else '—' }}</td>
+          <td data-v="{{ d.status }}"><i class="hv-pill {{ 'hv-pill-ok' if d.status in ('original', 'covered') else 'hv-pill-cap' }}">{{ d.status | replace('_', ' ') | capitalize }}</i></td></tr>{% endfor %}
+      </tbody></table>
+  </section>
+{% elif step == 'buy' %}
+  <section class="ore-panel" id="bw-buy">
+    <div class="pl-th"><h2>Buying plan</h2><i class="hv-pill">{{ res.material_cost | isk }}</i><i class="hv-pill">+{{ '%g' | format(buffer_pct) }}% buffer</i>
+      {% if gate.buy_n %}<button type="button" class="ore-chip" data-copy="{{ shopping }}">Copy everything</button>{% else %}<i class="hv-pill hv-pill-ok">Stocked</i>{% endif %}</div>
+    {% if gate.shop %}
+    <table class="ore-t sortable" data-sort-key="build-buy">
+      <thead><tr><th data-sort="text">List</th><th class="num" data-sort="num">Items</th><th class="num" data-sort="num" data-default="desc">ISK</th><th data-nosort></th></tr></thead>
+      <tbody>{% for sec in gate.shop %}
+        <tr><td data-v="{{ sec.label }}">{{ sec.label }}{% if sec.key == 'fountain' %} <i class="hv-pill hv-pill-ok">Keepstar</i>{% endif %}</td><td class="num" data-v="{{ sec.n }}">{{ sec.n }}</td>
+          <td class="num" data-v="{{ sec.isk }}">{{ sec.isk | isk }}</td>
+          <td class="num"><button type="button" class="ore-chip" data-copy="{{ sec.text }}">Copy list</button></td></tr>{% endfor %}
+      </tbody></table>
+    {% endif %}
+    <div class="pl-gate">{% include "partials/build/gate_fountain.html" %}</div>
+  </section>
+  {% include "partials/build/targets.html" %}
+{% elif step == 'haul' %}
+  <section class="ore-panel" id="bw-haul">
+    <div class="pl-th"><h2>Hauls and hand-overs</h2>{% if not moves_n and not gate.later %}<i class="hv-pill hv-pill-ok">Nothing to move</i>{% endif %}
+      {% if res.haul_cost %}<i class="hv-pill">{{ res.haul_cost | isk }} jump fuel</i>{% endif %}</div>
+    <div class="pl-gate">
+      {% include "partials/build/gate_haul.html" %}
+      {% include "partials/build/gate_hand.html" %}
+      {% include "partials/build/gate_later.html" %}
+      {% include "partials/build/gate_held.html" %}
+    </div>
+  </section>
+{% elif step == 'build' %}
+  {% include "partials/build/started.html" %}
+  <section class="ore-panel" id="bw-start">
+    <div class="pl-th"><h2>Start</h2>{% if gate.ready %}<i class="hv-pill hv-pill-ok">Ready</i>{% else %}<i class="hv-pill hv-pill-front">{{ ns.next | capitalize }} first</i>{% endif %}</div>
+    {% include "partials/build/start_form.html" %}
+  </section>
+  {% include "partials/build/waves.html" %}
+  {% include "partials/build/sheet.html" %}
+{% elif step == 'sell' %}
+  <div class="pl-cols">
+  {% include "partials/build/money.html" %}
+  <section class="ore-panel" id="bw-sell">
+    <div class="pl-th"><h2>Selling</h2><a class="ore-chip" href="/industry/build/plan#pn-list">Change price or channel</a></div>
+    <table class="ore-t sortable" data-sort-key="build-sell">
+      <thead><tr><th data-sort="text">Product</th><th class="num" data-sort="num">Units</th><th data-sort="text">Sold by</th><th class="num" data-sort="num">Each</th><th class="num" data-sort="num" data-default="desc">After fees</th></tr></thead>
+      <tbody>{% for tid, n in units.items() %}{% set one = sell.get(tid) or {} %}
+        <tr><td data-v="{{ names.get(tid, tid) }}">{{ ic(tid) }} {{ names.get(tid, tid) }}</td><td class="num" data-v="{{ n }}">{{ '{:,}'.format(n) }}</td>
+          <td data-v="{{ one.source or '' }}">{% if one.net %}<i class="hv-pill">{{ one.source or one.channel }}</i>{% else %}<i class="hv-pill hv-pill-front">No price</i>{% endif %}</td>
+          <td class="num" data-v="{{ one.gross or 0 }}">{{ one.gross | isk if one.gross else '—' }}</td>
+          <td class="num {{ 'pos' if one.net }}" data-v="{{ (one.net or 0) * n }}">{{ ((one.net or 0) * n) | isk if one.net else '—' }}</td></tr>{% endfor %}
+      </tbody></table>
+  </section>
+  </div>
+  {% include "partials/build/past.html" %}
+{% endif %}
+
+{#- Back and Next: the build is walked through in order, but any step is one click away above. -#}
+<div class="bw-nav">
+  {% if prev_step %}<a class="ore-chip" href="/industry/build/{{ prev_step[0] }}">Back: {{ prev_step[1] }}</a>{% else %}<i></i>{% endif %}
+  {% if next_step %}<a class="ore-preset" href="/industry/build/{{ next_step[0] }}">Next: {{ next_step[1] }} · {{ status[next_step[0]] }}</a>{% endif %}
+</div>
+{% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+<script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+<script src="/static/planner.js?v={{ ASSET_V }}"></script>
+{% if step == 'plan' %}<script src="/static/plan.js?v={{ ASSET_V }}"></script>{% endif %}
+{% endblock %}

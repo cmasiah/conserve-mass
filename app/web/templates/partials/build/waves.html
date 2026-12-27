@@ -1,0 +1,21 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% set L = ladder %}{% set su = slot_use %}
+<section class="ore-panel" id="pl-waves">
+  <h2>Waves <span class="ore-tag">{{ waves | sum(attribute='jobs') }} jobs</span></h2>
+  {% for w in waves %}
+  <h3>Wave {{ w.n }} <span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></h3>
+  <table class="ore-t sortable" data-sort-key="planner-wave-{{ w.n }}">
+    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Job</th><th class="num" data-sort="num">Runs</th><th data-sort="text">Jobs</th><th class="num" data-sort="num">Makes</th><th data-sort="text">Where</th><th class="num" data-sort="num">Time</th><th class="num" data-sort="num">Fee</th></tr></thead>
+    <tbody>{% for r in w.rows %}
+      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}" {{ tc(r.name ~ ' · ' ~ '{:,}'.format(r.big) ~ ' runs takes', r.takes) }}>{{ r.name }}</span></td>
+        <td data-v="{{ r.activity }}"><i class="hv-pill {{ 'hv-pill-react' if r.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i></td>
+        <td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
+        <td class="num" data-v="{{ r.sizes }}">{{ r.sizes }}</td>
+        <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) }}</td>
+        <td class="dim" data-v="{{ r.where }}">{{ r.where }}</td>
+        <td class="num" data-v="{{ r.seconds }}" {{ tc('Time', [['With your slots', r.seconds | duration, 'first job to last'], ['In one slot', r.one_slot | duration, 'one after another']]) }}>{{ r.seconds | duration }}</td>
+        <td class="num" data-v="{{ r.fee }}">{{ r.fee | isk }}</td></tr>{% endfor %}
+    </tbody></table>
+  {% endfor %}
+</section>

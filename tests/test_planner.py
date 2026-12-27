@@ -25,7 +25,7 @@ def _no_market_history(monkeypatch):
         return 0
     monkeypatch.setattr(planner_jobs, "ensure_volumes", nothing)
 
-PAGES = ["planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+PAGES = ["industry_build.html", "industry_overview.html", "planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
 
 
 def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
@@ -150,12 +150,14 @@ def test_planner_pages_follow_the_ore_text_and_hover_rules():
         if not f.exists():
             continue
         src = f.read_text().replace("{% block title", "")
+        for inc in re.findall(r'{% include "([^"]+)" %}', src):          # a page is its partials too
+            src += (APP / "templates" / inc).read_text()
         assert 'class="ore-hud' in src and "/static/css/ore.css" in src and "hud.css" not in src, name
         assert " title=" not in src and "import tc" in src and "tc(" in src, name
         assert not re.search(r'<p[ >]|<ol>', src) and "tip-body" not in src, name
         for m in re.finditer(r"<table([^>]*)>", src):
             assert "sortable" in m.group(1) or "data-nosort" in m.group(1), name
-    for sheet in ("planner-ore.css", "plan-ore.css"):
+    for sheet in ("planner-ore.css", "plan-ore.css", "build-ore.css"):
         css = re.sub(r"/\*.*?\*/", "", (APP / "static" / "css" / sheet).read_text(), flags=re.S)
         css = re.sub(r"@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
         css = re.sub(r"@media[^{]*\{", "", css)
@@ -744,3 +746,80 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     assert "Past builds · 1" in page and "Two Naglfars" in page and "Fees paid" in page
     # A build started before plans were kept still shows its fees.
     assert planner.actuals(seeded, [{**old[0], "plan": None}])[b["id"]]["bought"] == 0
+
+
+def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, monkeypatch):
+    """One page, six steps, the same build and figures as the Planner: each step shows its
+    own part, the track says what is waiting and which step is next, Back and Next walk it in
+    order, and a save made on a step comes back to that step."""
+    from app.web.routes import workspace
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    first = client.get("/industry/build", follow_redirects=False)
+    assert first.status_code == 307 and first.headers["location"] == "/industry/build/plan"
+    assert client.get("/industry/build/nope").status_code == 404
+    pages = {k: client.get(f"/industry/build/{k}").text for k in workspace.KEYS}
+    assert workspace.KEYS == ["plan", "blueprints", "buy", "haul", "build", "sell"]
+    for k, page in pages.items():
+        assert page.count('<a class="bw-step') == 6 and 'aria-current="step"' in page, k      # the track, with where you are
+        assert f'href="/industry/build/{k}" aria-current="step"' in page, k
+        assert 'class="bw-todo"' in page and "pn-verdict" in page, k                         # what to do here, and the verdict on every step
+    # Each step has its own part of the build, and only that.
+    assert 'id="pn-tree"' in pages["plan"] and 'id="pn-model"' in pages["plan"] and "plan.js" in pages["plan"]
+    assert 'id="pn-tree"' not in pages["buy"] and "plan.js" not in pages["buy"]
+    assert 'id="bw-bps"' in pages["blueprints"] and "Runs short" in pages["blueprints"]
+    assert 'id="bw-buy"' in pages["buy"] and "Copy everything" in pages["buy"] and "Copy list" in pages["buy"]
+    assert 'id="bw-haul"' in pages["haul"]
+    assert 'id="pl-waves"' in pages["build"] and 'action="/industry/planner/start"' in pages["build"]
+    assert 'id="pl-money"' in pages["sell"] and 'id="bw-sell"' in pages["sell"]
+    # The tree is the Plan tab's own, from the same model.
+    assert _model(pages["plan"]) == _model(client.get("/industry/planner/plan").text)
+    # The track: the first step with something waiting is marked as next; Back and Next walk in order.
+    assert re.search(r'class="bw-step is-next[^"]*" href="/industry/build/blueprints"', pages["plan"])       # no blueprint is owned here
+    assert "Next: Blueprints" in pages["plan"] and "Back:" not in pages["plan"]
+    assert "Back: Buy" in pages["haul"] and "Next: Build" in pages["haul"]
+    assert "Back: Build" in pages["sell"] and "Next:" not in pages["sell"]
+    # A save made on a step comes back to that step (Planner and Manufacturing routes alike).
+    came = {"referer": "http://testserver/industry/build/haul"}
+    r = client.post("/industry/manufacturing/hubs", data={"csrf": csrf, "build_hub": "AC2E-3"}, headers=came, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/industry/build/haul"
+    r = client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"},
+                    headers={"referer": "http://testserver/industry/build/build"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/industry/build/build"
+    assert "Pair" in client.get("/industry/build/build").text                                  # the started build shows on Build
+    r = client.post("/industry/planner/start", data={"csrf": csrf, "name": "Old way"}, follow_redirects=False)
+    assert r.headers["location"] == "/industry/planner"                                        # the Planner still returns to itself
+    assert workspace.step_of("http://x/industry/build/sell?x=1") == "/industry/build/sell" and workspace.step_of("http://x/industry/build/zz") is None
+    # An empty list: no steps, just the way to start one.
+    for i in (1, 0):
+        client.post(f"/industry/planner/row/{i}", data={"csrf": csrf, "delete": "1"})
+    empty = client.get("/industry/build/buy").text
+    assert "Start a build" in empty and '<a class="bw-step' not in empty
+
+
+def test_the_industry_overview_says_what_needs_you_now(client, seeded, monkeypatch):
+    """One page across everything: jobs ready to deliver, free slots, the next step of the
+    build on your list, started builds, and who has a slot free."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    from app.web.routes import workspace
+    empty = client.get("/industry/overview").text
+    assert "Needs you" in empty and "Start a build" in empty and 'id="ov-people"' in empty
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    now = utcnow()
+    for jid, status, ends in ((701, "ready", now - timedelta(hours=1)), (702, "active", now - timedelta(minutes=1)),
+                              (703, "active", now + timedelta(hours=5))):
+        seeded.add(IndustryJob(job_id=jid, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                               blueprint_type_id=PART + 1000, product_type_id=PART, runs=1, status=status,
+                               start_date=now - timedelta(days=1), end_date=ends))
+    seeded.commit()
+    n = workspace._needs_you(seeded)
+    assert (n["ready"], n["running"]) == (2, 1) and n["next_end"] is not None      # ended counts as ready, whatever ESI still says
+    page = client.get("/industry/overview").text
+    assert "2 jobs finished" in page and 'href="/industry/jobs"' in page
+    # The build on the list: its first waiting step is where the card and the list send you.
+    assert 'href="/industry/build/blueprints"' in page and "blueprints short" in page and "items to buy" not in page.split("On your list")[1].split("</a>")[0]
+    assert ">Buy</a>" in page and "Started builds" in page
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
+    page = client.get("/industry/overview").text
+    assert "Pair" in page and "Still to install" in page

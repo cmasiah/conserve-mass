@@ -13,6 +13,21 @@
     {% include "partials/invention_kpi.html" %}
   </section>
 
+  {% if needs %}
+  <section class="ore-panel" id="inv-needs">
+    <h2>Your build needs <span class="ore-tag">{{ needs | sum(attribute='total') | isk }} in copies</span> <a class="ore-chip" href="/industry/build/blueprints">Blueprints step</a></h2>
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>Item</th><th class="num">Runs</th><th class="num">Copies</th><th class="num">A run</th><th>From</th><th class="num">In the build</th><th></th></tr></thead>
+      <tbody>{% for r in needs %}
+        <tr><td data-v="{{ r.name }}">{{ r.name }}</td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td><td class="num" data-v="{{ r.copies }}">{{ r.copies }}</td>
+          <td class="num" data-v="{{ r.per_run }}">{{ r.per_run | isk if r.per_run else '—' }}</td>
+          <td data-v="{{ 'a' if r.auto else 'b' }}">{% if r.auto %}<i class="hv-pill hv-pill-ok">{{ r.auto.decryptor | replace(' Decryptor', '') }} · {{ '%.0f' | format(r.auto.chance * 100) }}%</i>{% elif r.per_run %}<i class="hv-pill">Typed by you</i>{% else %}<i class="hv-pill hv-pill-front">No datacore price</i>{% endif %}</td>
+          <td class="num" data-v="{{ r.total }}">{{ r.total | isk if r.total else '—' }}</td>
+          <td class="num"><a class="ore-chip" href="/industry/invention?bp={{ r.t1 }}">Open</a></td></tr>{% endfor %}
+      </tbody></table>
+  </section>
+  {% endif %}
+
   <nav class="ore-presets" aria-label="Presets">
     {% for key, label in presets %}
     <button type="button" class="ore-preset" data-get="/industry/invention/preset?name={{ key }}" data-target="#inv-main" data-nav>{{ label }}</button>

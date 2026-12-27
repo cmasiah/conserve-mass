@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 from app.db import get_db, session_scope, utcnow
 from app.security import require_user
 from app.services import mfg, industry, invention_advisor as adv, invention_scan as scan, research_cost as rc
+from app.web.routes.manufacturing._common import bind_owner
 from app.web.templating import render
 
-router = APIRouter(prefix="/industry/invention", dependencies=[Depends(require_user)])
+router = APIRouter(prefix="/industry/invention", dependencies=[Depends(require_user), Depends(bind_owner)])
 
 PRESETS = (("ships", "High-Margin T2 Ships"), ("modules", "Fast-Turnover Modules / Rigs"),
            ("research", "Idle Slot BPO Research"))
@@ -46,10 +47,32 @@ def _view(v: str) -> str:
     return v if v.startswith("/industry/invention/") and "//" not in v and "\\" not in v else ""
 
 
+def _build_needs(db: Session) -> list[dict]:
+    """The invented copies the build on your list needs: one row per item, with the runs and
+    copies, what a run costs (yours if you typed one, else the advisor's) and the Tech I
+    blueprint it is invented from. Empty with nothing on the list."""
+    data = mfg.project_data(mfg.draft(db))
+    if not data["rows"]:
+        return []
+    res = mfg.compute(db, data, compare_split=False)
+    steps = [st for st in res.plan.steps if not st.bpo and st.recipe.activity == "manufacturing"]
+    src = adv.invented_from(db, {st.type_id for st in steps})
+    out = []
+    for st in steps:
+        if st.type_id not in src:
+            continue
+        auto = (res.bpc_auto or {}).get(st.type_id)
+        out.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "runs": st.runs,
+                    "copies": len(st.jobs), "t1": src[st.type_id][1], "per_run": res.bpc_each.get(st.type_id) or 0.0,
+                    "auto": auto, "total": (res.bpc_each.get(st.type_id) or 0.0) * st.runs})
+    return sorted(out, key=lambda r: -r["total"])
+
+
 @router.get("")
 async def page(request: Request, bp: int = 0, view: str = "", db: Session = Depends(get_db)):
     view = _view(view) or (f"/industry/invention/calc?bp={bp}" if bp else "/industry/invention/preset?name=ships")
     return render(request, "invention_advisor.html", presets=PRESETS, extra=EXTRA, bps=adv.invention_blueprints(db),
+                  needs=_build_needs(db),
                   index=adv.invention_index(db), chars=_chars(db), decs=adv.decryptors(db), defaults=adv.DEFAULTS,
                   bp=bp, view=view, kpi=_kpi(db), now=utcnow())
 

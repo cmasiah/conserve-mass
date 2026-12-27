@@ -97,6 +97,8 @@
 
     {% call section('industry', 'Industry', 'industry', ((p.startswith('/industry') or p.startswith('/wallet')) and not in_assets)) %}
       {{ item('/industry/slots', 'Slots & Jobs', 'jobs', p.startswith('/industry/slots') or p.startswith('/industry/jobs')) }}
+      {{ item('/industry/overview', 'Overview', 'planner', p.startswith('/industry/overview')) }}
+      {{ item('/industry/build', 'Build', 'planner', p.startswith('/industry/build')) }}
       {{ item('/industry/manufacturing', 'Manufacturing', 'slots', p.startswith('/industry/manufacturing')) }}
       {{ item('/industry/planner', 'Planner', 'planner', p.startswith('/industry/planner')) }}
       {{ item('/industry/invention', 'Invention', 'invention', p.startswith('/industry/invention')) }}

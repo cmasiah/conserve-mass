@@ -9,6 +9,7 @@ costs the same in either; only this page holds back what your started builds sti
     /industry/planner/finder       Finder: what else is worth building
 """
 import asyncio
+from contextvars import ContextVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -27,14 +28,27 @@ from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _job_spa
 from app.web.templating import flash, render
 
 BASE = "/industry/planner"
-router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bind_owner)])
+_CAME: ContextVar[str] = ContextVar("planner_came", default="")
+
+
+async def _remember_referer(request: Request) -> None:
+    """Where this request came from, for _back (async, so it runs in the route's own task)."""
+    _CAME.set(request.headers.get("referer") or "")
+
+
+router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bind_owner), Depends(_remember_referer)])
 PRICE_MAX_AGE_H = 1
 
 
 def _back(tab: str = "", request: Request | None = None) -> RedirectResponse:
-    """Back to a Planner page. A save made from the Plan tab goes back to the Plan tab."""
+    """Back to a Planner page. A save made from the Plan tab goes back to the Plan tab, and
+    one made from a step of the build workspace goes back to that step."""
+    referer = (request.headers.get("referer") if request is not None else None) or _CAME.get()
+    from app.web.routes.workspace import step_of
+    if step_of(referer):
+        return RedirectResponse(step_of(referer), status_code=303)
     if request is not None and not tab:
-        came = (request.headers.get("referer") or "").split("?")[0].split("#")[0].rstrip("/")
+        came = referer.split("?")[0].split("#")[0].rstrip("/")
         if came.endswith(BASE + "/plan"):
             tab = "plan"
     return RedirectResponse(BASE + (f"/{tab}" if tab else ""), status_code=303)
@@ -114,7 +128,8 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
             "ready": not (hauls or moves or bps or buy_n), "shop": shop}
 
 
-def _build_page(loop, request: Request, db: Session):
+def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None):
+    """The Build tab, and (with another template) the build workspace: one set of figures for both."""
     s = mfg.settings(db)
     st = sde.status(db)
     row, data = _draft(db)
@@ -130,7 +145,8 @@ def _build_page(loop, request: Request, db: Session):
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
-           "recipes": {r["type_id"]: mfg.recipes(db).get(r["type_id"]) for r in data["rows"]}}
+           "recipes": {r["type_id"]: mfg.recipes(db).get(r["type_id"]) for r in data["rows"]},
+           "stockpiles": supply.stockpiles(db), "stock_choice": supply.stock_choice(data)}
     stale: set[int] = set()
     deep: set[int] = set()
     if data["rows"] and st.get("blueprints"):
@@ -177,6 +193,12 @@ def _build_page(loop, request: Request, db: Session):
                             hub_cmp, tree)
         for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
             t["m"] = model["tiles"][t["key"]]
+        units: dict[int, int] = {}
+        for r in data["rows"]:
+            units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
+        # what the Plan step of the workspace draws (the same things the Plan tab does)
+        ctx.update(model=model, units=units, fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
+                   jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
         ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                         for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
         ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
@@ -189,7 +211,8 @@ def _build_page(loop, request: Request, db: Session):
     _refresh_prices(loop, stale)
     if deep:
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
-    return render(request, "planner_build.html", **ctx)
+    ctx.update(extra or {})
+    return render(request, template, **ctx)
 
 
 # ------------------------------------------------------------------ the Plan page

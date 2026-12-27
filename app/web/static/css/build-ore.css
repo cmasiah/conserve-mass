@@ -1,0 +1,28 @@
+/* Industry › Build: the step track, the numbered "what to do here" line and Back / Next.
+   Everything inside a step is drawn by the shared partials and their own stylesheets. */
+.ore-hud .bw-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem; margin: .9rem 0 .5rem; }
+.ore-hud .bw-step {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: .55rem; align-items: center;
+  padding: .5rem .7rem; background: var(--panel); border: 1px solid var(--line); border-bottom: 2px solid var(--line);
+  color: var(--steel); text-decoration: none; min-width: 0; transition: border-color .15s, background .15s;
+}
+.ore-hud .bw-step:hover { border-color: var(--amber); }
+.ore-hud .bw-step > b {
+  grid-row: 1 / 3; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border: 1px solid var(--line);
+  border-radius: 50%; font-family: "JetBrains Mono", monospace; font-size: .8rem; color: var(--steel);
+}
+.ore-hud .bw-step-n { font-weight: 600; font-size: .92rem; letter-spacing: .04em; text-transform: uppercase; }
+.ore-hud .bw-step-s { font-style: normal; font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ore-hud .bw-step.is-here { border-bottom-color: var(--amber); background: #15171c; color: var(--bone); }
+.ore-hud .bw-step.is-here > b { background: var(--amber); border-color: var(--amber); color: #0b0c0f; }
+.ore-hud .bw-step.is-next .bw-step-s { color: var(--amber); }
+.ore-hud .bw-step.is-next > b { border-color: var(--amber); color: var(--amber); }
+.ore-hud .bw-step.is-clear .bw-step-s { color: var(--green); }
+.ore-hud .bw-todo { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: 0 0 .9rem; padding: .45rem .7rem; border-left: 2px solid var(--amber); color: var(--steel); font-size: .88rem; }
+.ore-hud .bw-todo span { display: inline-flex; align-items: center; gap: .45rem; }
+.ore-hud .bw-todo b { font-family: "JetBrains Mono", monospace; font-size: .74rem; color: var(--amber); }
+.ore-hud .bw-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
+.ore-hud .bw-empty { display: grid; gap: .7rem; }
+@media (max-width: 1100px) {
+  .ore-hud .bw-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -1,0 +1,21 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% if past %}
+<details class="ore-drawer pl-past" id="pl-past" data-keep="pl-past">
+  <summary>Past builds · {{ past | length }}</summary>
+  <table class="ore-t sortable" data-sort-key="planner-past">
+    <thead><tr><th data-sort="text">Build</th><th data-sort="text" data-default="desc">Started</th><th data-sort="text">Released</th>
+      <th class="num" data-sort="num">Jobs</th><th class="num" data-sort="num">Fees planned</th><th class="num" data-sort="num">Fees paid</th>
+      <th class="num" data-sort="num">Buy planned</th><th class="num" data-sort="num">Bought</th><th class="num" data-sort="num">Sold</th><th class="num" data-sort="num">Profit planned</th></tr></thead>
+    <tbody>{% for b in past %}{% set pl = b.plan or {} %}
+      <tr><td data-v="{{ b.name }}">{{ b.name }}</td><td data-v="{{ b.at }}">{{ b.at[:10] }}</td><td data-v="{{ b.closed }}">{{ b.closed[:10] }}</td>
+        <td class="num" data-v="{{ b.p.pct }}" {{ tc('Jobs', [['Installed', b.p.installed ~ ' / ' ~ b.p.runs, 'runs'], ['Counted', b.a.jobs, 'jobs']]) }}>{{ b.p.pct }}%</td>
+        <td class="num dim" data-v="{{ pl.fees or 0 }}">{{ pl.fees | isk if pl.fees else '—' }}</td>
+        <td class="num {{ 'neg' if pl.fees and b.a.fees > pl.fees * 1.02 else '' }}" data-v="{{ b.a.fees }}">{{ b.a.fees | isk if b.a.fees else '—' }}</td>
+        <td class="num dim" data-v="{{ pl.buy or 0 }}">{{ pl.buy | isk if pl.buy else '—' }}</td>
+        <td class="num" data-v="{{ b.a.bought }}" {{ tc('Bought', [['Units', '{:,}'.format(b.a.bought_units), 'on the market'], ['Not seen', 'off-market buys', 'contracts, corp mates']]) }}>{{ b.a.bought | isk if b.a.bought else '—' }}</td>
+        <td class="num" data-v="{{ b.a.sold }}" {{ tc('Sold', [['Units', '{:,}'.format(b.a.sold_units), 'on the market'], ['Not seen', 'contract sales', '']]) }}>{{ b.a.sold | isk if b.a.sold else '—' }}</td>
+        <td class="num {{ 'pos' if pl.profit and pl.profit > 0 else '' }}" data-v="{{ pl.profit or 0 }}">{{ pl.profit | isk if pl.profit else '—' }}</td></tr>{% endfor %}
+    </tbody></table>
+</details>
+{% endif %}

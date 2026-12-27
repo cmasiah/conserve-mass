@@ -1,0 +1,21 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/planner_list.html" import add_form, build_list with context %}
+{% set L = ladder %}{% set sc = stock_choice %}
+{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
+{% set jobs_on = data.get('use_jobs', True) %}
+{#- The answer first: is it worth building. -#}
+<div class="ore-kpis pn-kpis">
+  <div class="ore-kpi pn-verdict" {{ tc('Profit', [['Sale', L.sale | isk, ''], ['All costs', L.cost | isk, ''], ['Margin', ('%.1f' | format(L.margin) ~ '%') if L.margin is not none else '—', 'over cost'], ['Each', L.each | isk if L.each is not none else '—', '']]) }}>
+    <span class="k-l">Profit</span>
+    <span class="k-v {{ 'neg' if L.profit is not none and L.profit < 0 else ('dim' if L.profit is none else 'pos') }}">{{ L.profit | isk if L.profit is not none else '—' }}{% if L.margin is not none %}<small>{{ '%.1f' | format(L.margin) }}%</small>{% endif %}</span>
+    <span class="k-m">{% if L.unpriced | length == 1 %}<i class="hv-pill hv-pill-front">{{ names.get(L.unpriced[0], 'One item') }} has no sale price</i>{% elif L.unpriced %}<i class="hv-pill hv-pill-front">{{ L.unpriced | length }} without a sale price</i>{% endif %}</span>
+  </div>
+  <div class="ore-kpi" {{ tc('Sells for', [['Whole build', L.sale | isk, L.units ~ ' to sell']]) }}>
+    <span class="k-l">Sells for</span><span class="k-v">{{ L.sale | isk if L.sale else '—' }}</span><span class="k-m"></span></div>
+  {% set cs = namespace(rows=[]) %}{% for st in L.steps if st.isk %}{% set cs.rows = cs.rows + [[st.label, st.isk | isk, '']] %}{% endfor %}
+  <div class="ore-kpi" {{ tc('Costs', cs.rows) }}>
+    <span class="k-l">Costs</span><span class="k-v">{{ L.cost | isk }}</span><span class="k-m"></span></div>
+  <div class="ore-kpi" {{ tc('Still to buy', [['Materials', res.material_cost | isk, res.plan.buy | length ~ ' items'], ['From stock', (res.material_cost_before - res.material_cost) | isk, 'already yours'], ['Job fees', res.job_cost | isk, 'still to pay']] + ([['Jump fuel', res.haul_cost | isk, (res.haul_legs | sum(attribute='trips')) ~ ' round trips']] if res.haul_cost else []) + [['Cash needed', L.to_spend | isk, '']]) }}>
+    <span class="k-l">Still to buy</span><span class="k-v">{{ res.material_cost | isk }}</span>
+    <span class="k-m"><i class="hv-pill">{{ made_n }} to make</i><i class="hv-pill">{{ jobs_n }} jobs</i>{% if res.fountain_bought %}<a class="hv-pill hv-pill-ok" href="/industry/planner#pl-gate" data-tip="{{ res.fountain_bought | length }} item{{ 's' if res.fountain_bought | length != 1 }} bought in the Fountain market, where all of it is listed for less">Fountain saves {{ fountain_saves | isk }}</a>{% endif %}{% if res.highsec_reactions %}<i class="hv-pill hv-pill-front" data-tip="Reactions can't run in high security space: {{ res.highsec_reactions | join(', ') }}">Highsec reactions</i>{% endif %}</span></div>
+</div>

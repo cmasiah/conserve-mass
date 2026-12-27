@@ -1499,10 +1499,14 @@ def test_an_invented_copy_costs_what_inventing_it_costs_unless_you_type_a_cost(c
     page = client.get("/industry/planner").text
     assert "Invented copy" in page and "from the Invention page" in page          # the build list says where it comes from
     assert "invented" in client.get("/industry/manufacturing").text
+    # The Invention page lists the copies this build needs, with the cost that went into it.
+    inv = client.get("/industry/invention").text
+    assert 'id="inv-needs"' in inv and "Your build needs" in inv and f'href="/industry/invention?bp={T1BP}"' in inv
     # Your own cost per run wins...
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": T2ITEM, "value": "2m"})
     res = now()
     assert res.bpc_each[T2ITEM] == 2_000_000 and T2ITEM not in res.bpc_auto and res.bpc_cost_before == 8_000_000
+    assert "Typed by you" in client.get("/industry/invention").text
     # ...and clearing it goes back to the advisor's.
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": T2ITEM, "value": ""})
     res = now()

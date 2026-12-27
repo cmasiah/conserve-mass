@@ -50,6 +50,8 @@
     } catch (e) { toast('Could not update: ' + e.message); }
     finally { busy = false; live.classList.remove('is-loading'); if (spin) { spin.remove(); } if (trigger) trigger.disabled = false; }
   };
+  // For other scripts: read this page again and swap its content in place (no reload).
+  window.oreSwap = url => swap(url || location.href, null, false);
   document.addEventListener('click', e => {
     const a = e.target.closest('a[data-live]');
     if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); swap(a.href, null, true); return; }

@@ -1,0 +1,4 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+    {% if gate.bps %}<div class="pl-g" {{ tc('Blueprints short', [['Blueprints', gate.bps | length, ''], ['Runs short', gate.bps | sum(attribute='short_runs'), '']]) }}><i class="hv-pill hv-pill-cap">Blueprints</i><span>{{ gate.bps | length }} short</span>
+      <a class="ore-chip" href="/industry/manufacturing#blueprints">Open</a></div>{% endif %}

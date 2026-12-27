@@ -1,0 +1,20 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% set L = ladder %}{% set su = slot_use %}
+{% if job_sheet.people %}
+<section class="ore-panel" id="pl-sheet">
+  <div class="pl-th"><h2>Job sheet <span class="ore-tag">{{ job_sheet.count }} jobs</span></h2>
+    <button type="button" class="ore-chip" data-copy="{{ job_sheet.text }}">Copy all</button></div>
+  <div class="pl-people">
+  {% for pe in job_sheet.people %}
+    <details class="ore-drawer pl-person" {{ 'open' if loop.index <= 3 }}><summary>{{ pe.name }} · {{ pe.jobs | length }} job{{ 's' if pe.jobs | length != 1 }}{% if not pe.home %} <i class="hv-pill hv-pill-front">hand over</i>{% endif %}</summary>
+      <table class="ore-t" data-nosort><tbody>{% for l in pe.jobs %}
+        <tr><td class="num dim">{{ loop.index }}</td><td>{{ ic(l.type_id) }} {{ l.name }}</td><td><i class="hv-pill {{ 'hv-pill-react' if l.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if l.activity == 'reaction' else 'Build' }}</i></td>
+          <td class="num">{{ '{:,}'.format(l.runs) }} runs</td><td class="dim">{{ l.where }}</td><td class="num dim">{{ l.seconds | duration }}</td></tr>{% endfor %}
+      </tbody></table>
+      <button type="button" class="ore-chip" data-copy="{{ pe.text }}">Copy</button></details>
+  {% endfor %}
+  </div>
+  {% if job_sheet.unassigned %}<div class="pl-gate">{% for u in job_sheet.unassigned %}<div class="pl-g"><i class="hv-pill hv-pill-cap">No one</i><span>{{ u.name }} · {{ u.runs }} runs · {{ u.why }}</span></div>{% endfor %}</div>{% endif %}
+</section>
+{% endif %}
