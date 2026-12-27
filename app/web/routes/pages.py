@@ -33,7 +33,7 @@ def _redirect(url: str) -> RedirectResponse:
 
 
 @router.get("/")
-def home(request: Request, db: Session = Depends(get_db)):
+def home(request: Request, db: Session = Depends(get_db, scope="function")):
     info = version.cached()
     data = home_svc.build(db, bot_configured=bot.configured, bot_ready=bot.is_ready_for_dm(),
                           update_available=info.update_available, latest=info.latest_label)
@@ -57,7 +57,7 @@ def contract_detail(contract_id: int):
 
 
 @router.get("/contracts/{contract_id}/window")
-def contract_window(request: Request, contract_id: int, db: Session = Depends(get_db)):
+def contract_window(request: Request, contract_id: int, db: Session = Depends(get_db, scope="function")):
     """The contract laid out like the in-game window (loaded into a pop-up on the Inbox)."""
     import json as _json
 
@@ -128,7 +128,7 @@ def sso_catalog() -> list[dict]:
 
 
 @router.get("/characters")
-def characters(request: Request, tab: str = "list", db: Session = Depends(get_db)):
+def characters(request: Request, tab: str = "list", db: Session = Depends(get_db, scope="function")):
     from app.services import charinfo
     tab = tab if tab in dict(CHAR_TABS) else "list"
     from app.services import accounts
@@ -179,7 +179,7 @@ def accounts_main(db, account_id):
 
 
 @router.get("/characters/{character_id}/card")
-def character_card(request: Request, character_id: int, db: Session = Depends(get_db)):
+def character_card(request: Request, character_id: int, db: Session = Depends(get_db, scope="function")):
     """Detail card for one character (opened as a dialog from the Characters tabs)."""
     from app.services import charinfo
     from app.web.templating import csrf_token, templates
@@ -202,7 +202,7 @@ def character_card(request: Request, character_id: int, db: Session = Depends(ge
 @router.post("/characters/{character_id}/accelerator")
 def set_accelerator(request: Request, character_id: int, csrf: str = Form(""),
                     days: str = Form(""), hours: str = Form(""), bonus: str = Form(""),
-                    clear: str = Form(""), db: Session = Depends(get_db)):
+                    clear: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """When this character's cerebral accelerator runs out (ESI doesn't say)."""
     from app.services import charinfo
     require_csrf(request, csrf)
@@ -225,7 +225,7 @@ def set_accelerator(request: Request, character_id: int, csrf: str = Form(""),
 
 @router.post("/characters/{character_id}/track")
 def set_tracking(request: Request, character_id: int, csrf: str = Form(""),
-                 what: str = Form(""), on: str = Form(""), db: Session = Depends(get_db)):
+                 what: str = Form(""), on: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
     if char is None or what not in char_svc.BY_KEY:
@@ -242,7 +242,7 @@ def set_tracking(request: Request, character_id: int, csrf: str = Form(""),
 
 @router.post("/characters/{character_id}/queue-alerts")
 def set_queue_alerts(request: Request, character_id: int, csrf: str = Form(""),
-                     on: str = Form(""), db: Session = Depends(get_db)):
+                     on: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Warn (or not) when this character's skill queue is empty or paused."""
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
@@ -286,7 +286,7 @@ def link_finish(request: Request, csrf: str = Form("")):
 
 
 @router.post("/characters/{character_id}/main")
-def make_main(request: Request, character_id: int, csrf: str = Form(""), db: Session = Depends(get_db)):
+def make_main(request: Request, character_id: int, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Make this character the main of your account. Everything saved stays with the account."""
     from app.services import accounts
     require_csrf(request, csrf)
@@ -303,7 +303,7 @@ def make_main(request: Request, character_id: int, csrf: str = Form(""), db: Ses
 
 @router.post("/characters/{character_id}/role")
 def set_role(request: Request, character_id: int, csrf: str = Form(""), role: str = Form(""),
-             db: Session = Depends(get_db)):
+             db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
     if char is None or role not in ("member", "director"):
@@ -322,7 +322,7 @@ def set_role(request: Request, character_id: int, csrf: str = Form(""), role: st
 
 @router.post("/corporations/{corporation_id}/copy-jobs")
 def set_corp_copy_jobs(request: Request, corporation_id: int, csrf: str = Form(""),
-                       on: str = Form(""), db: Session = Depends(get_db)):
+                       on: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     corp = db.get(Corporation, corporation_id)
     if corp is None:
@@ -342,7 +342,7 @@ def set_corp_copy_jobs(request: Request, corporation_id: int, csrf: str = Form("
 
 @router.post("/corporations/{corporation_id}/track")
 def set_corp_tracking(request: Request, corporation_id: int, csrf: str = Form(""),
-                      on: str = Form(""), db: Session = Depends(get_db)):
+                      on: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     corp = db.get(Corporation, corporation_id)
     if corp is None:
@@ -371,7 +371,7 @@ def onboard_start(request: Request, profile: str = "industry", clones: int = 0, 
 
 
 @router.get("/characters/onboard")
-def onboard(request: Request, db: Session = Depends(get_db)):
+def onboard(request: Request, db: Session = Depends(get_db, scope="function")):
     state = request.session.get("onboard")
     if state is None:
         return _redirect("/characters")
@@ -403,7 +403,7 @@ def onboard_stop(request: Request, csrf: str = Form("")):
 
 @router.post("/characters/{character_id}/sync")
 def set_sync_character(request: Request, character_id: int, csrf: str = Form(""),
-                       db: Session = Depends(get_db)):
+                       db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     corp = corps_svc.home_corp(db)
     char = db.get(Character, character_id)
@@ -419,7 +419,7 @@ def set_sync_character(request: Request, character_id: int, csrf: str = Form("")
 
 @router.post("/characters/{character_id}/delete")
 def delete_character(request: Request, character_id: int, csrf: str = Form(""),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     char = db.get(Character, character_id)
     if char and char.account_id and accounts_main(db, char.account_id) == character_id:
@@ -455,14 +455,14 @@ def _system_ctx(db: Session) -> dict:
 
 
 @router.get("/system")
-async def system(request: Request, db: Session = Depends(get_db)):
+async def system(request: Request, db: Session = Depends(get_db, scope="function")):
     return render(request, "system.html", **_system_ctx(db), esi_limits=esi_usage.limits(),
                   char_names={c.character_id: c.name for c in db.scalars(select(Character))},
                   unnamed=structures_svc.unnamed(db))
 
 
 @router.get("/system/tiles")
-def system_tiles(request: Request, db: Session = Depends(get_db)):
+def system_tiles(request: Request, db: Session = Depends(get_db, scope="function")):
     """Just the status tiles, polled by the System page so they change without a reload."""
     from app.web.templating import csrf_token, templates
     # Not render(): that would use up a message waiting for the next page.
@@ -472,7 +472,7 @@ def system_tiles(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/system/live")
-def system_live(request: Request, db: Session = Depends(get_db)):
+def system_live(request: Request, db: Session = Depends(get_db, scope="function")):
     """Builds and ESI, polled by the System page with the tiles."""
     from app.web.templating import csrf_token, templates
     return templates.TemplateResponse(
@@ -565,7 +565,7 @@ def rollback(request: Request, csrf: str = Form(""), tag: str = Form("")):
 
 
 @router.post("/system/test-discord")
-def test_discord(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def test_discord(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     enqueue(db, ref=f"test:{utcnow().timestamp()}", kind="test", title="👋 Test from Conserve Mass",
             body="If you can read this, Discord DMs are working.")
@@ -575,7 +575,7 @@ def test_discord(request: Request, csrf: str = Form(""), db: Session = Depends(g
 
 
 @router.post("/system/sync-now")
-def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: Session = Depends(get_db)):
+def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     from app.jobs.scheduler import trigger_sync_now
     trigger_sync_now()
@@ -584,7 +584,7 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
 
 
 @router.post("/system/structures/all/{action}")
-def structure_bulk(action: str, request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def structure_bulk(action: str, request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """Every unnamed structure at once: stop asking, or try all again."""
     require_csrf(request, csrf)
     from app.services import structures
@@ -598,7 +598,7 @@ def structure_bulk(action: str, request: Request, csrf: str = Form(""), db: Sess
 
 @router.post("/system/structures/{location_id}/{action}")
 def structure_action(location_id: int, action: str, request: Request, csrf: str = Form(""),
-                     db: Session = Depends(get_db)):
+                     db: Session = Depends(get_db, scope="function")):
     """Per unnamed structure: stop asking ESI about it for good, or ask again from scratch."""
     require_csrf(request, csrf)
     from app.services import structures
@@ -619,7 +619,7 @@ def sync_status(group: str = "contracts"):
 
 
 @router.post("/system/sync-all")
-def sync_all(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def sync_all(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """System page: check every feed now (contracts, skills/implants, jobs, blueprints,
     assets). ESI still serves its cached copy until that expires; the message says when."""
     require_csrf(request, csrf)
@@ -640,7 +640,7 @@ async def backup_now(request: Request, csrf: str = Form("")):
 
 
 @router.post("/system/retry-failed")
-def retry_failed(request: Request, csrf: str = Form(""), db: Session = Depends(get_db)):
+def retry_failed(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     for n in db.scalars(select(Notification).where(Notification.status == "failed")):
         n.status, n.attempts = "pending", 0

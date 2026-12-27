@@ -119,7 +119,7 @@ async def _to_login(request: Request, _exc: _Out):
     return RedirectResponse("/login", status_code=303)
 
 
-async def member(request: Request, db: Session = Depends(get_db)) -> OrchardMember:
+async def member(request: Request, db: Session = Depends(get_db, scope="function")) -> OrchardMember:
     """The signed-in corp mate. Corp membership is confirmed again every hour: someone who
     left the corp is signed out (if EVE can't be asked right now, they stay in until it can)."""
     who = request.session.get("member")
@@ -200,7 +200,7 @@ async def logout(request: Request):
 
 
 @app.get("/")
-def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
     items = svc.catalog(db, shop=True)
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
@@ -209,7 +209,7 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
 
 
 @app.post("/tour/done")
-async def tour_done(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+async def tour_done(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
     """The Getting started tour was finished or skipped: don't show it to this member again."""
     data = await _json(request)
     if not _csrf_json(request, data):
@@ -220,7 +220,7 @@ async def tour_done(request: Request, m: OrchardMember = Depends(member), db: Se
 
 
 @app.get("/orders")
-def orders(request: Request, status: str = "", m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+def orders(request: Request, status: str = "", m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
     """Order history: everything they ordered, by status."""
     status = status if status in svc.STATUSES else ""
     return _page(request, "orchard_orders.html", me=m, role=svc.role_of(db, m), status=status,
@@ -229,7 +229,7 @@ def orders(request: Request, status: str = "", m: OrchardMember = Depends(member
 
 
 @app.post("/orders/hide")
-async def orders_hide(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+async def orders_hide(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
     """Remove from my view: the ticked orders leave their Order History (not yours)."""
     form = await request.form()
     if not _csrf_ok(request, form.get("csrf")):
@@ -246,7 +246,7 @@ def _csrf_json(request: Request, data: dict) -> bool:
 
 
 @app.post("/bulk")
-async def bulk(request: Request, _m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+async def bulk(request: Request, _m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
     data = await _json(request)
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
@@ -255,7 +255,7 @@ async def bulk(request: Request, _m: OrchardMember = Depends(member), db: Sessio
 
 
 @app.post("/order")
-async def order(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)):
+async def order(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
     data = await _json(request)
     if not _csrf_json(request, data):
         return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
@@ -285,7 +285,7 @@ async def image(type_id: int, variant: str, size: int = 64, _m: OrchardMember = 
 
 # ------------------------------------------------------------------ officers: the stock as you see it
 
-def officer(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db)) -> OrchardMember:
+def officer(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")) -> OrchardMember:
     if not svc.can(db, m, "officer"):
         raise _NotHere()
     return m
@@ -303,7 +303,7 @@ async def _not_here(request: Request, _exc: _NotHere):
 
 
 @app.get("/stock")
-def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     """Large, Compact and Squish with the numbers, missing and low, what needs attention,
     history, report and export: your Cherry page without containers, settings or switches."""
     from app.web.routes.cherry import page_ctx
@@ -313,19 +313,19 @@ def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = D
 
 
 @app.get("/stock/report.txt", response_class=PlainTextResponse)
-def stock_report(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+def stock_report(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     from app.services import cherry
     return cherry.report(db)
 
 
 @app.get("/stock/export.txt", response_class=PlainTextResponse)
-def stock_export(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+def stock_export(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     from app.services import cherry
     return cherry.export_text(db)
 
 
 @app.get("/stock/contracts/{contract_id}")
-def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     from app.services import cherry_contracts as cc
     d = cc.detail(db, contract_id)
     if d is None:
@@ -334,7 +334,7 @@ def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depen
 
 
 @app.post("/stock/settings")
-async def stock_settings(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+async def stock_settings(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     """The Stock page's Settings pull-out: officers set the color numbers for parts and hulls
     (the same ones your Cherry page uses). Nothing else of the settings is theirs to change."""
     from starlette.datastructures import FormData
@@ -350,7 +350,7 @@ async def stock_settings(request: Request, m: OrchardMember = Depends(officer), 
 
 
 @app.post("/stock/hide")
-async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     """The eye: a category or one blueprint kept off the members' page (or shown again)."""
     form = await request.form()
     if not _csrf_ok(request, form.get("csrf")):
@@ -364,7 +364,7 @@ async def stock_hide(request: Request, m: OrchardMember = Depends(officer), db: 
 
 
 @app.post("/stock/mark-category")
-async def stock_mark_category(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+async def stock_mark_category(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     """⊘ on a category title: every blueprint in it unavailable (or available again)."""
     form = await request.form()
     if not _csrf_ok(request, form.get("csrf")):
@@ -379,7 +379,7 @@ async def stock_mark_category(request: Request, m: OrchardMember = Depends(offic
 
 
 @app.post("/stock/mark")
-async def stock_mark(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db)):
+async def stock_mark(request: Request, m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     """⊘: unavailable on the Orchard (or available again), logged with who."""
     form = await request.form()
     if not _csrf_ok(request, form.get("csrf")):

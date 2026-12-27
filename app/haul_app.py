@@ -100,7 +100,7 @@ async def _to_login(request: Request, _exc: _Out):
     return RedirectResponse("/login", status_code=303)
 
 
-async def customer(request: Request, db: Session = Depends(get_db)) -> HaulWebCustomer:
+async def customer(request: Request, db: Session = Depends(get_db, scope="function")) -> HaulWebCustomer:
     """The signed-in customer. Their corporation is asked of EVE again every hour, so the
     price tier follows a corp change (if EVE can't be asked, the last known one stands)."""
     if request.session.get("preview"):                  # the owner, looking through this customer's eyes
@@ -200,7 +200,7 @@ async def callback(request: Request, code: str = "", state: str = ""):
 
 
 @app.get("/preview")
-def preview_start(request: Request, t: str = "", db: Session = Depends(get_db)):
+def preview_start(request: Request, t: str = "", db: Session = Depends(get_db, scope="function")):
     """The owner's preview: a ticket signed by the main app opens the site as that customer,
     read-only, on the order it names. Anyone without a valid ticket goes to sign-in."""
     from app.services.hauling_v2 import preview
@@ -249,7 +249,7 @@ def _form(request: Request) -> dict:
 
 
 @app.get("/")
-def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
+def home(request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db, scope="function")):
     return _home(request, who, db)
 
 
@@ -307,7 +307,7 @@ def _order_out(o: dict) -> dict:
 
 @app.get("/order/{ref}.json")
 def order_json(ref: str, request: Request, map: int = 0, who: HaulWebCustomer = Depends(customer),
-               db: Session = Depends(get_db)):
+               db: Session = Depends(get_db, scope="function")):
     """Where one order stands, for the tracker to follow while it is open (`map=1` adds its
     route for the map). Only the customer's own."""
     o = portal.order(db, who, ref) if ORDER_REF.match(ref) else None
@@ -321,7 +321,7 @@ def order_json(ref: str, request: Request, map: int = 0, who: HaulWebCustomer = 
 
 
 @app.get("/order/{ref}")
-def order_page(ref: str, request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db)):
+def order_page(ref: str, request: Request, who: HaulWebCustomer = Depends(customer), db: Session = Depends(get_db, scope="function")):
     """The site opened on one order (the link a customer is sent). Someone else's order, or
     none, is simply not found."""
     o = portal.order(db, who, ref) if ORDER_REF.match(ref) else None
