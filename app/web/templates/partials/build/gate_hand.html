@@ -6,6 +6,6 @@
         <i class="hv-pill pl-trade">Trade</i><span>{{ m.from_label }} → {{ m.to_label }} · {{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }} · {{ m.system or m.site_label }}</span>
         <button type="button" class="ore-chip" data-copy="{% for it in m['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></summary>
       <table class="ore-t sortable" data-sort-key="planner-hand"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">For</th></tr></thead>
-        <tbody>{% for it in m['items'] %}<tr><td class="pl-gx-n" data-v="{{ it.name }}" {{ tc(it.name, [['Units', '{:,}'.format(it.qty), ''], ['Value', it.value | isk, ''], ['Volume', it.m3 | m3, '']]) }}>{{ ic(it.type_id) }} {{ it.name }}</td><td class="num" data-v="{{ it.qty }}">{{ '{:,}'.format(it.qty) }}</td>
+        <tbody>{% for it in m['items'] %}<tr><td class="pl-gx-n" data-v="{{ it.name }}" {{ tc(it.name, [['Units', '{:,}'.format(it.qty), ''], ['Value', it.value | isk, ''], ['Volume', it.m3 | m3, '']]) }}>{{ ic(it.type_id) }} <span data-copy="{{ it.name }}">{{ it.name }}</span></td><td class="num" data-v="{{ it.qty }}">{{ '{:,}'.format(it.qty) }}</td>
           <td class="dim" data-v="{{ it['for'] | join(', ') }}">{{ it['for'][:3] | join(', ') }}{% if it['for'] | length > 3 %} +{{ it['for'] | length - 3 }}{% endif %}</td></tr>{% endfor %}</tbody></table>
     </details>{% endfor %}

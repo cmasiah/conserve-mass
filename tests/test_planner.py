@@ -917,7 +917,7 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     from app.services import mfg, orchard, owner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     buy = client.get("/industry/build/buy").text
-    assert 'data-sort-key="build-buy-items"' in buy and ">Tritanium</td>" in buy          # the items, one click away
+    assert 'data-sort-key="build-buy-items"' in buy and '<span data-copy="Tritanium">Tritanium</span></td>' in buy          # the items, one click away
     assert "Open a list to see its items" in buy and "Keepstar" not in buy.split('class="bw-todo"')[1].split("</div>")[0]   # no Fountain list: no Fountain line
     bps = client.get("/industry/build/blueprints").text
     seeded.expire_all()
@@ -939,7 +939,7 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     assert 'data-open-dialog="orchard-ask"' in bps and "data-confirm" not in bps.split('id="bw-bps"')[1].split("</section>")[0]
     assert "Choose a character" in dlg and 'id="ask-pick" >' in dlg and "data-ask-change" not in dlg     # the list is open, nothing picked
     assert all(f'name="character_id" value="{c.character_id}"' in dlg for c in mine) and " checked" not in dlg
-    assert 'name="contract_to" value=""' in dlg and "/static/orchard-ask.js" in bps
+    assert 'name="contract_to" id="ask-to" value=""' in dlg and "/static/orchard-ask.js" in bps
     # The Orchard chip is a website: the cherry, an arrow, a new tab, and its address on hover.
     chip = bps.split('class="ore-chip ext-site"')[1].split("</a>")[0]
     assert 'class="ext-ico"' in chip and "ch-sway" in chip
@@ -978,13 +978,13 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     dlg = page.split('<dialog id="orchard-ask"')[1].split("</dialog>")[0]
     assert "<b>Alt Miner</b>" in dlg and 'id="ask-pick" hidden' in dlg and "data-ask-change" in dlg
     assert 'name="character_id" value="2112000202" data-name="Alt Miner" checked' in dlg and dlg.count(" checked") == 1
-    assert 'name="contract_to" value="Alt Corp Holdings"' in dlg
+    assert 'name="contract_to" id="ask-to" value="Alt Corp Holdings"' in dlg
     # Confirming without touching anything asks the same way; typing the character's own name means itself.
     asked.clear()
     client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000202",
                                                           "contract_to": "alt miner"})
     assert asked["member"] == "Alt Miner" and (asked["contract_to"], asked["contract_to_id"]) == ("", None)
-    assert 'name="contract_to" value=""' in client.get("/industry/build/blueprints").text
+    assert 'name="contract_to" id="ask-to" value=""' in client.get("/industry/build/blueprints").text
     # Changing the character is one pick, and that one is remembered instead.
     asked.clear()
     client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000201"})
@@ -995,6 +995,32 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: ([], ["Naglfar 2"]))
     after = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}).text
     assert "wanted" not in asked and "Nothing to ask for" in after
+
+    # Only members of the Orchard's own corporation can ask, as on its website: the others are
+    # not offered and are refused; where the copies go is typed, so any corp can receive them.
+    from app.models import Setting
+    seeded.add(Character(character_id=2112000209, name="Other Corp Alt", corporation_id=98000777, account_id="test-account"))
+    seeded.merge(Setting(key=orchard.CORP_KEY, value=json.dumps({"id": 98000001, "name": "Orchard Corp"})))
+    seeded.commit()
+    monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: ([
+        {"id": 9001, "name": "Naglfar Blueprint", "asked": 2, "available": True, "runs": 2, "copies": 2}], []))
+    dlg = client.get("/industry/build/blueprints").text.split('<dialog id="orchard-ask"')[1].split("</dialog>")[0]
+    assert 'value="2112000209"' not in dlg and 'value="2112000201"' in dlg and "Orchard Corp only" in dlg
+    asked.clear()
+    r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000209"})
+    assert "wanted" not in asked and "Pick the character to ask the Orchard as" in r.text      # the outsider is refused
+    client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000201",
+                                                          "contract_to": "Alt Corp Holdings"})
+    assert asked["member"] == "Alt Hauler"                 # a member asks, and the copies go to the corp typed
+    assert (asked["contract_to"], asked["contract_to_id"]) == ("Alt Corp Holdings", 98555001)
+    # An account with nobody in that corporation is told so, and nothing is asked.
+    seeded.merge(Setting(key=orchard.CORP_KEY, value=json.dumps({"id": 98000555, "name": "Elsewhere Inc"})))
+    seeded.commit()
+    asked.clear()
+    page = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000201"}).text
+    assert "wanted" not in asked and "None of your characters is in Elsewhere Inc" in page
+    dlg = page.split('<dialog id="orchard-ask"')[1].split("</dialog>")[0]
+    assert "No character of yours is in Elsewhere Inc" in dlg and 'name="character_id"' not in dlg and "Ask the Orchard</button>" not in dlg
     js = Path("app/web/static/plan.js").read_text()
     assert 'role="group" hidden' in js and "q.addEventListener('focus', show)" in js     # the pilot list opens only when asked for
 
@@ -1036,12 +1062,15 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     assert "One build or two" in asked and "One build or two" not in sell                    # the build twice over, also only on request
     # Plan: the advisor prices each part as if bought, and says when buying it is cheaper.
     seeded.merge(MarketPrice(type_id=PART, jita_buy=100.0, jita_sell=110.0, source="fuzzwork", updated_at=utcnow()))
+    mfg.save_settings(seeded, {"item_sources": {str(PART): "buy"}})       # plates at Jita buy: no shipping on top
     seeded.commit()
     res, data = now()
     adv = {r["type_id"]: r for r in mfg.build_or_buy(seeded, res, data)}
     st = next(x for x in res.before.steps if x.type_id == PART)
     assert adv[PART]["units"] == 20 and adv[PART]["buy_each"] > 0
-    assert adv[PART]["build_each"] == pytest.approx((sum(q * res.price[m] for m, q in st.materials.items()) + st.fee.total) / 20)
+    gel = next(x for x in res.before.steps if x.type_id == GEL)        # the plates' gel is made here: it counts at what it costs to make
+    made = sum(q * res.price[m] for m, q in gel.materials.items()) + gel.fee.total
+    assert adv[PART]["build_each"] == pytest.approx((sum(q * res.price[m] for m, q in st.materials.items() if m != GEL) + made + st.fee.total) / 20)
     assert adv[PART]["saves"] == pytest.approx((adv[PART]["build_each"] - adv[PART]["buy_each"]) * 20) and adv[PART]["saves"] > 0
     plan = client.get("/industry/build/plan").text
     assert 'id="bw-advice"' in plan and "cheaper bought" in plan and f'action="/industry/manufacturing/step/{PART}"' in plan
@@ -1309,3 +1338,133 @@ def test_reactions_lists_what_your_build_needs_first(client, seeded, monkeypatch
     page = client.get("/industry/planner/reactions").text
     assert 'id="rx-needs"' in page and "Titanium Carbide" in page.split('id="rx-needs"')[1].split("</section>")[0]
     assert 'href="/industry/build/build"' in page and "First in line" in page
+
+
+def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list(client, seeded, monkeypatch):
+    """The Projects drawer on the Plan step has three parts: the list as it stands, the saved
+    projects (open, update with the list, delete) and the paste box. A project can be updated
+    after the list changes; saving under a name already saved updates that project instead of
+    making a second one; and opening a project or starting a new build keeps a list with
+    changes no project holds as a project of its own first."""
+    from app.models import MfgProject
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+
+    def drawer():
+        page = client.get("/industry/build/plan").text
+        return page.split('id="bw-projects"')[1].split("</details>")[0]
+
+    def saved():
+        seeded.expire_all()
+        return {p.name: mfg.project_data(p) for p in seeded.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False)))}
+    d = drawer()
+    assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
+    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "List not saved" in d
+    assert 'data-keep="bw-projects"' in d                       # the drawer stays open across the save
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Winter Order"})
+    d = drawer()
+    assert "Saved as Winter Order" in d and "List not saved" not in d and "List changed" not in d and "1 saved" in d
+    assert "Update Winter Order</button>" not in d              # nothing to update yet
+    pid = seeded.scalar(select(MfgProject.id).where(MfgProject.name == "Winter Order"))
+    assert f"/projects/{pid}/delete" in d and 'data-confirm="Delete it?"' in d
+    assert f"/projects/{pid}/load" not in d                     # it is what the list holds: nothing to open
+
+    # The list changes: the drawer says so and offers to put the list into the project.
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
+    d = drawer()
+    assert "Changed since Winter Order" in d and "List changed" in d and "Update Winter Order</button>" in d
+    assert "On the list · changed" in d and "Open again</button>" in d
+    assert [r["type_id"] for r in saved()["Winter Order"]["rows"]] == [HULL]
+    page = client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "project_id": str(pid)},
+                       headers={"referer": "http://testserver/industry/build/plan"}).text
+    assert "Updated “Winter Order” with the list." in page
+    assert [r["type_id"] for r in saved()["Winter Order"]["rows"]] == [HULL, PART]
+    assert "Saved as Winter Order" in drawer()
+
+    # Saving under a name already saved updates that project: never two with one name.
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": GEL, "units": "100", "me": "0", "te": "0"})
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "  winter order "})
+    now = saved()
+    assert list(now) == ["Winter Order"] and [r["type_id"] for r in now["Winter Order"]["rows"]] == [HULL, PART, GEL]
+    assert 'data-pj-names=\'["Winter Order"]\'' in drawer() and "build-projects.js" in client.get("/industry/build/plan").text
+
+    # A second project, then a change nobody saved: opening the first keeps the changed list.
+    client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Spring Order"})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
+    d = drawer()
+    assert "Changed since Spring Order" in d and "kept as a project first" in d
+    page = client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf},
+                       headers={"referer": "http://testserver/industry/build/plan"}).text
+    assert "Opened “Winter Order”. The list you had is kept as “Spring Order (kept " in page
+    now = saved()
+    kept = next(n for n in now if n.startswith("Spring Order (kept "))
+    assert len(now) == 3 and sum(r["units"] for r in now[kept]["rows"] if r["type_id"] == HULL) == 9
+    assert sum(r["units"] for r in now["Spring Order"]["rows"] if r["type_id"] == HULL) == 2      # untouched
+    # Opening one when nothing is unsaved keeps nothing extra.
+    spring = seeded.scalar(select(MfgProject.id).where(MfgProject.name == "Spring Order"))
+    page = client.post(f"/industry/manufacturing/projects/{spring}/load", data={"csrf": csrf},
+                       headers={"referer": "http://testserver/industry/build/plan"}).text
+    assert "Opened “Spring Order”." in page and "is kept as" not in page and len(saved()) == 3
+
+    # A project that holds something else can take the list (two clicks; the two that already
+    # hold it offer nothing to update), and old ones can be deleted from here.
+    d = drawer()
+    assert d.count('data-confirm="Replace it with the list?"') == 1 and d.count('data-confirm="Delete it?"') == 3
+    kid = seeded.scalar(select(MfgProject.id).where(MfgProject.name == kept))
+    client.post(f"/industry/manufacturing/projects/{kid}/delete", data={"csrf": csrf})
+    assert sorted(saved()) == ["Spring Order", "Winter Order"] and kept not in drawer()
+
+    # New build: a saved list is just emptied; a changed one is kept first. Both stay on Build.
+    r = client.post("/industry/manufacturing/clear", data={"csrf": csrf}, follow_redirects=False,
+                    headers={"referer": "http://testserver/industry/build/plan"})
+    assert r.headers["location"] == "/industry/build/plan" and len(saved()) == 2
+    page = client.get("/industry/build/plan").text
+    d = page.split('id="bw-projects"')[1].split("</details>")[0]
+    assert "Empty</i>" in d and "Save as new" not in d and d.count("Open</button>") == 2 and "Update</button>" not in d
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    page = client.post("/industry/manufacturing/clear", data={"csrf": csrf},
+                       headers={"referer": "http://testserver/industry/build/plan"}).text
+    assert "New build. The list you had is kept as “Unsaved list (kept " in page and len(saved()) == 3
+
+
+def test_covered_blueprints_sit_under_a_green_bar_that_says_how_many(client, seeded, monkeypatch):
+    """Covered blueprints fold under a centred green bar that reads "N Covered": chevrons
+    either side, it remembers being open, and its table still sorts."""
+    from app.models import Blueprint
+    from app.services import mfg
+    _naglfar_x2(client, seeded, monkeypatch)
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    part_bp = res.plan.step_for(PART).recipe.blueprint_type_id
+    seeded.add(Blueprint(item_id=51, owner_type="corporation", owner_id=2, type_id=part_bp, location_id=1,
+                         location_flag="CorpSAG1", quantity=-1, material_efficiency=10, time_efficiency=20, runs=-1))
+    seeded.commit()
+    page = client.get("/industry/build/blueprints").text
+    fold = page.split('id="bw-bps-have"')[1].split("</details>")[0]
+    assert 'class="bw-have"' in page and 'data-keep="bw-bps-have"' in page
+    assert fold.count('class="bw-chev"') == 2 and "<b>1</b> Covered</span>" in fold       # just the count: the hull's copies are still short
+    assert "you already have" not in fold
+    assert 'class="ore-t sortable" data-sort-key="build-bps-have"' in fold and 'class="bw-have-drop"' in fold
+    css = Path("app/web/static/css/build-ore.css").read_text()
+    assert ".bw-have[open]::details-content" in css and "prefers-reduced-motion" in css.split(".bw-have[open]::details-content")[1]
+    assert "details[data-keep]" in Path("app/web/static/ui.js").read_text()
+
+
+def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, seeded, monkeypatch):
+    """Names copy on a click; the counts beside them (runs, makes, units) now copy the name and
+    the number together, as "Reinforced Carbon Fiber 290800": what you paste to a seller. The
+    script marks whole counts only (never a price, a time or a percentage), and the Build
+    page's tables carry copyable names so their counts get it too."""
+    js = Path("app/web/static/ore-industry.js").read_text()
+    assert "markCounts" in js and "td[data-copy-n]" in js and "dataset.copyN" in js
+    assert "markCounts(live)" in js                                        # again after the page updates in place
+    assert "td[data-copy-n]" in Path("app/web/static/css/ore-industry.css").read_text()
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    buy = client.get("/industry/build/buy").text
+    row = buy.split('<span data-copy="Tritanium">Tritanium</span></td>')[1].split("</tr>")[0]
+    assert re.search(r'<td class="num dim" data-v="\d+">[\d,]+</td>', row)                    # "Build needs": a plain count beside the name
+    plan = client.get("/industry/build/plan").text
+    advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
+    assert '<span data-copy="Titanium Carbide">Titanium Carbide</span></td><td class="num" data-v="35">35</td>' in advice
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})
+    build = client.get("/industry/build/build").text
+    assert re.search(r'<span data-copy="Capital Armor Plates"[^>]*>Capital Armor Plates</span></td>\s*<td[^>]*>.*?</td>\s*<td class="num" data-v="20">20</td>', build, re.S)

@@ -9,7 +9,10 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lines" value="{{ ask.t }}">
     <div class="ore-pop-h"><h3>Ask the Orchard</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ copies }} cop{{ 'ies' if copies != 1 else 'y' }} · {{ miss | length }} blueprint{{ 's' if miss | length != 1 }}</span></div>
-    <div class="bw-ask-row"><span class="k-l">Ask as</span>
+    {% if not A.chars %}
+    <div class="bw-ask-row"><span class="k-l">Ask as</span><span class="ore-empty">{{ ('No character of yours is in ' ~ A.corp) if A.corp else 'No character on this account' }}</span></div>
+    {% else %}
+    <div class="bw-ask-row"><span class="k-l" {% if A.corp %}{{ tc('Who can ask', [['Only', A.corp, 'its members can ask the Orchard'], ['Left out', A.left_out, 'of your characters, in other corps'], ['Other corps', 'type one under Contract to', 'to have the copies sent there']]) }}{% endif %}>Ask as{% if A.corp and A.left_out %} <i class="hv-pill">{{ A.corp }} only</i>{% endif %}</span>
       <span class="bw-ask-who" id="ask-who">{% if A.picked %}<img src="/img/characters/{{ A.picked.id }}/portrait?size=64" width="28" height="28" alt=""><b>{{ A.picked.name }}</b>{% else %}<i class="hv-pill hv-pill-front">Choose a character</i>{% endif %}</span>
       {% if A.picked and A.chars | length > 1 %}<button type="button" class="ore-chip" data-ask-change aria-expanded="false" aria-controls="ask-pick">Change</button>{% endif %}</div>
     <div class="bw-ask-pick" id="ask-pick" {{ 'hidden' if A.picked }}>
@@ -20,7 +23,8 @@
       </div>
     </div>
     <label class="bw-ask-row"><span class="k-l">Contract to</span>
-      <input class="ore-find" name="contract_to" value="{{ A.contract_to }}" placeholder="the character itself" maxlength="100" aria-label="Alt corp to contract the copies to" {{ tc('Contract to', [['Empty', 'the character itself', ''], ['Or type', 'an alt corp', 'its exact name'], ['Kept', 'for the next request', '']]) }} data-tip-side="top"></label>
+      <input class="ore-find" name="contract_to" id="ask-to" value="{{ A.contract_to }}" placeholder="{{ A.picked.name if A.picked else 'the character asking' }}" maxlength="100" autocomplete="off" aria-label="Corporation or character to contract the copies to" {{ tc('Contract to', [['Empty', 'the character asking', ''], ['Or type', 'any corporation', 'its exact name, as on the Orchard page'], ['Kept', 'for the next request', '']]) }} data-tip-side="top"></label>
     <div class="bw-ask-go"><button class="ore-preset">Ask the Orchard</button></div>
+    {% endif %}
   </form>
 </dialog>

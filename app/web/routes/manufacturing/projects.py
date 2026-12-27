@@ -10,10 +10,11 @@ from fastapi import Depends
 from fastapi import Form
 from fastapi import HTTPException
 from fastapi import Request
+from sqlalchemy import func
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import _back, _mine
+from app.web.routes.manufacturing._common import _back, _mine, keep_unsaved
 
 router = APIRouter()
 
@@ -28,13 +29,21 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
     d = mfg.draft(db)
     from app.services import mfg_tasks
     target = _mine(db, project_id)
+    by_name = False
+    if (target is None or target.is_draft) and name.strip():
+        # A name that is already saved means that project: saving under it updates it, and
+        # never leaves two projects with one name (the newest, when old ones share it).
+        target = db.scalars(select(MfgProject).where(MfgProject.owner_id == owner.current(), MfgProject.is_draft.is_(False),
+                                                     func.lower(MfgProject.name) == name.strip().lower())
+                            .order_by(MfgProject.updated_at.desc())).first()
+        by_name = target is not None
     fresh = target is None or target.is_draft
     if fresh:
         target = MfgProject(name=(name.strip() or "Untitled build")[:120], created_at=utcnow(),
                             owner_id=owner.current())
         db.add(target)
     else:
-        target.name = (name.strip() or target.name)[:120]
+        target.name = target.name if by_name else (name.strip() or target.name)[:120]
     target.description = description.strip()
     target.data = d.data
     target.updated_at = utcnow()
@@ -47,7 +56,7 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
     data["project_id"] = target.id
     mfg.save_project_data(d, data)
     db.commit()
-    flash(request, f"Saved “{target.name}”.")
+    flash(request, f"Saved “{target.name}”." if fresh else f"Updated “{target.name}” with the list.")
     return _back(request)
 
 
@@ -58,11 +67,13 @@ def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session =
     if p is None or p.is_draft:
         raise HTTPException(404)
     d = mfg.draft(db)
+    kept = keep_unsaved(db, d)                 # a list with changes no project holds is saved first
     data = mfg.project_data(p)
     data["project_id"] = p.id
     mfg.save_project_data(d, data)
     db.commit()
-    flash(request, f"Loaded “{p.name}”. Changes stay here until you save.")
+    flash(request, f"Opened “{p.name}”." + (f" The list you had is kept as “{kept}”." if kept else "")
+          + " Changes stay on the list until you update the project.")
     return _back(request)
 
 

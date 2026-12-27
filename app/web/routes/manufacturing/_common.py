@@ -161,6 +161,38 @@ BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off"
               "tasks", "assign", "no_haul", "make_total", "buy_qty")
 
 
+def same_build(a: dict, b: dict) -> bool:
+    """Whether two builds hold the same thing: the list and every choice made on it. Which
+    saved project a list came from, and what a page adds for its own use (keys starting with
+    an underscore), do not count."""
+    import json
+
+    def plain(d: dict) -> str:
+        return json.dumps({k: v for k, v in (d or {}).items() if k != "project_id" and not str(k).startswith("_")},
+                          sort_keys=True, default=str)
+    return plain(a) == plain(b)
+
+
+def keep_unsaved(db: Session, draft: MfgProject) -> str | None:
+    """Before the list is replaced or emptied: when it holds something no saved project has
+    (never saved, or changed since), save it as a project of its own, so opening another
+    project or starting a new build cannot lose work. Returns the kept project's name."""
+    from app.db import utcnow
+    data = mfg.project_data(draft)
+    if not data.get("rows"):
+        return None
+    src = _mine(db, data.get("project_id"))
+    if src is not None and src.is_draft:
+        src = None
+    if src is not None and same_build(data, mfg.project_data(src)):
+        return None
+    now = utcnow()
+    name = f"{src.name if src is not None else 'Unsaved list'} (kept {now:%d %b %H:%M})"[:120]
+    db.add(MfgProject(name=name, owner_id=owner.current(), data=draft.data, created_at=now, updated_at=now))
+    db.flush()
+    return name
+
+
 def typed_amounts(data: dict, buffered: dict[int, int]) -> dict[int, int]:
     """The shopping list's amounts, with the ones typed by hand on the Buy step put over
     the worked-out ones (extra % and rounding). Only items still on the list count."""

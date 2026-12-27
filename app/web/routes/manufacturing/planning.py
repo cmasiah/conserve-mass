@@ -356,6 +356,8 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, 
     require_csrf(request, csrf)
     from app.services import mfg_tasks
     row = mfg.draft(db)
+    from app.web.routes.manufacturing._common import keep_unsaved
+    kept = keep_unsaved(db, row)               # a list with changes no project holds is saved first
     data = mfg.project_data(row)
     cur = _mine(db, data.get("project_id"))
     mfg_tasks.clear_all(db, cur.id if cur else None, "build cleared")
@@ -364,6 +366,12 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, 
     data.update(rows=[], buy=[], overrides={})
     mfg.save_project_data(row, data)
     db.commit()
+    if kept:
+        from app.web.templating import flash
+        flash(request, f"New build. The list you had is kept as “{kept}”.")
+    from app.web.routes.workspace import step_of
+    if step_of(request.headers.get("referer") or ""):      # from the Build page: stay on it
+        return RedirectResponse("/industry/build/plan", status_code=303)
     return RedirectResponse(BASE + "?fresh=1", status_code=303)
 
 

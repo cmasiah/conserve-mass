@@ -107,11 +107,43 @@ def _projects(db: Session) -> list:
                            .order_by(MfgProject.updated_at.desc())))
 
 
+def projects_view(db: Session, data: dict, projects: list) -> dict:
+    """What the Projects drawer shows: the list as it stands (what it holds, the saved project
+    it came from, and whether it has changed since), and every saved project with what it
+    holds. {current: {...}, rows: [...]}."""
+    from app.services import mfg
+    from app.web.routes.manufacturing._common import same_build
+    saved = [(p, mfg.project_data(p)) for p in projects]
+    ids = {r["type_id"] for r in data.get("rows") or []} | {r["type_id"] for _p, d in saved for r in d.get("rows") or []}
+    names = mfg.names(db, ids) if ids else {}
+
+    def holds(rows: list) -> list[tuple[str, int]]:
+        units: dict[int, int] = {}
+        for r in rows or []:
+            units[r["type_id"]] = units.get(r["type_id"], 0) + int(r.get("units") or 0)
+        return [(names.get(t) or str(t), n) for t, n in units.items()]
+
+    def words(lines: list[tuple[str, int]]) -> str:
+        shown = " · ".join(f"{n:,} × {name}" for name, n in lines[:4])
+        return shown + (f" · +{len(lines) - 4} more" if len(lines) > 4 else "")
+    src = next(((p, d) for p, d in saved if p.id == data.get("project_id")), None)
+    now = holds(data.get("rows"))
+    changed = bool(src) and not same_build(data, src[1])
+    rows = [{"id": p.id, "name": p.name, "saved": p.updated_at, "lines": holds(d.get("rows")),
+             "holds": words(holds(d.get("rows"))) or "Empty", "current": bool(src) and p.id == src[0].id,
+             "same": same_build(data, d)} for p, d in saved]
+    return {"current": {"lines": now, "empty": not now, "source": {"id": src[0].id, "name": src[0].name} if src else None,
+                        "changed": changed, "unsaved": bool(now) and (src is None or changed)},
+            "rows": rows}
+
+
 def _step_extras(db: Session, ctx: dict, step: str) -> None:
     """What one step shows that the others do not: only worked out on that step."""
     from app.services import mfg
     _tasks(db, ctx)                      # the task list, in step with the plan: a drawer on every step
     res, data = ctx.get("res"), ctx.get("data") or {}
+    if step == "plan" or not res:        # where the Projects drawer is drawn
+        ctx["proj"] = projects_view(db, data, ctx["projects"])
     if not res:
         return
     if step == "plan":
@@ -223,23 +255,39 @@ def _my_characters(db: Session) -> list:
     return sorted(chars, key=lambda c: (c.character_id != main, (c.name or "").lower()))
 
 
+def _orchard_askers(db: Session) -> tuple[list, str, int]:
+    """(this account's characters that may ask the Orchard, the Orchard corporation's name,
+    how many of the account's characters are left out). Only members of the corporation the
+    Orchard is for can place a request, exactly as on its own website; where the copies are
+    contracted to is typed separately. With no corporation chosen yet, nobody is left out."""
+    from app.services import orchard
+    corp_id, corp_name = orchard.corp(db)
+    mine = _my_characters(db)
+    ok = [c for c in mine if corp_id is None or c.corporation_id == corp_id]
+    return ok, corp_name, len(mine) - len(ok)
+
+
 def orchard_ask(db: Session) -> dict:
-    """What the "Ask the Orchard" pop-up shows: the characters this account can ask as, the
-    one it asked as last time (None until it has chosen one), the alt corp the copies went to
-    last time, and the Orchard website's address ('' when the site is not set up)."""
+    """What the "Ask the Orchard" pop-up shows: the characters this account can ask as (those
+    in the Orchard's corporation), the one it asked as last time (None until it has chosen
+    one), the alt corp the copies went to last time, and the Orchard website's address (''
+    when the site is not set up)."""
     from app.config import get_settings
     from app.models import Account
     from app.services import owner
     from app.services.jump import _get_json
     acct = db.get(Account, owner.current()) if owner.current() else None
     main = acct.main_character_id if acct else None
-    chars = _my_characters(db)
+    chars, corp_name, left_out = _orchard_askers(db)
     saved = (_get_json(db, ORCHARD_ASK_KEY, {}) or {}).get(owner.current()) or {}
     picked = next((c for c in chars if c.character_id == saved.get("character_id")), None)
+    if picked is None and len(chars) == 1:
+        picked = chars[0]                  # only one can ask: nothing to choose
     cfg = get_settings()
     return {"chars": [{"id": c.character_id, "name": c.name, "main": c.character_id == main} for c in chars],
             "picked": {"id": picked.character_id, "name": picked.name} if picked else None,
-            "contract_to": str(saved.get("contract_to") or "") if picked else "",
+            "contract_to": str(saved.get("contract_to") or ""),
+            "corp": corp_name, "left_out": left_out,
             "site": cfg.orchard_root if cfg.orchard_ready else ""}
 
 
@@ -257,9 +305,10 @@ async def orchard_request(request: Request, db: Session = Depends(get_db, scope=
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     back = RedirectResponse(BASE + "/blueprints", status_code=303)
-    chars = _my_characters(db)
+    chars, corp_name, _left_out = _orchard_askers(db)
     if not chars:
-        flash(request, "No character on this account to ask the Orchard as.")
+        flash(request, f"None of your characters is in {corp_name}: only its members can ask the Orchard." if corp_name
+              else "No character on this account to ask the Orchard as.")
         return back
     me = owner.current()
     saved = (_get_json(db, ORCHARD_ASK_KEY, {}) or {}).get(me) or {}

@@ -19,7 +19,18 @@
     });
     live.querySelectorAll('[data-tag]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.tag || '') === tag)));
   };
+  // Where a row's name copies on a click, so do the counts beside it (runs, makes, units):
+  // a click copies the name and that number, without commas, ready to paste to a seller.
+  // Only whole counts shown as plain numbers; prices, days and percentages are left alone.
+  const markCounts = root => (root || document).querySelectorAll('td span[data-copy]').forEach(name => {
+    const tr = name.closest('tr'); if (!tr) return;
+    tr.querySelectorAll('td.num[data-v]').forEach(td => {
+      const shown = td.textContent.trim(), v = Number(td.dataset.v);
+      if (/^\d[\d,]*$/.test(shown) && Number.isInteger(v) && v > 0 && v === Number(shown.replace(/,/g, ''))) td.dataset.copyN = String(v);
+    });
+  });
   const reinit = live => {
+    markCounts(live);
     if (window.cmassSortable) window.cmassSortable(live);
     if (window.cmassGroups) window.cmassGroups(live);
     if (window.cmassFolds) window.cmassFolds(live);
@@ -50,6 +61,8 @@
     } catch (e) { toast('Could not update: ' + e.message); }
     finally { busy = false; live.classList.remove('is-loading'); if (spin) { spin.remove(); } if (trigger) trigger.disabled = false; }
   };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => markCounts());
+  else markCounts();
   // For other scripts: read this page again and swap its content in place (no reload).
   window.oreSwap = url => swap(url || location.href, null, false);
   document.addEventListener('click', e => {
@@ -57,17 +70,23 @@
     if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); swap(a.href, null, true); return; }
     const b = e.target.closest('[data-tag]');
     if (b) { tag = b.dataset.tag || ''; applyFilters(); return; }
+    // one COPIED at a time, however often and wherever you click
+    const copied = (el, text) => window.cmassCopy(text).then((ok) => {
+      if (!ok) { toast('Copy failed'); return; }
+      document.querySelectorAll('.ore-copied').forEach(x => x.remove());
+      const p = document.createElement('span'); p.className = 'ore-copied'; p.textContent = 'COPIED';
+      el.appendChild(p); setTimeout(() => p.remove(), 1200);
+    });
+    // A count beside a copyable name copies both: "Reinforced Carbon Fiber 290800".
+    const n = e.target.closest('td[data-copy-n]');
+    if (n && !e.target.closest('a, button, input, select, textarea, label, [data-copy]')) {
+      const name = n.parentElement.querySelector('span[data-copy]');
+      if (name) { copied(n, (name.dataset.copy || name.textContent.trim()) + ' ' + n.dataset.copyN); return; }
+    }
     const c = e.target.closest('[data-copy]');
     if (c) {
       const flash = c.querySelector('.ore-copied');           // never copy the COPIED mark itself
-      const text = c.dataset.copy || (flash ? c.textContent.replace(flash.textContent, '') : c.textContent).trim();
-      // one COPIED at a time, however often and wherever you click
-      const done = () => {
-        document.querySelectorAll('.ore-copied').forEach(x => x.remove());
-        const p = document.createElement('span'); p.className = 'ore-copied'; p.textContent = 'COPIED';
-        c.appendChild(p); setTimeout(() => p.remove(), 1200);
-      };
-      window.cmassCopy(text).then((ok) => (ok ? done() : toast('Copy failed')));
+      copied(c, c.dataset.copy || (flash ? c.textContent.replace(flash.textContent, '') : c.textContent).trim());
     }
   });
   document.addEventListener('change', e => {

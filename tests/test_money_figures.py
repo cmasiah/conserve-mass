@@ -242,3 +242,75 @@ def test_the_extra_changes_every_list_at_once_and_typed_amounts_can_be_reset(cli
     client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "clear": "1"})
     page, amount, _e, _x = shown(0)
     assert amount == mfg.buffered(need, 0, rule) and "typed · reset" not in page
+
+
+
+# ------------------------------------------------------------------ Build or buy: "Buy it" saves what it says
+
+def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_build_cost(client, seeded, monkeypatch):
+    """Build or buy used to price a part's inputs at their market price even when the build
+    makes them itself, so a part looked dearer to build than it is: "Buy it" promised a
+    saving and the profit fell. Now making a part counts what the build really pays, and the
+    saving shown is exactly what the total cost drops by (and the profit rises by)."""
+    from app.db import utcnow
+    from app.models import MarketPrice
+    from app.services import mfg
+    from tests.test_manufacturing import GAS, GEL, HULL, PART, TRIT, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})   # a sale price: a profit to watch
+    # Plates bought at Jita buy for 1,500 each. Their gel sells for 1,000 a unit but costs
+    # far less to react here, so making 20 plates costs about 735 each, not about 2,170.
+    mfg.save_settings(seeded, {"item_sources": {str(PART): "buy"}})
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=1500.0, jita_sell=1650.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        return res, data
+    res, data = now()
+    step = {st.type_id: st for st in res.before.steps}
+    gel_made = step[GEL].materials[GAS] * res.price[GAS] + step[GEL].fee.total
+    plates = step[PART].materials[TRIT] * res.price[TRIT] + gel_made + step[PART].fee.total
+    old_way = (sum(q * res.price[m] for m, q in step[PART].materials.items()) + step[PART].fee.total) / 20
+    adv = {r["type_id"]: r for r in mfg.build_or_buy(seeded, res, data)}
+    assert adv[PART]["buy_each"] == 1500.0 and old_way > 1500.0 > plates / 20  # the old sum said "buy"; the real one says "build"
+    assert adv[PART]["build_all"] == pytest.approx(plates) and adv[PART]["build_each"] == pytest.approx(plates / 20)
+    assert adv[PART]["saves"] == pytest.approx(plates - 1500.0 * 20) and adv[PART]["saves"] < 0
+    assert adv[GEL]["units"] == step[GEL].units_needed == 35                   # what would be bought: the need, not what a run makes
+    page = client.get("/industry/build/plan").text
+    advice = page.split('id="bw-advice"')[1].split("</section>")[0]
+    assert "Building is cheaper" in advice and "Buy it</button>" not in advice and "parts made here at their own cost" in advice
+
+    # Every row: switch it to Buy and the cost moves by exactly what the row said.
+    for r in list(adv.values()):
+        before, _d = now()
+        client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "1"})
+        after, _d = now()
+        assert after.before.step_for(r["type_id"]) is None and after.before.buy[r["type_id"]] == r["units"]   # off the build, on the buy list
+        assert before.total_before - after.total_before == pytest.approx(r["saves"], abs=1.0)
+        assert after.profit - before.profit == pytest.approx(r["saves"], abs=1.0)
+        client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "0"})
+
+    # Cheap enough to beat the real build cost: now it is offered, and it saves what it says.
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=500.0, jita_sell=550.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    mfg.clear_caches()
+    res, data = now()
+    row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == PART)
+    assert row["saves"] == pytest.approx(plates - 500.0 * 20) and row["saves"] > 0
+    assert f'action="/industry/manufacturing/step/{PART}"' in client.get("/industry/build/plan").text
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    after, _d = now()
+    assert after.profit - res.profit == pytest.approx(row["saves"], abs=1.0)
+
+    # A part that is also on the build list in its own right: Buy switches both, so both count.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": GEL, "units": "400", "me": "0", "te": "0"})
+    res, data = now()
+    row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == GEL)
+    assert row["units"] == 435                                                 # 35 for the plates and the 400 listed
+    client.post(f"/industry/manufacturing/step/{GEL}", data={"csrf": csrf, "buy": "1"})
+    after, _d = now()
+    assert after.before.buy[GEL] == 435 and res.total_before - after.total_before == pytest.approx(row["saves"], abs=1.0)

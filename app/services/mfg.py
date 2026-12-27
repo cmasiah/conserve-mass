@@ -1915,30 +1915,64 @@ def what_ifs(db: Session, data: dict) -> list[dict]:
 
 
 def build_or_buy(db: Session, res: Result, data: dict, limit: int = 12) -> list[dict]:
-    """For each part the build makes: what a unit costs to build here (its materials at
-    this build's prices plus the job fee) against what it would cost bought the way you buy
-    that kind of item, for the amount needed. Rows where buying is cheaper come first, by
-    what it saves; then the closest calls. {type_id, name, units, build_each, buy_each,
+    """For each part the build makes: what it costs to make the amount this build needs
+    against buying that amount the way you buy that kind of item. Making it counts what the
+    build really pays: bought materials at this build's prices, materials the build makes
+    itself at what THEY cost to make (not at their market price: the build does not buy
+    them), the job fees all the way down, and copies you pay for. So "saves" is what the
+    build's total cost drops by when the part is switched to Buy, and the profit rises by
+    the same amount. Rows where buying is cheaper come first, by what it saves; then the
+    closest calls. {type_id, name, units (needed), build_each, buy_each, build_all, buy_all,
     saves (ISK by buying; negative: building is cheaper), source}. Build-list rows are not
     judged: you asked for those."""
     s = settings(db)
-    steps = [st for st in res.before.steps if st.row is None and st.runs]
+    by = {st.type_id: st for st in res.before.steps if st.row is None}      # the step that feeds other jobs
+    for st in res.before.steps:
+        by.setdefault(st.type_id, st)                                       # (a build-list row, when nothing else makes it)
+    steps = [st for st in res.before.steps if st.row is None and st.runs and st.units_needed]
     if not steps:
         return []
-    made = {st.type_id: st.runs * st.recipe.units_per_run for st in steps}
+    need = {st.type_id: st.units_needed for st in steps}
     hub = (res.hubs or {}).get("manufacturing")
-    ids = set(made)
+    ids = set(need)
     price, detail = supply.material_prices(db, ids, s, hub.name if hub is not None else s["build_hub"],
-                                           adjusted_prices(db, ids), dict(made))
+                                           adjusted_prices(db, ids), dict(need))
+    whole: dict[int, float] = {}
+
+    def step_cost(st, above: tuple = ()) -> float:
+        """Everything the build pays for one step: fees, paid copies, and its materials."""
+        isk = st.fee.total if st.fee else 0.0
+        if not st.bpo and st.recipe.activity == "manufacturing":
+            isk += st.runs * (res.bpc_each.get(st.type_id) or 0)
+        for m, q in st.materials.items():
+            sub = by.get(m)
+            if sub is not None and sub is not st and sub.units_needed and m not in above and m != st.type_id:
+                isk += cost(m, above + (st.type_id,)) * min(1.0, q / sub.units_needed)   # its share of a part made here
+            else:
+                isk += q * res.price.get(m, 0)
+        return isk
+
+    def cost(t: int, above: tuple = ()) -> float:
+        """Everything the build pays to make what its jobs need of t."""
+        if t not in whole:
+            whole[t] = step_cost(by[t], above)
+        return whole[t]
+    # A part that is also on the build list in its own right: Buy switches both, so both count.
+    listed: dict[int, list] = {}
+    for st in res.before.steps:
+        if st.row is not None and st.runs and st.units_needed:
+            listed.setdefault(st.type_id, []).append(st)
     rows = []
     for st in steps:
-        units = made[st.type_id]
+        also = listed.get(st.type_id) or []
+        units = need[st.type_id] + sum(x.units_needed for x in also)
         buy_each = price.get(st.type_id) or 0.0
-        if not units or not buy_each or str((detail.get(st.type_id) or {}).get("short") or "").startswith("CCP avg"):
+        if not buy_each or str((detail.get(st.type_id) or {}).get("short") or "").startswith("CCP avg"):
             continue                                   # no real market price: nothing to compare with
-        build_each = (sum(q * res.price.get(m, 0) for m, q in st.materials.items()) + (st.fee.total if st.fee else 0.0)) / units
+        build_all = cost(st.type_id) + sum(step_cost(x) for x in also)
         rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "units": units,
-                     "build_each": build_each, "buy_each": buy_each, "saves": (build_each - buy_each) * units,
+                     "build_each": build_all / units, "buy_each": buy_each, "build_all": build_all,
+                     "buy_all": buy_each * units, "saves": build_all - buy_each * units,
                      "source": (detail.get(st.type_id) or {}).get("short") or ""})
     rows.sort(key=lambda r: -r["saves"])
     return rows[:limit]

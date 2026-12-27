@@ -26,5 +26,7 @@
     const name = document.createElement('b');
     name.textContent = e.target.dataset.name || '';
     who.replaceChildren(img, name);
+    const to = document.getElementById('ask-to');          // empty means "to the character asking": say who that is
+    if (to) to.placeholder = e.target.dataset.name || '';
   });
 })();

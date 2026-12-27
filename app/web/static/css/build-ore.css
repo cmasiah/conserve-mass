@@ -29,9 +29,64 @@
 
 /* Projects and bulk add; the extra % presets; small switches in a step's head. */
 .ore-hud .bw-projects { margin-bottom: .9rem; }
-.ore-hud .bw-proj { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: .6rem; }
-.ore-hud .bw-proj-c { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-content: flex-start; align-items: center; }
-.ore-hud .bw-paste { width: 100%; min-height: 5rem; resize: vertical; font-family: "JetBrains Mono", monospace; font-size: .8rem; }
+.ore-hud .bw-projects > summary .hv-pill { margin-left: .5rem; vertical-align: middle; }
+/* The Projects drawer: three parts, each under its own head with a line above it. The list
+   as it stands, every saved project in a table, then the paste box. */
+.ore-hud .bw-pj { display: grid; gap: 1.1rem; margin-top: .7rem; }
+.ore-hud .bw-pj > section { display: grid; gap: .6rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.ore-hud .bw-pj .pl-th { margin: 0; gap: .6rem; }
+.ore-hud .bw-pj .pl-th h3 { margin: 0; font-size: .82rem; letter-spacing: .14em; color: var(--steel); }
+.ore-hud .bw-pj-holds { display: flex; flex-wrap: wrap; gap: .35rem; }
+.ore-hud .bw-pj-acts { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; }
+.ore-hud .bw-pj-new input { width: 15rem; }
+.ore-hud .bw-pj-new .ore-chip.is-ask { border-color: var(--amber); color: var(--amber); }
+.ore-hud .bw-pj-saved .ore-t td { vertical-align: middle; }
+.ore-hud .bw-pj-n { color: var(--bone); font-weight: 600; }
+.ore-hud .bw-pj-h { max-width: 0; width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .bw-pj-row, .ore-hud .bw-pj-saved td:nth-child(3) { white-space: nowrap; }
+.ore-hud .bw-pj-row .pl-inline { margin-left: .35rem; }
+.ore-hud .bw-pj-saved tr.is-now td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+.ore-hud .bw-pj-paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
+.ore-hud .bw-paste { width: 100%; min-height: 4.2rem; resize: vertical; font-family: "JetBrains Mono", monospace; font-size: .8rem; }
+@media (max-width: 900px) { .ore-hud .bw-pj-paste { grid-template-columns: 1fr; } .ore-hud .bw-pj-h { width: auto; max-width: 14rem; } }
+
+/* Blueprints already covered: a green bar across the panel with chevrons in the middle. It
+   says how many there are; opening it drops the table down, row by row. */
+.ore-hud .bw-have { margin-top: .9rem; interpolate-size: allow-keywords; }
+.ore-hud .bw-have > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: .9rem; color: var(--green); }
+.ore-hud .bw-have > summary::-webkit-details-marker { display: none; }
+.ore-hud .bw-have > summary::before, .ore-hud .bw-have > summary::after { content: ""; flex: 1 1 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(16, 185, 129, .55)); transition: background .2s; }
+.ore-hud .bw-have > summary::after { background: linear-gradient(270deg, transparent, rgba(16, 185, 129, .55)); }
+.ore-hud .bw-have-bar { display: inline-flex; align-items: center; gap: .75rem; padding: .42rem 1rem; border: 1px solid rgba(16, 185, 129, .45);
+  background: rgba(16, 185, 129, .07); border-radius: 2px; font-size: .92rem; transition: background .18s, border-color .18s, box-shadow .18s; }
+.ore-hud .bw-have > summary:hover .bw-have-bar, .ore-hud .bw-have > summary:focus-visible .bw-have-bar { background: rgba(16, 185, 129, .15);
+  border-color: var(--green); box-shadow: 0 0 0 1px rgba(16, 185, 129, .25), 0 6px 18px -8px rgba(16, 185, 129, .7); }
+.ore-hud .bw-have > summary:focus-visible { outline: none; }
+.ore-hud .bw-have-t b { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
+.ore-hud .bw-chev { width: .5rem; height: .5rem; border-right: 2px solid var(--green); border-bottom: 2px solid var(--green);
+  transform: translateY(-.14rem) rotate(45deg); transition: transform .32s cubic-bezier(.2, .8, .2, 1); animation: bw-chev-nod 2.6s ease-in-out infinite; }
+.ore-hud .bw-have[open] .bw-chev { transform: translateY(.1rem) rotate(-135deg); animation: none; }
+@keyframes bw-chev-nod { 0%, 70%, 100% { translate: 0 0; opacity: .75; } 82% { translate: 0 .2rem; opacity: 1; } }
+.ore-hud .bw-have::details-content { block-size: 0; overflow: clip; transition: block-size .38s cubic-bezier(.2, .8, .2, 1), content-visibility .38s allow-discrete; }
+.ore-hud .bw-have[open]::details-content { block-size: auto; }
+.ore-hud .bw-have-drop { margin-top: .7rem; border-top: 1px solid rgba(16, 185, 129, .3); }
+.ore-hud .bw-have[open] .bw-have-drop { animation: bw-have-line .5s ease-out; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr { animation: bw-have-row .34s cubic-bezier(.2, .8, .2, 1) backwards; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(2) { animation-delay: .03s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(3) { animation-delay: .06s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(4) { animation-delay: .09s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(5) { animation-delay: .12s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(6) { animation-delay: .15s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(7) { animation-delay: .18s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(8) { animation-delay: .21s; }
+.ore-hud .bw-have[open] .bw-have-drop tbody tr:nth-child(n+9) { animation-delay: .24s; }
+@keyframes bw-have-row { from { opacity: 0; transform: translateY(-.5rem); } }
+@keyframes bw-have-line { from { border-top-color: var(--green); box-shadow: 0 -1px 12px 0 rgba(16, 185, 129, .6); } to { box-shadow: 0 -1px 12px 0 rgba(16, 185, 129, 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .ore-hud .bw-chev, .ore-hud .bw-have[open] .bw-have-drop, .ore-hud .bw-have[open] .bw-have-drop tbody tr { animation: none; }
+  .ore-hud .bw-have::details-content, .ore-hud .bw-chev { transition: none; }
+}
 .ore-hud .bw-pct { display: inline-flex; align-items: center; gap: .25rem; }
 .ore-hud .bw-pct .ore-chip[aria-pressed="true"] { background: var(--amber); color: #0b0c0f; border-color: var(--amber); }
 .ore-hud .bw-pct input { width: 3.6rem; }
@@ -39,7 +94,6 @@
 .ore-hud .bw-bar i { display: block; height: 100%; }
 .ore-hud .bw-whatif tr.is-now td { color: var(--bone); }
 .ore-hud .bw-whatif tr.is-now td:first-child { border-left: 2px solid var(--amber); }
-@media (max-width: 1100px) { .ore-hud .bw-proj { grid-template-columns: 1fr; } }
 
 /* Overview: the task list. Kind, what, size and value, then Done / Clear. */
 .ore-hud .pl-g.bw-task { grid-template-columns: 6.2rem minmax(0, 1fr) auto auto; }
@@ -98,6 +152,7 @@
 /* Ask the Orchard: the pop-up that says who asks and where the copies go */
 .ore-hud.bw-ask { width: min(460px, 94vw); }
 .ore-hud .bw-ask-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .7rem 0 0; }
+.ore-hud .bw-ask-row .k-l { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; }
 .ore-hud .bw-ask-who { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .ore-hud .bw-ask-who img, .ore-hud .bw-ask-c img { border-radius: 50%; flex: none; }
 .ore-hud .bw-ask-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
