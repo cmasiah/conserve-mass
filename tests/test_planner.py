@@ -589,32 +589,85 @@ def test_a_job_starts_when_its_own_inputs_are_ready_not_when_the_whole_level_is(
                 assert sum(1 for o in js if o["start"] < j["end"] and o["end"] > j["start"]) <= cap
 
 
-def test_a_tile_never_looks_short_when_nothing_is_left_to_buy(client, seeded, monkeypatch):
-    """Need is for the whole build as if nothing were on hand. With the parts already in
-    stock, the minerals those parts would have taken are not needed at all: the tile's bar is
-    full, its card says how much is already covered, and it agrees with the shopping list."""
-    from app.models import Asset, AssetWatch
-    from app.services import mfg
+def _build_tiles(page):
+    """The Build tab's tree as it is drawn: {tile key: {state, says, says_part, bar, card}}."""
+    import html
+    out = {}
+    for m in re.finditer(r'<div class="pl-tile k-\w+ s-(\w+)[^"]*" data-tile="([^"]+)"[^>]*?data-says="([^"]*)" data-says-part="([^"]*)"'
+                         r"[^>]*?data-tip-rows='([^']*)'>(.*?)</div>", page, re.S):
+        bar = re.findall(r'class="m-(?:stock|jobs)" style="width:([\d.]+)%"', m.group(6))
+        out[m.group(2)] = {"state": m.group(1), "says": html.unescape(m.group(3)), "says_part": html.unescape(m.group(4)),
+                           "card": json.loads(html.unescape(m.group(5))), "bar": [float(x) for x in bar]}
+    return out
+
+
+def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monkeypatch):
+    """The Plan tab's tree and the Build tab's tree are drawn from one model: the same words,
+    bar and hover card for every item, running jobs included. Need is for the whole build as
+    if nothing were on hand; with parts already in stock, the minerals those parts would have
+    taken are never needed, so the bar is full and the card says how much is already covered."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import Asset, AssetWatch, IndustryJob
+    from app.services import mfg, planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     S = 1_035_000_000_001
     seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
-    seeded.add_all([Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=500, location_id=S, site_id=S),
+    seeded.add_all([Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=12, location_id=S, site_id=S),
                     Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=2000, location_id=S, site_id=S)])
+    now = utcnow()
+    seeded.add(IndustryJob(job_id=9, owner_type="character", owner_id=1, installer_id=1, activity_id=1,
+                           blueprint_type_id=PART + 1000, product_type_id=PART, runs=8, status="active",
+                           start_date=now, end_date=now + timedelta(days=1)))
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    page = client.get("/industry/planner/plan").text
-    trit = next(t for t in _model(page)["tiles"].values() if t["id"] == TRIT)
-    # the whole build takes 2,752 (the hull's 1,898 and the plates' 854); the plates are made, so only 1,898 is used
+    plan_page, build_page = client.get("/industry/planner/plan").text, client.get("/industry/planner").text
+    model = _model(plan_page)["tiles"]
+    # The plates: 20 needed, 12 in stock, 8 in a running job, none left to make.
+    part = next(t for t in model.values() if t["id"] == PART)
+    assert (part["qty"], part["have"], part["used"], part["coming"], part["short"]) == (20, 12, 12, 8, 0)
+    assert (part["state"], part["says"], part["bar"], part["covered"]) == ("jobs", "Building", [60.0, 40.0], 0)
+    assert ["Building", "8", "running jobs"] in part["card"]
+    # Tritanium: the whole build takes 2,752 (the hull's 1,898 and the plates' 854). The plates
+    # are made or being made, so only the hull's 1,898 is used and 854 is never needed.
+    trit = next(t for t in model.values() if t["id"] == TRIT)
     assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
     assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
-    assert trit["qty"] - trit["short"] - trit["coming"] - trit["used"] == 854          # already covered: the plates exist
+    assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
+    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "by parts made or in stock"],
+                                ["In stock", "2,000", "uses 1,898"]]
+    # Something really short says how much, and its bar stops there.
+    seeded.get(Asset, 2).quantity = 1000
+    seeded.commit()
+    plan_page, build_page = client.get("/industry/planner/plan").text, client.get("/industry/planner").text
+    model = _model(plan_page)["tiles"]
+    trit = next(t for t in model.values() if t["id"] == TRIT)
+    assert (trit["short"], trit["state"], trit["says"], trit["says_part"]) == (898, "buy", "Buy 898", "To buy")
+    assert trit["bar"] == [round((2752 - 898) * 100 / 2752, 2), 0.0] and trit["covered"] == 854
+    # The Build tab's tree shows exactly that, tile for tile.
+    drawn = _build_tiles(build_page)
+    assert set(drawn) == set(model) and len(drawn) >= 4
+    for key, t in model.items():
+        d = drawn[key]
+        assert (d["state"], d["says"], d["says_part"], d["card"]) == (t["state"], t["says"], t["says_part"], t["card"]), t["name"]
+        assert d["bar"] == ([] if t["kind"] == "final" else t["bar"]), t["name"]
+    assert planner.says(dict(model[str(TRIT)]))["card"] == trit["card"]            # one function decides it
+    # On the face of a tile big numbers are shortened the same way everywhere; the card keeps them exact.
+    assert [planner.amount(x) for x in (865, 99_999, 275_595, 34_757_799, 119_223_949, 2_100_000_000)] == \
+        ["865", "99,999", "275.6K", "34.8M", "119.2M", "2.1B"]
+    assert planner.says({"kind": "buy", "qty": 119_223_949, "have": 0, "short": 34_757_799, "price": 1.0})["says"] == "Buy 34.8M"
+    assert trit["face"] == "2,752" and '<b data-q>2,752</b> <i data-s>Buy 898</i>' in build_page
+    for f in ("plan.js", "planner.js"):
+        assert "if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;" in Path("app/web/static/" + f).read_text()
     js = Path("app/web/static/plan.js").read_text()
-    assert "t.qty - t.short - t.coming - (t.used || 0)" in js and "'Already covered'" in js
-    assert "(t.qty - t.short - t.coming) * 100 / t.qty" in js                          # the bar: full unless something is left to do
-    # The tree's hover cards open upward, so the parts under a tile stay in view.
-    assert 'id="pn-tree"' in page and 'data-tip-side="top"' in page
+    assert "t.qty - t.short" not in js and "t.bar" in js and "t.card" in js        # the Plan tab draws the model, no sums of its own
+    # Hover cards on both trees open upward, so the parts under a tile stay in view; Bought is centred.
+    assert 'id="pn-tree" data-csrf=' in plan_page and plan_page.count('data-tip-side="top"') == 1
+    assert 'id="pl-tree" data-tip-side="top"' in build_page
     tips = Path("app/web/static/tips.js").read_text()
     assert "side === 'top'" in tips and '[data-tip-side="top"]' in tips
+    css = Path("app/web/static/css/planner-ore.css").read_text()
+    assert ".pl-level.is-buys { border-top: 0; }" in css and "flex-start" not in css.split(".pl-level.is-buys")[1].split("\n")[0]
     assert ".pn-sub .pn-row" not in Path("app/web/static/css/plan-ore.css").read_text()   # opened rows are centred like the rest

@@ -32,12 +32,6 @@
 .ore-hud .pn-pop-b .ore-check { text-transform: none; letter-spacing: 0; font: 400 .9rem inherit; color: var(--bone); overflow-wrap: anywhere; }
 
 /* Tree head */
-.ore-hud .pn-legend { display: flex; align-items: center; gap: .35rem; margin-left: auto; color: var(--steel); font-size: .8rem; white-space: nowrap; }
-.ore-hud .pn-k { display: inline-block; width: .6rem; height: .6rem; margin-left: .6rem; border-radius: 1px; background: #3a3e47; }
-.ore-hud .pn-k.s-stock { background: var(--green); }
-.ore-hud .pn-k.s-jobs { background: #60a5fa; }
-.ore-hud .pn-k.s-buy { background: var(--amber); }
-.ore-hud .pn-k.s-set { width: .45rem; height: .45rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .pn-foot { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .85rem; }
 .ore-hud .pn-foot .ore-preset { margin-left: auto; text-decoration: none; }
 
@@ -87,9 +81,6 @@
 /* how far it is covered: stock, then what running jobs will add */
 .ore-hud .pn-m { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; background: #20232a; }
 .ore-hud .pn-m i { display: block; height: 100%; }
-.ore-hud .pn-m .m-stock { background: var(--green); }
-.ore-hud .pn-m .m-jobs { background: #60a5fa; animation: pn-breathe 3.2s ease-in-out infinite; }
-@keyframes pn-breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 /* set by you */
 .ore-hud .pn-tile.is-set::after { content: ""; position: absolute; top: .4rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .pn-dots { position: absolute; right: 0; bottom: 3px; width: 1.5rem; height: 1.6rem; padding: 0; border: 0 !important; border-radius: 0 !important; background: none !important;
@@ -133,5 +124,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ore-hud .pn-sub { transition: none; }
-  .ore-hud .pn-m .m-jobs { animation: none; opacity: .8; }
 }

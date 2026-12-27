@@ -149,6 +149,62 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
                                                       for t in finals]}
 
 
+def amount(n: float) -> str:
+    """A number for the face of a tile: exact up to 99,999, then short (275.6K, 119.2M) so
+    the amount and what is left to do both fit. The hover card always has the exact number.
+    The same rule is in plan.js and planner.js (amt)."""
+    n = float(n)
+    for div, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(n) >= max(div, 1e5):
+            return f"{n / div:.1f}{unit}"
+    return f"{round(n):,}"
+
+
+def says(t: dict) -> dict:
+    """What a tree tile says about its item, worked out once so that every tree (the Plan
+    tab's and the Build tab's) shows the same thing. t: a tile with kind, act, qty, have,
+    used, coming, short, price, src and, when known, fountain {top, listed, saves}, at, moved.
+
+    covered: units of the whole-build need that are never needed, because the parts this
+      item goes into are already made or in stock.
+    state: stock (nothing left to do) | jobs (the rest is in running jobs) | buy | todo.
+    face: the amount on the tile (see amount).
+    says / says_part: the words beside the amount, for the whole build ("Build 20") and for
+      one product's part of it ("To build").
+    bar: [stock %, jobs %]: what needs nothing more, then what is being built; the gap is
+      exactly what is still to buy or make.
+    card: the hover card's rows [[label, value, note], ...]."""
+    from app.utils import fmt_isk
+    final = t["kind"] == "final"
+    qty, short, coming, used, have = t["qty"], t["short"], t.get("coming", 0), t.get("used", 0), t["have"]
+    covered = 0 if final else max(0, qty - short - coming - used)
+    verb = "buy" if t["kind"] == "buy" else "react" if t.get("act") == "reaction" else "build"
+    if not short:
+        state, whole = ("stock", "Done") if final else ("jobs", "Building") if coming else ("stock", "In stock")
+        part = whole
+    else:
+        state = "buy" if verb == "buy" else "todo"
+        whole, part = f"{verb.capitalize()} {amount(short)}", f"To {verb}"
+    jobs = min(100.0, coming * 100 / qty) if qty else 0.0
+    stock = max(0.0, min(100.0 - jobs, (qty - short - coming) * 100 / qty)) if qty and not final else 0.0
+    rows = [["Need", f"{qty:,}", "whole build"]]
+    if covered:
+        rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
+    rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
+             ["Building", f"{coming:,}", "running jobs"],
+             ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
+             ["Price each", fmt_isk(t.get("price") or 0), t.get("src") or ""]]
+    f = t.get("fountain")
+    if f and f.get("top"):
+        rows.append(["Fountain market", fmt_isk(f["top"]),
+                     f"saves {fmt_isk(f['saves'])}" if (f.get("saves") or 0) >= 1 else f"{f.get('listed', 0):,} listed"])
+    if t.get("at"):
+        rows.append(["Reacted in" if t.get("act") == "reaction" else "Built in", t["at"],
+                     "your choice" if t.get("moved") else "automatic"])
+    return {"covered": covered, "state": state, "face": amount(qty), "says": whole, "says_part": part,
+            "bar": [round(stock, 2), round(jobs, 2)], "card": rows}
+
+
 def _still_short(res: mfg.Result) -> dict[int, int]:
     """Per item: what is still to make (units) or buy, after stock and running jobs."""
     out = dict(res.plan.buy)

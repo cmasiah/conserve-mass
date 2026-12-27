@@ -30,9 +30,17 @@
   const csrf = tree.dataset.csrf;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const n = v => Math.round(v).toLocaleString('en-US');
+  // A tile's amount: exact up to 99,999, then short (275.6K, 119.2M); the hover card has the
+  // exact number. The same rule as planner.amount on the server.
+  const amt = v => {
+    for (const [d, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;
+    return Math.round(v).toLocaleString('en-US');
+  };
+  // ISK the way every other page writes it (fmt_isk): 1.20M, 15.50K, 1,234
   const isk = v => {
-    const a = Math.abs(v);
-    return a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(1) + 'k' : v.toFixed(a < 100 ? 2 : 0);
+    const a = Math.abs(v), two = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    for (const [d, u] of [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (a >= d) return (v / d).toLocaleString('en-US', two) + u;
+    return Math.round(v).toLocaleString('en-US');
   };
   // How well typed letters match a name: the whole text at the start, at a word start,
   // anywhere, or just the letters in order (0 = no match). Nothing typed matches everything.
@@ -57,30 +65,14 @@
   // ---- what a tile says
   // The amount still short is for the whole build, so it is only printed beside a whole-build
   // amount; beside one product's part of an item the tile says what is left to do in words.
-  const state = (t, whole) => {
-    const verb = t.kind === 'buy' && t.kind !== 'final' ? 'buy' : t.act === 'reaction' ? 'react' : 'build';
-    if (!t.short) return t.kind === 'final' ? ['stock', 'Done'] : t.coming ? ['jobs', 'Building'] : ['stock', 'In stock'];
-    const text = whole ? verb[0].toUpperCase() + verb.slice(1) + ' ' + n(t.short) : 'To ' + verb;
-    return [verb === 'buy' ? 'buy' : 'todo', text];
-  };
+  // What a tile says comes from the model (planner.says), the same for the Build tab's tree.
+  const state = (t, whole) => [t.state, whole ? t.says : t.says_part];
   const isSet = t => !!(t.set_buy || t.picked || t.moved || (t.own && !t.fixed));
-  // Need is for the whole build as if nothing were on hand. When the parts an item goes into
-  // are already made or in stock, some of it is never needed: that part counts as covered.
-  const covered = t => t.kind === 'final' ? 0 : Math.max(0, t.qty - t.short - t.coming - (t.used || 0));
+  const covered = t => t.covered || 0;
 
   function tile(key, path, qty) {
     const t = T[key], [cls, text] = state(t, qty === t.qty);
-    // the bar is what needs nothing more done (stock used, and what finished parts make needless),
-    // then running jobs; the gap is exactly what is still to buy or make
-    const jobs = t.qty ? Math.min(100, t.coming * 100 / t.qty) : 0;
-    const stock = t.qty ? Math.max(0, Math.min(100 - jobs, (t.qty - t.short - t.coming) * 100 / t.qty)) : 0;
-    const cov = covered(t);
-    const rows = [['Need', n(t.qty), 'whole build']];
-    if (cov) rows.push(['Already covered', n(cov), 'by parts made or in stock']);
-    rows.push(['In stock', n(t.have), (t.used || 0) < t.have ? 'uses ' + n(t.used || 0) : ''], ['Building', n(t.coming), 'running jobs'],
-              ['Still short', n(t.short), t.kind === 'buy' ? 'to buy' : 'to make'], ['Price each', isk(t.price), t.src]);
-    if (t.fountain && t.fountain.top) rows.push(['Fountain market', isk(t.fountain.top), t.fountain.saves >= 1 ? 'saves ' + isk(t.fountain.saves) : n(t.fountain.listed) + ' listed']);
-    if (t.at) rows.push([t.act === 'reaction' ? 'Reacted in' : 'Built in', t.at, t.moved ? 'your choice' : 'automatic']);
+    const [stock, jobs] = t.bar, rows = t.card;
     const el = document.createElement('div');
     el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${st.open.has(path) ? ' is-open' : ''}`;
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
@@ -89,7 +81,7 @@
     el.innerHTML = `<img class="ore-ic" src="/img/types/${t.id}/icon?size=64" width="32" height="32" alt="" loading="lazy" data-img-broken="hide">
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
-      <span class="pn-l num"><b>${n(qty)}</b><span class="pn-s">${esc(text)}</span></span>
+      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s">${esc(text)}</span></span>
       ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs" style="width:${jobs}%"></i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     return el;

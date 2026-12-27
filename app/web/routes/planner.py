@@ -136,7 +136,7 @@ def _build_page(loop, request: Request, db: Session):
         rec = mfg.recipes(db)
         ctx["res"] = res
         ctx["ladder"] = planner.ladder(res, data)
-        ctx["tree"] = planner.merged_tree(res, data, rec)
+        tree = ctx["tree"] = planner.merged_tree(res, data, rec)
         slots = mfg_slots.plan_slots(
             db, res.plan, res.names, set(data.get("slot_off") or []),
             {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
@@ -168,6 +168,12 @@ def _build_page(loop, request: Request, db: Session):
              for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
             key=lambda r: (not r["worth"], -r["save"]))[:12]
         ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
+        # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
+        hub_cmp = {c["type_id"]: c for c in cmp_rows}
+        model = _plan_model(db, s, res, data, rec, _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s)),
+                            hub_cmp, tree)
+        for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
+            t["m"] = model["tiles"][t["key"]]
         ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
                         for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
         ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
@@ -191,10 +197,12 @@ async def plan_page(request: Request, db: Session = Depends(get_db)):
     return await run_in_threadpool(_plan_page, loop, request, db)
 
 
-def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict) -> dict:
-    """What the Plan tree is drawn from: every item once (planner.merged_tree), with what
-    each one takes of its inputs, where it stands, and the choices that can be set on it."""
-    tree = planner.merged_tree(res, data, rec)
+def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict,
+                tree: dict | None = None) -> dict:
+    """What the trees are drawn from: every item once (planner.merged_tree), with what
+    each one takes of its inputs, where it stands (planner.says: the same words, bar and
+    hover card on the Plan tab and the Build tab), and the choices that can be set on it."""
+    tree = tree or planner.merged_tree(res, data, rec)
     takes: dict[str, dict[str, int]] = {}
     for st in res.before.steps:
         acc = takes.setdefault(f"f{st.type_id}" if st.row is not None else str(st.type_id), {})
@@ -241,6 +249,7 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
                       "haul": o["haul"], "net": o["net"], "m3": o["haul_m3"], "trips": o["haul_trips"],
                       "idx": mfg.cost_index(db, o["system_id"], act)[0]}
                      for o in (hub["options"] if hub else [])]}
+        tiles[t["key"]].update(planner.says(tiles[t["key"]]))
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
 
 
