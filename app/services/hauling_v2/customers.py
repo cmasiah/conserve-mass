@@ -60,9 +60,35 @@ def sender_of(c: Contract) -> tuple[str, int, str]:
     return "character", c.issuer_id, c.from_name
 
 
+def _kept_for_request(db: Session) -> bool:
+    """A page's own session with nothing unsaved: what is read once can be reused for every
+    contract on the page (see services/memo.py)."""
+    return bool(db.info.get("memo_on")) and not (db.new or db.dirty or db.deleted)
+
+
+def _groups_by_member(db: Session) -> dict[tuple[str, int], HaulCustomerGroup]:
+    """{(kind, id): group} for every member of every customer group, read once for the page
+    (two queries). The board looks a sender up for each of several hundred contracts; asking
+    the database each time was most of its time."""
+    from sqlalchemy.orm import selectinload
+
+    from app.services import memo
+
+    def load():
+        groups = db.scalars(select(HaulCustomerGroup).options(selectinload(HaulCustomerGroup.members))).all()
+        return {(m.kind, m.entity_id): g for g in groups for m in g.members}
+    return memo.remember(db, ("hv2", "groups-by-member"), load)
+
+
 def group_of(db: Session, kind: str, entity_id: int, corp_id: int | None = None) -> HaulCustomerGroup | None:
     """The customer group this sender belongs to: its own link, else (for a character) its
     corporation's."""
+    if _kept_for_request(db):
+        index = _groups_by_member(db)
+        group = index.get((kind, entity_id))
+        if group is None and kind == "character" and corp_id:
+            group = index.get(("corporation", corp_id))
+        return group
     row = db.scalar(select(HaulGroupMember).where(HaulGroupMember.kind == kind,
                                                   HaulGroupMember.entity_id == entity_id))
     if row is None and kind == "character" and corp_id:
@@ -75,11 +101,22 @@ def group_of(db: Session, kind: str, entity_id: int, corp_id: int | None = None)
 
 def our_alliances(db: Session) -> set[int]:
     """Alliances that are served. Unless set by hand: the alliance of the owner's own
-    characters in the home corporation."""
+    characters in the home corporation. Read once for a page (the result is not to be changed)."""
+    from app.services import memo
+    return memo.remember(db, ("hv2", "our-alliances"), lambda: _our_alliances(db))
+
+
+def _home_corp_id(db: Session) -> int | None:
+    from app.services import memo
+    return memo.remember(db, ("hv2", "home-corp"), lambda: db.scalar(
+        select(Corporation.corporation_id).where(Corporation.is_home.is_(True))))
+
+
+def _our_alliances(db: Session) -> set[int]:
     saved = {int(a) for a in (_json(db, ALLIANCES_KEY, []) or [])}
     if saved:
         return saved
-    home = db.scalar(select(Corporation.corporation_id).where(Corporation.is_home.is_(True)))
+    home = _home_corp_id(db)
     q = select(Character.alliance_id).where(Character.alliance_id.is_not(None))
     if home:
         q = q.where(Character.corporation_id == home)
@@ -104,7 +141,7 @@ def in_alliance(db: Session, corp_id: int | None) -> bool | None:
     """True / False, or None while the sender's alliance is still unknown."""
     ally = alliance_of_corp(db, corp_id)
     if ally is None:
-        home = db.scalar(select(Corporation.corporation_id).where(Corporation.is_home.is_(True)))
+        home = _home_corp_id(db)
         return True if corp_id and corp_id == home else None
     return ally in our_alliances(db)
 
@@ -236,7 +273,15 @@ def profile_of(db: Session, c: Contract, legacy_allowed: set[str] | None = None)
 
 def _group_is_cherry(db: Session, group: HaulCustomerGroup) -> bool:
     """Alts and alt corps linked to a Cherry member get Cherry prices: true when any member
-    of the group is a Cherry corporation, or a character known to be in one."""
+    of the group is a Cherry corporation, or a character known to be in one. Worked out once
+    for a page: a group's contracts all ask the same thing."""
+    from app.services import memo
+    if group.id is None:
+        return _is_cherry_group(db, group)
+    return memo.remember(db, ("hv2", "cherry-group", group.id), lambda: _is_cherry_group(db, group))
+
+
+def _is_cherry_group(db: Session, group: HaulCustomerGroup) -> bool:
     for m in group.members:
         if m.kind == "corporation" and is_cherry(db, m.entity_id, m.name):
             return True

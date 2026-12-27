@@ -1029,3 +1029,47 @@ def test_an_untitled_job_goes_where_its_sender_asked_a_quote_to(center, client):
     assert job.dest_system_id == 1 and bulk.destination_why(db, job) == bulk.DEST_TITLE
     job.dest_system_id, job.dest_override = 4, True
     assert bulk.destination_why(db, job) == bulk.DEST_YOU
+
+
+def test_the_board_reads_the_customer_groups_once_however_many_contracts_there_are(client, center):
+    """The board looks up who sent each contract of the last weeks. It asked the database for
+    the sender's group, alliance and Cherry standing once per contract (316 statements for 67
+    contracts); they are now read once for the page. Every sender still gets exactly the
+    profile the plain lookup gives."""
+    from app.db import SessionLocal
+    from app.models import Contract
+    from sqlalchemy import select
+    db, _job = center
+    g = customers.create_group(db)
+    customers.link(db, g, "corporation", 5001, "Alt Corp")                 # every character of 5001, through its corp
+    g.tier, g.trusted = pricing.TIER_INITIATIVE, True
+    for i in range(60):
+        _contract(db, 7000 + i, issuer=9101 + (i % 7), name=f"Cust {i % 7}", corp=5001 + (i % 4),
+                  volume=50_000.0 + i * 1000, reward=30 * M + i * 1e5, collateral=1e9)
+    db.commit()
+
+    def statements():
+        r = client.get("/hauling-v2")
+        assert r.status_code == 200
+        return int(re.search(r'db;dur=[\d.]+;desc="(\d+) statements"', r.headers["server-timing"]).group(1))
+    many = statements()
+    assert many < 150
+    for i in range(60):
+        _contract(db, 8000 + i, issuer=9101 + (i % 7), name=f"Cust {i % 7}", corp=5001 + (i % 4),
+                  volume=50_000.0, reward=30 * M, collateral=1e9)
+    db.commit()
+    assert statements() - many < 25                                        # sixty more contracts, hardly a statement more
+
+    page = SessionLocal()
+    page.info["memo_on"] = True                                            # as a page's own session is
+    try:
+        ids = list(db.scalars(select(Contract.contract_id)))
+        assert len(ids) > 120
+        for cid in ids:
+            plain = customers.profile_of(db, db.get(Contract, cid))
+            kept = customers.profile_of(page, page.get(Contract, cid))
+            assert kept == plain, cid
+        tiers = {customers.profile_of(page, page.get(Contract, cid)).tier for cid in ids}
+        assert pricing.TIER_INITIATIVE in tiers and len(tiers) > 1          # the corp's group reached its characters
+    finally:
+        page.close()

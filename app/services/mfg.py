@@ -102,6 +102,7 @@ _CACHE: dict = {}
 def clear_caches() -> None:
     _CACHE.clear()
     _costed.clear()
+    _parts.clear()
     mfg_haul.clear_routes()
 
 
@@ -1144,9 +1145,10 @@ RESULT_KEEP = 12                   # builds kept (a draft, its unsplit twin, a 2
 class _Costed:
     """Costed builds by key, newest last. Thread-safe: pages render in worker threads."""
 
-    def __init__(self) -> None:
+    def __init__(self, keep: int = RESULT_KEEP) -> None:
         self._items: OrderedDict[tuple, tuple[float, bytes]] = OrderedDict()
         self._lock = threading.Lock()
+        self._keep = keep
         self.hits = self.misses = 0
 
     def get(self, key: tuple) -> "Result | None":
@@ -1170,7 +1172,7 @@ class _Costed:
         with self._lock:
             self._items[key] = (time.monotonic(), blob)
             self._items.move_to_end(key)
-            while len(self._items) > RESULT_KEEP:
+            while len(self._items) > self._keep:
                 self._items.popitem(last=False)
 
     def clear(self) -> None:
@@ -1179,6 +1181,9 @@ class _Costed:
 
 
 _costed = _Costed()
+# What a page works out FROM a costed build (the slot plan, the buy lists and hand-overs, the
+# hub comparison): kept by the same rules, a few parts for each of a few builds.
+_parts = _Costed(keep=60)
 
 
 def _digest(obj) -> str:
@@ -1202,6 +1207,33 @@ def _costed_once(db: Session, data: dict) -> "Result":
         if write_generation() == key[0]:            # nothing was written while it was worked out
             _costed.put(key, res)
     return res
+
+
+def build_key(db: Session, data: dict) -> tuple | None:
+    """What a costed build rests on, as _costed_once keys it: the database's write count, the
+    account, the settings and the build. None while this session holds changes that are not
+    committed yet (nothing is kept then)."""
+    if has_unsaved_writes(db):
+        return None
+    plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
+    return (write_generation(), owner.current(), _digest(settings(db)), _digest(plain))
+
+
+def kept_part(key: tuple | None, name: str, make):
+    """make()'s result, from the kept copy while nothing the build rests on has changed (see
+    build_key and RESULT_TTL). For the heavy parts of a page that are worked out from the
+    costed build and the database alone, such as the slot plan: every step of the Build page
+    asks for the same ones. The reader gets a copy of its own. make() must not depend on the
+    request, and may depend on the clock only as loosely as the costing does (a minute)."""
+    if key is None:
+        return make()
+    full = (name, *key)
+    got = _parts.get(full)
+    if got is None:
+        got = make()
+        if write_generation() == key[0]:            # nothing was written while it was worked out
+            _parts.put(full, got)
+    return got
 
 
 def compute(db: Session, data: dict, compare_split: bool = True) -> Result:

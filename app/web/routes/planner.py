@@ -193,30 +193,37 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
         ctx["ladder"] = planner.ladder(res, data)
         tree = ctx["tree"] = planner.merged_tree(res, data, rec)
         lap("tree")
-        slots = mfg_slots.plan_slots(
-            db, res.plan, res.names, set(data.get("slot_off") or []),
-            {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
-            reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
-            ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
+        # The heavy parts below rest on the costed build and the database alone, and every step
+        # of the Build page asks for the same ones: each is kept as the costing is (mfg.kept_part).
+        kept = mfg.build_key(db, data)
+
+        def slot_parts():
+            sl = mfg_slots.plan_slots(
+                db, res.plan, res.names, set(data.get("slot_off") or []),
+                {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
+                reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
+                ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
+            return sl, _slot_use(res, db), _waves(res, _build_order(res), sl), _job_sheet(res, sl)
+        slots, ctx["slot_use"], ctx["waves"], ctx["job_sheet"] = mfg.kept_part(kept, "slots", slot_parts)
         ctx["slots"] = slots
-        ctx["slot_use"] = _slot_use(res, db)
-        ctx["waves"] = _waves(res, _build_order(res), slots)
-        ctx["job_sheet"] = _job_sheet(res, slots)
         lap("slots")
         pct = float(s.get("buy_buffer_pct", 15) or 0)
-        grp = supply.groups_for(db, set(res.plan.buy))
-        cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
-        worked = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t))) for t, n in res.plan.buy.items()}
-        buffered = typed_amounts(data, worked)                # an amount typed on the Buy step wins
+
+        def gate_parts():
+            grp = supply.groups_for(db, set(res.plan.buy))
+            cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
+            worked = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t))) for t, n in res.plan.buy.items()}
+            buffered = typed_amounts(data, worked)            # an amount typed on the Buy step wins
+            shop = _shop_sections(res, buffered, cat_of)
+            hand = mfg_handover.plan(db, res, slots)
+            return worked, buffered, shop, hand, _gate(res, hand, shop)
+        worked, buffered, shop, hand, ctx["gate"] = mfg.kept_part(kept, "gate", gate_parts)
         ctx["buy_worked"] = worked
         # What the extra % and the rounding really add to each item, against what the build needs.
         ctx["buy_extra"] = {t: {"need": n, "buy": buffered[t], "pct": (buffered[t] - n) / n * 100}
                             for t, n in res.plan.buy.items() if n > 0}
-        shop = _shop_sections(res, buffered, cat_of)
         ctx["buffer_pct"] = pct
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
-        hand = mfg_handover.plan(db, res, slots)
-        ctx["gate"] = _gate(res, hand, shop)
         # what the task list is kept in step with (the workspace's Overview ticks them off)
         ctx["_tasks"] = (buffered, sum((buffered[t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items()),
                          [dict(m, how=mfg_handover.how(m)) for m in hand["moves"]])
@@ -227,18 +234,20 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
             # Each made item priced in every hub, and the tiles of the tree: the Plan, Buy and
             # Build steps draw them. A page that does not is spared the work (about a third
             # of a big build's page).
-            flows = mfg.hub_flows(db, res, data)
-            cmp_rows = mfg.hub_compare(db, res, data, flows)
-            # Cheaper in another hub once the jump fuel to carry things there and back is paid;
-            # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
-            ctx["elsewhere"] = sorted(
-                [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
-                  "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
-                  "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
-                  "save": -o["net"], "worth": bool(c["best"])}
-                 for c in cmp_rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
-                key=lambda r: (not r["worth"], -r["save"]))[:12]
-            ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
+            def hub_parts():
+                flows = mfg.hub_flows(db, res, data)
+                rows = mfg.hub_compare(db, res, data, flows)
+                # Cheaper in another hub once the jump fuel to carry things there and back is paid;
+                # then the ones cheaper on fees alone whose haul eats the saving (shown, greyed).
+                elsewhere = sorted(
+                    [{"type_id": c["type_id"], "name": c["name"], "runs": c["runs"], "hub": o["name"],
+                      "system_id": o["system_id"], "jobs": -o["delta"], "fee_here": c["fee"], "fee_there": o["fee"],
+                      "mats": o["mat_delta"], "haul": o["haul"], "m3": o["haul_m3"], "trips": o["haul_trips"],
+                      "save": -o["net"], "worth": bool(c["best"])}
+                     for c in rows if not c["moved"] for o in [c["best"] or c["eaten"]] if o],
+                    key=lambda r: (not r["worth"], -r["save"]))[:12]
+                return rows, elsewhere, mfg.hub_plans(db, res, data, rows, flows)
+            cmp_rows, ctx["elsewhere"], ctx["hub_plans"] = mfg.kept_part(kept, "hubs", hub_parts)
             lap("hubs")
             # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
             hub_cmp = {c["type_id"]: c for c in cmp_rows}
