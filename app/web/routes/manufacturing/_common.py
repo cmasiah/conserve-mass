@@ -40,6 +40,10 @@ BASE = "/industry/manufacturing"
 def _back(request: Request, tab: str = "", anchor: str = "") -> RedirectResponse | JSONResponse:
     if request.headers.get("x-requested-with") == "fetch":
         return JSONResponse({"ok": True})
+    from app.web.routes.workspace import step_of
+    came = step_of(request.headers.get("referer") or "")
+    if came:                                   # saved from a step of the build workspace: back to it
+        return RedirectResponse(came, status_code=303)
     url = BASE + (f"?tab={tab}" if tab else "") + (f"#{anchor}" if anchor else "")
     return RedirectResponse(url, status_code=303)
 

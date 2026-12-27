@@ -1,0 +1,24 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+<details class="ore-drawer pl-targets" {{ 'open' if targets | selectattr('short') | list }}>
+  <summary>Stock to keep · {{ targets | length }}{% set tshort = targets | selectattr('short') | list | length %}{% if tshort %} <i class="hv-pill hv-pill-front">{{ tshort }} short</i>{% elif targets %} <i class="hv-pill hv-pill-ok">Stocked</i>{% endif %}</summary>
+  <div class="ore-panel">
+  {% if targets %}
+  <table class="ore-t sortable" data-sort-key="planner-targets">
+    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Keep</th><th class="num" data-sort="num">Have</th><th class="num" data-sort="num">In jobs</th><th class="num" data-sort="num">Held</th><th class="num" data-sort="num">Short</th><th data-nosort></th></tr></thead>
+    <tbody>{% for t in targets %}
+      <tr><td data-v="{{ t.name }}">{{ ic(t.type_id) }} {{ t.name }}{% if t.reaction %} <i class="hv-pill hv-pill-react">reaction</i>{% endif %}</td>
+        <td class="num" data-v="{{ t.keep }}"><form method="post" action="/industry/planner/targets" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ t.type_id }}">
+          <input class="pl-n" name="keep" value="{{ '{:,}'.format(t.keep) }}" inputmode="numeric" aria-label="Keep"></form></td>
+        <td class="num" data-v="{{ t.have }}">{{ '{:,}'.format(t.have) }}</td><td class="num dim" data-v="{{ t.coming }}">{{ '{:,}'.format(t.coming) if t.coming else '—' }}</td>
+        <td class="num dim" data-v="{{ t.held }}">{{ '{:,}'.format(t.held) if t.held else '—' }}</td>
+        <td class="num {{ 'warn' if t.short else 'pos' }}" data-v="{{ t.short }}">{{ '{:,}'.format(t.short) if t.short else 'OK' }}</td>
+        <td class="num">{% if t.short %}<form method="post" action="/industry/planner/add" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ t.type_id }}">
+          <input type="hidden" name="units" value="{{ t.runs if t.reaction else t.short }}"><button class="ore-chip" {{ tc('Add to the list', [['Adds', '{:,}'.format(t.runs if t.reaction else t.short), 'runs' if t.reaction else 'units']]) }}>Plan it</button></form>{% endif %}</td></tr>{% endfor %}
+    </tbody></table>
+  {% endif %}
+  <form method="post" action="/industry/planner/targets" class="pl-tform"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="text" class="pl-shop" rows="3" placeholder="Reinforced Carbon Fiber 200000&#10;Neurolink Protection Cell 20" aria-label="Items to keep"></textarea>
+    <button class="ore-preset small">Keep these</button></form>
+  </div>
+</details>

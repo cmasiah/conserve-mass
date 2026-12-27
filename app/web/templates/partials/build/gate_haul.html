@@ -1,0 +1,8 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+    {% for h in gate.hauls %}{{ haul_row(h, 'Haul', 'hv-pill-front', true) }}{% endfor %}
+    {% for g in gate.fuel %}{{ fuel_row(g) }}{% endfor %}
+    {% for b in res.no_haul or [] %}<div class="pl-g" {{ tc('Buying instead', [['Left in', b.label, b.system], ['Units there', '{:,}'.format(b.qty), 'not counted']]) }}>
+      <i class="hv-pill">Buying</i><span>{{ b.name }} · {{ '{:,}'.format(b.qty) }} left in {{ b.system or b.label }}</span>
+      <form method="post" action="/industry/manufacturing/haul/buy" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ b.type_id }}"><input type="hidden" name="site_id" value="{{ b.site_id }}"><input type="hidden" name="on" value="0">
+        <button class="ore-chip">Haul again</button></form></div>{% endfor %}

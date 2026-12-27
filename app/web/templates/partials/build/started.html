@@ -1,0 +1,18 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% if started %}
+<div class="pl-started" aria-label="Started builds">
+  {% for b in started %}
+  {% set pl = b.plan or {} %}
+  <div class="pl-st {{ 'is-done' if b.done }}" {{ tc(b.name, [['Started', b.at[:10], ''], ['Jobs installed', b.p.installed ~ ' / ' ~ b.p.runs, 'runs'], ['Items held', b.held, ''],
+       ['Job fees paid', b.a.fees | isk, ('of ' ~ (pl.fees | isk) ~ ' planned') if pl.fees else (b.a.jobs ~ ' jobs')],
+       ['Bought on market', b.a.bought | isk, ('of ' ~ (pl.buy | isk) ~ ' planned') if pl.buy else '']]) }}>
+    <span class="pl-st-n">{{ b.name }}</span>
+    <span class="meter {{ 'done' if b.done }}"><span style="width:{{ b.p.pct }}%"></span></span>
+    <i class="hv-pill {{ 'hv-pill-ok' if b.done else 'hv-pill-front' }}">{{ 'Done' if b.done else b.p.pct ~ '%' }}</i>
+    <form method="post" action="/industry/planner/started/{{ b.id }}/finish" data-confirm="Release it?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="ore-chip dim">Release</button></form>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

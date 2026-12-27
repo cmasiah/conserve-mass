@@ -1,0 +1,6 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+  <form method="post" action="/industry/planner/start" class="pl-start"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="name" class="ore-find" placeholder="Name this build" aria-label="Build name">
+    <label class="ore-check"><input type="checkbox" name="clear" value="1" checked> Clear list</label>
+    <button class="ore-preset small" {{ tc('Start build', [['Holds', 'parts + jobs', 'for this build'], ['Next plan', 'sees free stock', 'only']]) }}>Start build</button></form>
