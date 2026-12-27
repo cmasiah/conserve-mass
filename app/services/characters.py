@@ -67,6 +67,10 @@ SCOPE_FEATURES = {
     "esi-location.read_online.v1": "Jump planner: whether a JF pilot is logged in",
     "esi-characters.read_fatigue.v1": "Command Center: this JF pilot's live jump fatigue",
     "esi-contracts.read_character_contracts.v1": "Its own contracts: Cherry Orchard copies, and hulls sold by contract",
+    "esi-ui.write_waypoint.v1": "In-game button: Set destination on a jump or haul step",
+    "esi-ui.open_window.v1": "In-game button: Open in market on a buy line",
+    "esi-characters.read_notifications.v1": "The game's notifications (fuel, attacks, moon extractions) in Needs you",
+    "esi-industry.read_character_mining.v1": "Its mining ledger (Wallet, Mining)",
 }
 
 
@@ -85,6 +89,11 @@ def wanted_scopes(char: Character) -> list[str]:
         from app.models import Setting
         if db.get(Setting, FAT_OK_KEY) is not None:
             want.append(FATIGUE_SCOPE)       # once the EVE app allows it, JF pilots can share fatigue
+    if db is not None:
+        from app.esi.sso import GAME_OK_KEY, GAME_SCOPES
+        from app.models import Setting
+        if db.get(Setting, GAME_OK_KEY) is not None:
+            want += GAME_SCOPES              # once the EVE app allows them, every character can add them
     if db is not None:
         from app.services import cherry_contracts
         tracked = cherry_contracts.tracked(db)

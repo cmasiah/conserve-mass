@@ -45,6 +45,9 @@
       </details>
     </fieldset>
     {% endfor %}
+    <label class="scope-row game-opt" data-tip-head="Four more scopes" data-tip-rows='{{ [["Set destination", "on a jump or haul step", ""], ["Open in market", "on a buy line", ""], ["Notifications", "fuel, attacks, moon extractions", "in Needs you"], ["Mining ledger", "with Wallet", ""], ["First", "tick them on your EVE developer app", "or the sign-in fails"]] | tojson }}'>
+      <input type="checkbox" name="game" value="1" {{ 'checked' if game_ok }}><span>In-game buttons, notifications and mining</span>
+      <code>{{ 'on for every link' if game_ok else 'off until one sign-in grants them' }}</code></label>
     <button class="eve-sso" aria-label="Log in with EVE Online"><img src="/static/eve-login.png" width="270" height="45" alt="Log in with EVE Online"></button>
   </form>
 </section>

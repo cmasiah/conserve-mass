@@ -138,6 +138,30 @@ def _updater_ready() -> bool:
         return False
 
 
+_INGAME: dict = {"at": 0.0, "can": {"waypoint": False, "window": False}}
+
+
+def _ingame() -> dict:
+    """{waypoint, window}: whether any character can take the in-game buttons. Looked up at
+    most twice a minute, so a page that draws the buttons costs no extra read."""
+    import time
+    if time.monotonic() - _INGAME["at"] > 30:
+        try:
+            from app.db import session_scope
+            from app.services import game_feeds
+            with session_scope() as db:
+                ps = game_feeds.pilots(db)
+            _INGAME["can"] = {"waypoint": any(p["waypoint"] for p in ps), "window": any(p["window"] for p in ps)}
+        except Exception:  # noqa: BLE001 — never breaks a page
+            pass
+        _INGAME["at"] = time.monotonic()
+    return _INGAME["can"]
+
+
+def forget_ingame() -> None:
+    _INGAME["at"] = 0.0
+
+
 def _orchard_pending() -> int:
     """Blueprint requests from the Orchard waiting on you (the sidebar's Cherry Orchard badge)."""
     try:
@@ -158,7 +182,7 @@ def _bg_names() -> dict:
 from app.services.version import CHANNEL as _CHANNEL
 templates.env.globals.update(IS_BETA=_CHANNEL == "beta", APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
                              version_info=version.cached,  # cached only, never blocks
-                             contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending,
+                             contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending, ingame=_ingame,
                              # Changes with every build, so browsers fetch fresh CSS/icons
                              # after an update instead of reusing a stale cached copy.
                              ASSET_V=(version.GIT_SHA[:10] or APP_VERSION))

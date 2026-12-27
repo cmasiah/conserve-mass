@@ -242,3 +242,33 @@ class BuildSale(Base):
     build_id: Mapped[str | None] = mapped_column(String(16), index=True)        # moved by hand; "none" = not a build's sale
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
+
+class MiningEntry(Base):
+    """One line of a character's mining ledger (ESI keeps 30 days): what it mined of one ore
+    in one system on one day. The day's figure grows until the day is over."""
+
+    __tablename__ = "mining_ledger"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)               # 2026-12-27
+    solar_system_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    type_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    quantity: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class GameNotification(Base):
+    """One of the game's own notifications to a character that is worth acting on (a structure
+    low on fuel or under attack, a moon extraction). Kept until it is old; one you have dealt
+    with is marked and leaves the list."""
+
+    __tablename__ = "game_notifications"
+
+    notification_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    character_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    type: Mapped[str] = mapped_column(String(64), index=True)
+    timestamp: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    dismissed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+

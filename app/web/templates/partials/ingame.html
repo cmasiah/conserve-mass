@@ -1,0 +1,13 @@
+{#- Buttons that reach into the running EVE client (static/ingame.js posts them and says who
+    got it). They are only drawn once a character has granted the scope, so a page looks the
+    same as before until then.
+      dest(csrf, id, pilots)  set the autopilot's destination: a haul's own pilots first
+      market(csrf, type_id)   open the item's market window -#}
+{% macro dest(csrf, destination_id, pilots=[], cls='hv-pill hv-pill-btn', label='Set destination') -%}
+{% if ingame().waypoint and destination_id %}<form method="post" action="/game/waypoint" class="ig-form" data-ig><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="destination_id" value="{{ destination_id }}"><input type="hidden" name="pilots" value="{{ pilots | join('|') }}">
+  <button type="submit" class="{{ cls }}" data-tip-head="In game" data-tip-rows='{{ [["Sets", "the autopilot destination", ""], ["In", (pilots | join(", ")) or "your character", "its running client"]] | tojson }}'>{{ label }}</button></form>{% endif %}
+{%- endmacro %}
+{% macro market(csrf, type_id, cls='ore-chip dim', label='Market') -%}
+{% if ingame().window and type_id %}<form method="post" action="/game/market" class="ig-form pl-inline" data-ig><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ type_id }}">
+  <button type="submit" class="{{ cls }}" data-tip-head="In game" data-tip-rows='{{ [["Opens", "the market window", "for this item"], ["In", "your character", "its running client"]] | tojson }}'>{{ label }}</button></form>{% endif %}
+{%- endmacro %}

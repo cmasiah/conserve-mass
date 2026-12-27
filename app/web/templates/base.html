@@ -317,5 +317,6 @@
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/nav-badge.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/version-banner.js?v={{ ASSET_V }}" defer></script>
+{% if ingame().waypoint or ingame().window %}<script src="/static/ingame.js?v={{ ASSET_V }}" defer></script>{% endif %}
 </body>
 </html>

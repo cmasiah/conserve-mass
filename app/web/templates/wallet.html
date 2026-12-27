@@ -8,6 +8,7 @@
   <header class="ore-head">
     <h1>Wallet</h1><span class="ore-sub">balances · where ISK came from · fees</span>
     <span class="ore-r">
+      <a class="ore-chip" href="/wallet/mining">Mining</a>
       <nav class="ore-seg" aria-label="Period"><span class="ore-seg-l">Period</span>{% for r in ranges %}<a class="ore-seg-b" data-live href="{{ url(r=r) }}" aria-pressed="{{ 'true' if r == range else 'false' }}">{{ r }}</a>{% endfor %}</nav>
       <nav class="ore-seg" aria-label="Whose"><span class="ore-seg-l">Whose</span>{% for k, label in scopes %}<a class="ore-seg-b" data-live href="{{ url(w=k) }}" aria-pressed="{{ 'true' if k == who else 'false' }}">{{ label }}</a>{% endfor %}</nav>
     </span>

@@ -1,3 +1,4 @@
+{% import "partials/ingame.html" as ig %}
 {% set RULES = {'undercut': 'Undercut', 'lifted': 'Lifted to floor', 'floor': 'Floor', 'hub_price': 'Hub price', 'bulk': 'Bulk', 'local': 'Home system', 'small': 'Small courier', 'refused': 'Refused'} %}
 {% set back = '/hauling-v2' ~ ('?' ~ query if query else '') %}
 <div class="hv-run" data-query="{{ query }}" data-mode="{{ mode }}" data-back="{{ back }}">
@@ -123,6 +124,7 @@
           {% for b in st.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'ONLY ROUTE', 'KICK-OUT') }}{{ ' hv-pill-econ' if b == 'ECONOMIZERS' }}">{{ b }}</i>{% endfor %}
           <form method="post" action="/hauling-v2/jam" class="hv-jam" data-confirm="Jam {{ st.to }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ st.to_id }}"><input type="hidden" name="back" value="{{ back }}">
             <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
+          {{ ig.dest(csrf, st.to_id, st.pilots) }}
         </div>
         {% else %}
         {% if st.kind == 'unload' %}

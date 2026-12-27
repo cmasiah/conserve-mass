@@ -64,6 +64,13 @@ def _needs_you(loop, request: Request, db: Session, hauling) -> dict:
     return needs_you.kept((owner.current(), write_generation()), make)
 
 
+def _game_ok(db: Session) -> bool:
+    """A sign-in has granted the in-game buttons, notifications and mining scopes before."""
+    from app.esi.sso import GAME_OK_KEY
+    from app.models import Setting
+    return db.get(Setting, GAME_OK_KEY) is not None
+
+
 BREAKDOWNS = {
     "delivered": ("Delivered, last 30 days", "Couriers completed and bulk-job earnings in the last 30 days."),
     "moved": ("Moved", "Volume of delivered couriers and delivered bulk jobs."),
@@ -187,7 +194,7 @@ def characters(request: Request, tab: str = "list", db: Session = Depends(get_db
                             for c in chars},
                   optional={c.character_id: char_svc.optional_missing(c) for c in chars},
                   scope_sum={c.character_id: char_svc.scope_summary(c) for c in chars},
-                  catalog=sso_catalog(),
+                  catalog=sso_catalog(), game_ok=_game_ok(db),
                   courier_scopes=set(COURIER_SCOPES), personal_scopes=set(PERSONAL_SCOPES),
                   corp_scopes=set(CORP_INDUSTRY_SCOPES), tab=tab, tabs=CHAR_TABS,
                   implants=charinfo.implant_rows(db, shown) if tab == "implants" else {},

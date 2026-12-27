@@ -101,7 +101,8 @@ def other_rows(db, hauling) -> list[dict]:
     asked = orchard.pending_count(db)
     if asked:
         rows.append(_row("Orchard", f"{asked} blueprint request{_s(asked)} waiting", "/cherry", "Orchard"))
-    return rows
+    from app.services import game_feeds
+    return game_feeds.open_rows(db) + rows          # the game's own notifications lead: fuel, attacks, moons
 
 
 def step_track(ctx: dict) -> dict | None:

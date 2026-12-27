@@ -874,3 +874,8 @@ body .sync-now button.sync-fill.sync-fill.synced { border-color: #3ecf8e; box-sh
   text-transform: uppercase; text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .sec-tabs a:hover { color: #e6e8ec; }
 .sec-tabs a[aria-current="page"] { color: #f0aa3c; border-bottom-color: #f0aa3c; }
+
+/* In-game buttons (partials/ingame.html): the answer shows on the button for a moment */
+.ig-form { display: inline; margin: 0; }
+.ig-form button.ig-ok { color: #3fbf7f; border-color: #3fbf7f; }
+.ig-form button.ig-no { color: #e5534b; border-color: #e5534b; }
