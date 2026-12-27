@@ -198,3 +198,47 @@ def test_market_sales_count_after_fees_in_the_actual_profit(client, seeded, monk
     half = dict(o, sold_units=9, profit=None, profit_actual=[])
     planner._actual_profit(b, half)
     assert not half["sold_all"] and half["profit"] is None
+
+
+def test_the_extra_changes_every_list_at_once_and_typed_amounts_can_be_reset(client, seeded, monkeypatch):
+    """The extra % changes the amounts in every list and what Copy everything copies, as soon
+    as a chip is clicked or the box is left (it used to save on Enter only). Copy exact never
+    changes. An amount typed by hand does not follow the %; one click puts them all back."""
+    import re
+    from app.services import mfg, mfg_supply as supply
+    from tests.test_manufacturing import _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    grp = supply.groups_for(seeded, set(res.plan.buy))
+    tid, need = max(((t, n) for t, n in res.plan.buy.items() if n > 0), key=lambda x: x[1])
+    name = res.names[tid]
+    rule = supply.round_rule((res.price_detail.get(tid) or {}).get("category"), grp.get(tid))
+
+    def shown(pct):
+        client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_buffer_pct": str(pct)})
+        page = client.get("/industry/build/buy").text
+        amount = int(re.search(rf'aria-label="Amount of {re.escape(name)} to buy"', page) and
+                     re.search(rf'name="qty" value="([\d,]+)" inputmode="numeric" aria-label="Amount of {re.escape(name)} to buy"', page).group(1).replace(",", ""))
+        everything = re.search(r'data-copy="([^"]*)">Copy everything', page).group(1)
+        exact = re.search(r'data-copy="([^"]*)" [^>]*>Copy exact', page).group(1)
+        return page, amount, everything, exact
+    page, amount, everything, exact = shown(0)
+    box = page.split('aria-label="Extra percent"')[0].rsplit("<form", 1)[1]
+    assert "data-post" in box and "data-auto" in box                    # saved when the box is left, not only on Enter
+    seen = set()
+    for pct in (0, 15, 50, 120):
+        page, amount, everything, exact = shown(pct)
+        want = mfg.buffered(need, pct, rule)
+        assert amount == want and f"{name} {want}" in everything and f"{name} {need}" in exact, pct
+        seen.add(amount)
+    assert len(seen) >= 3                                               # the list really moves with the %
+    assert "typed · reset" not in page
+
+    # An amount typed by hand stays whatever the %, and says so; one click resets them all.
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": tid, "qty": "12345"})
+    page, amount, everything, _exact = shown(0)
+    assert amount == 12345 and f"{name} 12345" in everything and "1 typed · reset" in page and "your own amount" in page
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "clear": "1"})
+    page, amount, _e, _x = shown(0)
+    assert amount == mfg.buffered(need, 0, rule) and "typed · reset" not in page

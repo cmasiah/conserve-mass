@@ -118,6 +118,8 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
         from app.web.routes.manufacturing.plan import _buy_list
         ctx["advice"] = mfg.build_or_buy(db, res, data)
         ctx["buy_list"] = _buy_list(db, res, data, ctx.get("slots"), ctx["s"])     # nobody can build it, or usually bought
+    if step == "blueprints":
+        ctx["orchard_ask"] = orchard_ask(db)                           # who asks, and where the copies go
     if step == "buy":
         ctx["other_hubs"] = mfg.other_hubs(db, res)                    # from what was last asked for: no fetch here
     if step == "build":
@@ -208,24 +210,73 @@ async def hubs_check(request: Request, db: Session = Depends(get_db, scope="func
     return RedirectResponse(BASE + "/buy#bw-hubs", status_code=303)
 
 
+ORCHARD_ASK_KEY = "build:orchard-ask"      # {account id: {"character_id": n, "contract_to": "an alt corp"}}
+
+
+def _my_characters(db: Session) -> list:
+    """This account's characters, its main first, then by name."""
+    from app.models import Account, Character
+    from app.services import owner
+    acct = db.get(Account, owner.current()) if owner.current() else None
+    main = acct.main_character_id if acct else None
+    chars = list(db.scalars(select(Character).where(Character.account_id == owner.current())))
+    return sorted(chars, key=lambda c: (c.character_id != main, (c.name or "").lower()))
+
+
+def orchard_ask(db: Session) -> dict:
+    """What the "Ask the Orchard" pop-up shows: the characters this account can ask as, the
+    one it asked as last time (None until it has chosen one), the alt corp the copies went to
+    last time, and the Orchard website's address ('' when the site is not set up)."""
+    from app.config import get_settings
+    from app.models import Account
+    from app.services import owner
+    from app.services.jump import _get_json
+    acct = db.get(Account, owner.current()) if owner.current() else None
+    main = acct.main_character_id if acct else None
+    chars = _my_characters(db)
+    saved = (_get_json(db, ORCHARD_ASK_KEY, {}) or {}).get(owner.current()) or {}
+    picked = next((c for c in chars if c.character_id == saved.get("character_id")), None)
+    cfg = get_settings()
+    return {"chars": [{"id": c.character_id, "name": c.name, "main": c.character_id == main} for c in chars],
+            "picked": {"id": picked.character_id, "name": picked.name} if picked else None,
+            "contract_to": str(saved.get("contract_to") or "") if picked else "",
+            "site": cfg.orchard_root if cfg.orchard_ready else ""}
+
+
 @router.post("/orchard-request")
 async def orchard_request(request: Request, db: Session = Depends(get_db, scope="function")):
-    """Ask the Cherry Orchard for the blueprint copies this build is short of, as this
-    account's main character: the same request its Bulk request box would place."""
-    from app.models import Account, Character, OrchardMember
+    """Ask the Cherry Orchard for the blueprint copies this build is short of: as the character
+    picked in the pop-up, contracted to the alt corp typed there (empty: to that character).
+    Both are remembered for this account, so the next time the pop-up only asks to confirm."""
+    from app.models import OrchardMember
     from app.security import require_csrf
     from app.services import orchard, owner
+    from app.services.jump import _get_json, change_json
+    from app.web.routes.manufacturing._common import _int
     from app.web.templating import flash
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     back = RedirectResponse(BASE + "/blueprints", status_code=303)
-    acct = db.get(Account, owner.current()) if owner.current() else None
-    char = db.get(Character, acct.main_character_id) if acct and acct.main_character_id else None
-    if char is None:
-        char = db.scalars(select(Character).where(Character.account_id == owner.current()).order_by(Character.name)).first()
-    if char is None:
+    chars = _my_characters(db)
+    if not chars:
         flash(request, "No character on this account to ask the Orchard as.")
         return back
+    me = owner.current()
+    saved = (_get_json(db, ORCHARD_ASK_KEY, {}) or {}).get(me) or {}
+    asked_as = _int(form.get("character_id")) or saved.get("character_id")
+    char = next((c for c in chars if c.character_id == asked_as), None)
+    if char is None and len(chars) == 1:
+        char = chars[0]                            # nobody else to ask as
+    if char is None:
+        flash(request, "Pick the character to ask the Orchard as.")
+        return back
+    to = " ".join(str(form.get("contract_to", "")).split())[:100]
+    if to.lower() == (char.name or "").lower():
+        to = ""                                    # itself: the default anyway
+    to_id = await orchard.corp_id_of(to) if to else None       # the network first, the writes after
+    # Remembered whatever comes of the request: the choice itself was made.
+    change_json(db, ORCHARD_ASK_KEY, {}, lambda cur: {**cur, me: {"character_id": char.character_id, "contract_to": to}})
+    db.commit()
     lines, unknown = orchard.parse_bulk(db, str(form.get("lines", "")))
     ok = [ln for ln in lines if ln["available"]]
     skipped = [ln["name"] for ln in lines if not ln["available"]] + unknown
@@ -238,13 +289,16 @@ async def orchard_request(request: Request, db: Session = Depends(get_db, scope=
         db.add(member)
         db.flush()
     try:
-        order = orchard.place_order(db, member, [{"id": ln["id"], "runs": ln["runs"]} for ln in ok], note="From the Build page")
+        order = orchard.place_order(db, member, [{"id": ln["id"], "runs": ln["runs"]} for ln in ok],
+                                    note="From the Build page", contract_to=to, contract_to_id=to_id)
     except orchard.OrchardError as e:
         db.rollback()
         flash(request, str(e))
         return back
     db.commit()
-    flash(request, f"Asked the Orchard for {sum(ln['copies'] for ln in ok)} cop{'ies' if sum(ln['copies'] for ln in ok) != 1 else 'y'} "
-                   f"of {len(ok)} blueprint{'s' if len(ok) != 1 else ''} as {char.name} (request {order.id})."
+    copies = sum(ln["copies"] for ln in ok)
+    flash(request, f"Asked the Orchard for {copies} cop{'ies' if copies != 1 else 'y'} "
+                   f"of {len(ok)} blueprint{'s' if len(ok) != 1 else ''} as {char.name}"
+                   + (f", contracted to {to}" if to else "") + f" (request {order.id})."
                    + (f" Left out: {', '.join(skipped[:5])}." if skipped else ""))
     return back

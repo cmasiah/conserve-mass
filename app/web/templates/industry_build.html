@@ -7,6 +7,7 @@
 {% block title %}Build · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/plan-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% import "partials/ingame.html" as ig %}
+{% from "partials/cherry_icon.html" import cherry %}
 {% block content %}
 <div class="ore-hud pl plan bw" id="live">
 <header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
@@ -96,13 +97,15 @@
 {% elif step == 'blueprints' %}
   {% set miss = res.coverage | selectattr('short_runs') | list %}
   {% set have = res.coverage | rejectattr('short_runs') | list %}
+  {% set A = orchard_ask %}
   {% set ask = namespace(t='') %}{% for d in miss if d.activity == 'manufacturing' %}{% set ask.t = ask.t ~ (res.names.get(d.products[0]) or '') ~ '\t' ~ d.short_runs ~ '\n' %}{% endfor %}
   <section class="ore-panel" id="bw-bps">
     <div class="pl-th"><h2>Blueprints</h2>{% if not miss %}<i class="hv-pill hv-pill-ok">Covered</i>{% else %}<i class="hv-pill hv-pill-cap">{{ miss | sum(attribute='short_jobs') }} cop{{ 'ies' if miss | sum(attribute='short_jobs') != 1 else 'y' }} short</i>
       <button type="button" class="ore-chip" data-copy="{{ ask.t }}">Copy the list</button>
-      <form method="post" action="/industry/build/orchard-request" class="pl-inline" data-confirm="Ask the Orchard for these copies?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lines" value="{{ ask.t }}">
-        <button class="ore-preset small" {{ tc('Ask the Orchard', [['Blueprints', miss | length, ''], ['Copies', miss | sum(attribute='short_jobs'), ''], ['Asked as', 'your main', 'a normal request']]) }}>Ask the Orchard</button></form>{% endif %}
-      <a class="ore-chip dim" href="/cherry">Orchard</a></div>
+      <button type="button" class="ore-preset small" data-open-dialog="orchard-ask" {{ tc('Ask the Orchard', [['Blueprints', miss | length, ''], ['Copies', miss | sum(attribute='short_jobs'), ''], ['Asked as', A.picked.name if A.picked else 'you choose', 'in the pop-up'], ['Contracted to', A.contract_to or 'that character', '']]) }}>Ask the Orchard</button>{% endif %}
+      {#- The Orchard is a website of its own: the cherry and the arrow say so, and it opens there. -#}
+      <a class="ore-chip ext-site" href="{{ A.site or '/cherry' }}" {% if A.site %}target="_blank" rel="noopener" {{ tc('Orchard website', [['Opens', 'the Orchard website', 'in a new tab'], ['Address', A.site | replace('https://', '') | replace('http://', ''), ''], ['There', 'ask for copies yourself', 'and see your requests']]) }}{% else %}{{ tc('Orchard', [['Opens', 'the Cherry Orchard page', 'in this app'], ['Its website', 'not set up', '']]) }}{% endif %}>{{ cherry() }}Orchard{% if A.site %}<span class="ext-arrow" aria-hidden="true">↗</span>{% endif %}</a></div>
+    {% if miss %}{% include "partials/build/orchard_ask.html" %}{% endif %}
     {% set kinds = {'copy': res.coverage | selectattr('activity', 'equalto', 'manufacturing') | rejectattr('bpo_planned') | list | length,
                     'original': res.coverage | selectattr('activity', 'equalto', 'manufacturing') | selectattr('bpo_planned') | list | length,
                     'reaction': res.coverage | selectattr('activity', 'equalto', 'reaction') | list | length} %}
@@ -143,8 +146,11 @@
       <span class="bw-pct" role="group" aria-label="Extra to buy">
         {% for v in (0, 5, 10, 15, 20) %}<form method="post" action="/industry/manufacturing/settings/prices" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="buy_buffer_pct" value="{{ v }}">
           <button class="ore-chip" aria-pressed="{{ 'true' if buffer_pct == v else 'false' }}">+{{ v }}%</button></form>{% endfor %}
-        <form method="post" action="/industry/manufacturing/settings/prices" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <input class="pl-n" name="buy_buffer_pct" value="{{ '%g' | format(buffer_pct) }}" inputmode="decimal" aria-label="Extra percent" {{ tc('Extra to buy', [['On top of what the build needs', '%g' | format(buffer_pct) ~ '%', 'rounded up'], ['Any number', 'type it', 'Enter saves']]) }}></form></span>
+        <form method="post" action="/industry/manufacturing/settings/prices" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <input class="pl-n" name="buy_buffer_pct" value="{{ '%g' | format(buffer_pct) }}" inputmode="decimal" aria-label="Extra percent" {{ tc('Extra to buy', [['On top of what the build needs', '%g' | format(buffer_pct) ~ '%', 'then rounded up a step'], ['Any number', 'type it', 'saved when you leave the box'], ['Changes', 'every list and Copy everything', 'not Copy exact'], ['Not changed', 'amounts you typed', 'and parts bought as needed']]) }}></form></span>
+      {% set typed_n = (data.buy_qty or {}) | select('in', buy_worked | map('string') | list) | list | length %}
+      {% if typed_n %}<form method="post" action="/industry/manufacturing/buy-qty" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="clear" value="1">
+        <button class="ore-chip" {{ tc('Typed amounts', [['Typed by hand', typed_n, 'they do not follow the extra %'], ['Click to', 'use the worked-out amounts', 'for every item']]) }}>{{ typed_n }} typed · reset</button></form>{% endif %}
       {% if gate.buy_n %}<button type="button" class="ore-chip" data-copy="{{ exact.t }}" {{ tc('Exact', [['No extra', 'what the build needs', 'nothing rounded up']]) }}>Copy exact</button>
       <button type="button" class="ore-chip" data-copy="{{ shopping }}">Copy everything</button>{% else %}<i class="hv-pill hv-pill-ok">Stocked</i>{% endif %}</div>
     <div class="pl-gate">
@@ -163,7 +169,7 @@
             <td class="num" data-v="{{ p[1] }}">{% if tid %}<form method="post" action="/industry/manufacturing/buy-qty" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
               <input class="pl-n bw-amt {{ 'warn' if mine }}" name="qty" value="{{ '{:,}'.format(p[1] | int) }}" inputmode="numeric" aria-label="Amount of {{ p[0] }} to buy" {{ tc('To buy', [['Worked out', '{:,}'.format(buy_worked.get(tid, 0)), 'need plus the extra, rounded'], ['Yours', '{:,}'.format(typed[tid | string]) if mine else '—', 'type an amount; empty goes back']]) }} data-tip-side="top"></form>{% else %}{{ '{:,}'.format(p[1] | int) }}{% endif %}</td>
             {% set x = buy_extra.get(tid) if tid else none %}
-            <td class="num {{ 'neg' if x and x.pct < -0.05 else ('warn' if x and x.pct > buffer_pct + 5 else 'dim') }}" data-v="{{ '%.2f' | format(x.pct) if x else 0 }}" {% if x %}{{ tc('Extra', [['Build needs', '{:,}'.format(x.need), 'to buy'], ['You buy', '{:,}'.format(x.buy), 'every list together'], ['Extra you set', '%g%%' | format(buffer_pct), ''], ['Really added', '%+.1f%%' | format(x.pct), 'after rounding']]) }}{% endif %}>{% if x and (x.pct | abs) >= 0.05 %}{{ '%+.1f' | format(x.pct) }}%{% else %}—{% endif %}</td>
+            <td class="num {{ 'neg' if x and x.pct < -0.05 else ('warn' if x and x.pct > buffer_pct + 5 else 'dim') }}" data-v="{{ '%.2f' | format(x.pct) if x else 0 }}" {% if x %}{{ tc('Extra', [['Build needs', '{:,}'.format(x.need), 'to buy'], ['You buy', '{:,}'.format(x.buy), 'every list together'], ['Extra you set', '%g%%' | format(buffer_pct), ''], ['Really added', '%+.1f%%' | format(x.pct), ('your own amount' if mine else 'after rounding') if (x.pct | abs) >= 0.05 else 'bought as needed: no extra for this kind']]) }}{% endif %}>{% if x and (x.pct | abs) >= 0.05 %}{{ '%+.1f' | format(x.pct) }}%{% else %}—{% endif %}</td>
             {% if ingame().window %}<td class="num">{{ ig.market(csrf, tid) }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
     </details>{% endfor %}
     </div>
@@ -315,5 +321,6 @@
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
 <script src="/static/planner.js?v={{ ASSET_V }}"></script>
+{% if step == 'blueprints' %}<script src="/static/orchard-ask.js?v={{ ASSET_V }}"></script>{% endif %}
 {% if step == 'plan' %}<script src="/static/plan.js?v={{ ASSET_V }}"></script>{% endif %}
 {% endblock %}

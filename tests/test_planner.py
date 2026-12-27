@@ -927,20 +927,70 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     assert 'action="/industry/build/orchard-request"' in bps and "Ask the Orchard" in bps
     have = [d for d in res.coverage if not d["short_runs"]]
     assert ('id="bw-bps-have"' in bps) == bool(have)
-    # Asking: the short copies go to the Orchard as a normal request from this account's main.
+
+    # Asking opens a pop-up: the first time it lists this account's characters to choose from.
+    for cid, name in ((2112000201, "Alt Hauler"), (2112000202, "Alt Miner")):
+        seeded.add(Character(character_id=cid, name=name, corporation_id=98000001, account_id="test-account"))
+    seeded.commit()
+    mine = list(seeded.scalars(select(Character).where(Character.account_id == "test-account")))
+    assert len(mine) >= 3
+    bps = client.get("/industry/build/blueprints").text
+    dlg = bps.split('<dialog id="orchard-ask"')[1].split("</dialog>")[0]
+    assert 'data-open-dialog="orchard-ask"' in bps and "data-confirm" not in bps.split('id="bw-bps"')[1].split("</section>")[0]
+    assert "Choose a character" in dlg and 'id="ask-pick" >' in dlg and "data-ask-change" not in dlg     # the list is open, nothing picked
+    assert all(f'name="character_id" value="{c.character_id}"' in dlg for c in mine) and " checked" not in dlg
+    assert 'name="contract_to" value=""' in dlg and "/static/orchard-ask.js" in bps
+    # The Orchard chip is a website: the cherry, an arrow, a new tab, and its address on hover.
+    chip = bps.split('class="ore-chip ext-site"')[1].split("</a>")[0]
+    assert 'class="ext-ico"' in chip and "ch-sway" in chip
+    from app.config import get_settings
+    cfg = get_settings()
+    if cfg.orchard_ready:
+        assert f'href="{cfg.orchard_root}"' in chip and 'target="_blank" rel="noopener"' in chip and "the Orchard website" in chip and "↗" in chip
+    else:
+        assert 'href="/cherry"' in chip and "target=" not in chip
+
     asked = {}
     monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: (asked.setdefault("text", text) and [
         {"id": 9001, "name": "Naglfar Blueprint", "asked": 2, "available": True, "runs": 2, "copies": 2},
         {"id": 9002, "name": "Gone Blueprint", "asked": 1, "available": False, "runs": 1, "copies": 1}], ["what is this 3"]))
-    monkeypatch.setattr(orchard, "place_order", lambda db, member, wanted, note="", **k: asked.update(member=member.name, wanted=wanted, note=note) or SimpleNamespace(id=7))
-    me = seeded.scalars(select(Character).where(Character.account_id == "test-account").order_by(Character.name)).first()
-    r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}, follow_redirects=False)
+    monkeypatch.setattr(orchard, "place_order", lambda db, member, wanted, note="", **k: asked.update(member=member.name, wanted=wanted, note=note, **k) or SimpleNamespace(id=7))
+
+    async def corp_id_of(name):
+        return 98555001 if name == "Alt Corp Holdings" else None
+    monkeypatch.setattr(orchard, "corp_id_of", corp_id_of)
+    # With several characters and none chosen yet, nothing is asked.
+    r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"})
+    assert "Pick the character to ask the Orchard as" in r.text and "wanted" not in asked
+    # Somebody else's character cannot be asked as.
+    client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "999"})
+    assert "wanted" not in asked
+    # Chosen: asked as that character, contracted to the alt corp typed, and both remembered.
+    r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000202",
+                                                              "contract_to": "  Alt Corp   Holdings "}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/industry/build/blueprints"
     assert asked["text"] == "Naglfar\t2\n" and asked["wanted"] == [{"id": 9001, "runs": 2}] and asked["note"] == "From the Build page"
-    assert me is not None and asked["member"] == me.name and seeded.get(OrchardMember, me.character_id) is not None
+    assert asked["member"] == "Alt Miner" and (asked["contract_to"], asked["contract_to_id"]) == ("Alt Corp Holdings", 98555001)
+    assert seeded.get(OrchardMember, 2112000202) is not None
     page = client.get("/industry/build/blueprints").text
-    assert "Asked the Orchard for 2 copies of 1 blueprint" in page and "Gone Blueprint" in page
-    # Nothing it can supply: it says so and places nothing.
+    assert "Asked the Orchard for 2 copies of 1 blueprint as Alt Miner, contracted to Alt Corp Holdings" in page and "Gone Blueprint" in page
+    # The next time the pop-up only confirms: that character, that corp, and a way to change.
+    dlg = page.split('<dialog id="orchard-ask"')[1].split("</dialog>")[0]
+    assert "<b>Alt Miner</b>" in dlg and 'id="ask-pick" hidden' in dlg and "data-ask-change" in dlg
+    assert 'name="character_id" value="2112000202" data-name="Alt Miner" checked' in dlg and dlg.count(" checked") == 1
+    assert 'name="contract_to" value="Alt Corp Holdings"' in dlg
+    # Confirming without touching anything asks the same way; typing the character's own name means itself.
+    asked.clear()
+    client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000202",
+                                                          "contract_to": "alt miner"})
+    assert asked["member"] == "Alt Miner" and (asked["contract_to"], asked["contract_to_id"]) == ("", None)
+    assert 'name="contract_to" value=""' in client.get("/industry/build/blueprints").text
+    # Changing the character is one pick, and that one is remembered instead.
+    asked.clear()
+    client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000201"})
+    assert asked["member"] == "Alt Hauler"
+    assert "<b>Alt Hauler</b>" in client.get("/industry/build/blueprints").text.split('<dialog id="orchard-ask"')[1]
+    # Nothing it can supply: it says so and places nothing (the choice is still remembered).
     asked.clear()
     monkeypatch.setattr(orchard, "parse_bulk", lambda db, text: ([], ["Naglfar 2"]))
     after = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"}).text

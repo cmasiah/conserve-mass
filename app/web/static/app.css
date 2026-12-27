@@ -879,3 +879,12 @@ body .sync-now button.sync-fill.sync-fill.synced { border-color: #3ecf8e; box-sh
 .ig-form { display: inline; margin: 0; }
 .ig-form button.ig-ok { color: #3fbf7f; border-color: #3fbf7f; }
 .ig-form button.ig-no { color: #e5534b; border-color: #e5534b; }
+
+/* A link that leaves for the Orchard's own website (partials/cherry_icon.html): the cherry
+   sways as it does in the side menu, rings while the link is hovered, and an arrow follows. */
+.ext-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; margin-right: .3rem; }
+.ext-ico .ch-sway { transform-box: view-box; transform-origin: 12px 4px; animation: ch-sway 3.4s ease-in-out infinite; }
+a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinite; }
+.ext-arrow { margin-left: .3rem; font-size: .85em; opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .ext-ico .ch-sway { animation: none !important; } }

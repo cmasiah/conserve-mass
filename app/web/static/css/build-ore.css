@@ -94,3 +94,20 @@
 /* Tasks: a drawer on every step of the Build page */
 .ore-hud .bw-tasks > :not(summary) { margin-left: .9rem; margin-right: .9rem; }
 .ore-hud .bw-tasks > .pl-th { margin-top: .5rem; margin-bottom: 0; justify-content: flex-end; }
+
+/* Ask the Orchard: the pop-up that says who asks and where the copies go */
+.ore-hud.bw-ask { width: min(460px, 94vw); }
+.ore-hud .bw-ask-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .7rem 0 0; }
+.ore-hud .bw-ask-who { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.ore-hud .bw-ask-who img, .ore-hud .bw-ask-c img { border-radius: 50%; flex: none; }
+.ore-hud .bw-ask-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
+.ore-hud .bw-ask-pick { margin: .6rem 0 0 7.1rem; display: flex; flex-direction: column; gap: .4rem; }
+.ore-hud .bw-ask-pick[hidden] { display: none; }
+.ore-hud .bw-ask-list { display: flex; flex-direction: column; max-height: 15.5rem; overflow: auto; border: 1px solid var(--line); }
+.ore-hud .bw-ask-c { display: flex; align-items: center; gap: .5rem; padding: .3rem .5rem; cursor: pointer; border-bottom: 1px solid var(--line); }
+.ore-hud .bw-ask-c:last-child { border-bottom: 0; }
+.ore-hud .bw-ask-c[hidden] { display: none; }
+.ore-hud .bw-ask-c:hover, .ore-hud .bw-ask-c:has(input:checked) { background: #15171c; color: var(--amber); }
+.ore-hud .bw-ask-c span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .bw-ask-row .ore-find { width: 100%; grid-column: 2 / 4; }
+.ore-hud .bw-ask-go { display: flex; justify-content: flex-end; padding-top: .9rem; }
