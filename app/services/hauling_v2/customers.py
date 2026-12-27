@@ -109,16 +109,44 @@ def in_alliance(db: Session, corp_id: int | None) -> bool | None:
     return ally in our_alliances(db)
 
 
+CORP_CHECKED_KEY = "hv2:corp_alliance_at"   # {corporation id: when its alliance was last asked}
+RECHECK_DAYS = 7                            # corporations join and leave alliances: ask again weekly
+LOOKUPS_PER_RUN = 40                        # public ESI calls a run, one per corporation
+
+
+def corps_to_check(db: Session, days: int = 45) -> set[int]:
+    """The corporations of everyone who sent a contract lately: the ones whose alliance decides
+    a tier or a flag."""
+    from datetime import timedelta
+
+    from app.db import utcnow
+    from app.models import Contract
+    since = utcnow() - timedelta(days=days)
+    return {int(c) for c in db.scalars(select(Contract.issuer_corp_id).where(
+        Contract.issuer_corp_id.is_not(None), Contract.last_seen_at >= since).distinct()) if c}
+
+
 async def refresh_alliances(corp_ids: set[int]) -> int:
-    """Look up the alliance of corporations not seen before (public ESI, one call each) and
-    remember it. Network first, one short write after. Returns how many were added."""
-    from app.db import session_scope
+    """Look up the alliance of these corporations (public ESI, one call each) and remember it:
+    the ones never asked first, then the ones last asked over a week ago, at most
+    LOOKUPS_PER_RUN a run. Network first, one short write after. Called at the end of every
+    contract sync. Returns how many answers are new or changed."""
+    from datetime import timedelta
+
+    from app.db import session_scope, utcnow
     from app.esi import client as esi
-    from app.services.jump import _set_json
+    from app.services.jump import change_json
     with session_scope() as db:
         known = dict(_json(db, CORP_ALLIANCE_KEY, {}) or {})
+        asked = dict(_json(db, CORP_CHECKED_KEY, {}) or {})
+    now = utcnow()
+    stale = (now - timedelta(days=RECHECK_DAYS)).isoformat()
+    want = {int(c) for c in corp_ids if c}
+    todo = sorted(c for c in want if str(c) not in known)
+    todo += sorted((c for c in want if str(c) in known and asked.get(str(c), "") < stale),
+                   key=lambda c: asked.get(str(c), ""))
     found: dict[str, int] = {}
-    for cid in sorted({int(c) for c in corp_ids if c} - {int(k) for k in known}):
+    for cid in todo[:LOOKUPS_PER_RUN]:
         try:
             info = await esi.get(f"/corporations/{cid}/")
         except esi.EsiError as e:
@@ -127,8 +155,9 @@ async def refresh_alliances(corp_ids: set[int]) -> int:
         found[str(cid)] = int((info or {}).get("alliance_id") or 0)
     if found:
         with session_scope() as db:
-            _set_json(db, CORP_ALLIANCE_KEY, {**(_json(db, CORP_ALLIANCE_KEY, {}) or {}), **found})
-    return len(found)
+            change_json(db, CORP_ALLIANCE_KEY, {}, lambda cur: {**cur, **found})
+            change_json(db, CORP_CHECKED_KEY, {}, lambda cur: {**cur, **{k: now.isoformat() for k in found}})
+    return sum(1 for k, v in found.items() if known.get(k) != v)
 
 
 def is_cherry(db: Session, corp_id: int | None, corp_name: str | None) -> bool:
