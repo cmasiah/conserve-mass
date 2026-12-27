@@ -153,6 +153,26 @@
     <div class="pl-gate">{% include "partials/build/gate_fountain.html" %}</div>
   </section>
   {% include "partials/build/buy_choices.html" %}
+  {% set H = other_hubs %}
+  <section class="ore-panel" id="bw-hubs">
+    <div class="pl-th"><h2>Other hubs</h2>
+      {% if H.checked %}<i class="hv-pill {{ 'hv-pill-ok' if H.rows else '' }}">{{ (H.rows | sum(attribute='saves') | isk ~ ' cheaper') if H.rows else 'Nothing cheaper' }}</i>{% set mins = ((now - H.checked).total_seconds() // 60) | int %}<i class="hv-pill">{{ 'Read just now' if mins < 1 else 'Read ' ~ mins ~ 'm ago' }}</i>{% endif %}
+      <form method="post" action="/industry/build/hubs-check" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">{% if H.checked %}<input type="hidden" name="again" value="1">{% endif %}
+        <button class="ore-chip" {{ tc('Other hubs', [['Asks', 'Amarr, Dodixie, Rens, Hek', 'sell prices'], ['Kept', 'an hour', 'never read on its own'], ['Your plan', 'does not change', 'it only tells you']]) }}>{{ 'Check again' if H.checked else 'Check Amarr, Dodixie, Rens, Hek' }}</button></form></div>
+    {% if H.rows %}
+    <table class="ore-t sortable" data-sort-key="build-hubs">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">To buy</th><th class="num" data-sort="num">You pay each</th><th data-sort="text">Cheapest at</th><th class="num" data-sort="num">Each there</th><th class="num" data-sort="num" data-default="desc">Saves before hauling</th><th class="num" data-sort="num">To carry</th></tr></thead>
+      <tbody>{% for r in H.rows %}
+        <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td>
+          <td class="num" data-v="{{ r.qty }}">{{ '{:,}'.format(r.qty) }}</td>
+          <td class="num dim" data-v="{{ r.here }}">{{ '{:,.2f}'.format(r.here) }}</td>
+          <td data-v="{{ r.hub }}"><i class="hv-pill">{{ r.hub }}</i></td>
+          <td class="num" data-v="{{ r.there }}">{{ '{:,.2f}'.format(r.there) }}</td>
+          <td class="num pos" data-v="{{ r.saves }}">{{ r.saves | isk }}</td>
+          <td class="num dim" data-v="{{ r.m3 }}">{{ '{:,.0f}'.format(r.m3) }} m³</td></tr>{% endfor %}
+      </tbody></table>
+    {% endif %}
+  </section>
   {% include "partials/build/targets.html" %}
   {% if targets | selectattr('short') | list %}
   <form method="post" action="/industry/planner/targets/build" class="bw-restock"><input type="hidden" name="csrf" value="{{ csrf }}">
@@ -227,6 +247,17 @@
     <div class="pl-th"><h2>Prices and channels</h2>{% if fee.jobs %}<i class="hv-pill {{ 'hv-pill-cap' if fee.off_pct | abs > 2 else 'hv-pill-ok' }}" {{ tc('Fee check', [['Jobs compared', fee.jobs, 'last day and a half'], ['Paid', fee.paid | isk, ''], ['Predicted', fee.predicted | isk, '']]) }}>fees {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }}</i>{% endif %}</div>
     {{ build_list() }}
   </section>
+  {% if tied %}{% set T = tied %}
+  <section class="ore-panel" id="bw-tied">
+    <div class="pl-th"><h2>ISK tied up</h2>
+      <i class="hv-pill" {{ tc('Held at the peak', [['Still to buy', res.material_cost | isk, ''], ['Stock it uses', res.stock_used | isk, 'to buy again'], ['Blueprint copies', res.bpc_cost | isk, ''], ['Jump fuel', res.haul_cost | isk, ''], ['Job fees', (T.peak - T.start) | isk, 'as the waves go in']]) }}>{{ T.peak | isk }} at the peak</i>
+      <i class="hv-pill">{{ T.seconds | duration }} to the sale</i>
+      {% if T.per_day is not none %}<i class="hv-pill {{ 'hv-pill-ok' if T.per_day > 0 else 'hv-pill-front' }}">{{ T.per_day | isk }} a day</i>{% endif %}
+      {% if T.month_pct is not none %}<i class="hv-pill {{ 'hv-pill-ok' if T.month_pct > 0 else 'hv-pill-front' }}" {{ tc('Return', [['Profit', ladder.profit | isk, ''], ['On', T.peak | isk, 'held at the peak'], ['Over', '%.1f' | format(T.days) ~ ' days', 'scaled to 30']]) }}>{{ '%.1f' | format(T.month_pct) }}% a month</i>{% endif %}</div>
+    <div class="bw-tied">{% for st in T.steps %}<i style="flex: {{ st.w }} 1 0; height: {{ st.pct }}%" {{ tc('Wave ' ~ st.n, [['Goes in after', (st.at | duration) if st.at else 'the start', ''], ['Runs for', st.seconds | duration, ''], ['Adds', st.adds | isk, 'job fees'], ['Tied up', st.total | isk, '']]) }} data-tip-side="top"><b>{{ st.n }}</b></i>{% endfor %}</div>
+    <div class="bw-legend"><span>Width: how long a wave runs</span><span>Height: money held</span></div>
+  </section>
+  {% endif %}
   <section class="ore-panel bw-whatif" id="bw-whatif">
     <div class="pl-th"><h2>What if</h2>{% if not what_ifs %}<a class="ore-chip" href="/industry/build/sell?whatif=1#bw-whatif" data-live>Work out job splitting</a>{% endif %}</div>
     {% if what_ifs %}

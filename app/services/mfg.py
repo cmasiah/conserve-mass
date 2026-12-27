@@ -1919,3 +1919,27 @@ def fit_as_lines(text: str) -> str | None:
         if name:
             counts[name] = counts.get(name, 0) + n
     return "\n".join(f"{k} {v}" for k, v in counts.items())
+
+
+def other_hubs(db: Session, res: Result, floor: float = 0.02) -> dict:
+    """What on the buy list sells for less at another trade hub (Amarr, Dodixie, Rens, Hek)
+    than this plan pays for it, from the prices last asked for (prices.ensure_hubs: by hand,
+    kept an hour). It only advises: the plan keeps buying where you set it to, and getting
+    the goods home from there is not priced, so each row says how much there is to carry.
+    {rows: [{type_id, name, qty, here, hub, there, saves, m3}] by saving, checked: when,
+    or None when nothing has been asked for}. Savings under `floor` of the line are left out."""
+    from app.models import SdeType
+    from app.services import prices
+    buy = {t: n for t, n in res.plan.buy.items() if n > 0}
+    sells, checked = prices.hub_sells(set(buy))
+    vol = {v.type_id: (v.packaged_volume or v.volume or 0) for v in db.scalars(select(SdeType).where(SdeType.type_id.in_(sells)))} if sells else {}
+    rows = []
+    for t, by_hub in sells.items():
+        here = res.price.get(t) or 0
+        hub, there = min(by_hub.items(), key=lambda kv: kv[1])
+        saves = (here - there) * buy[t]
+        if here <= 0 or saves <= here * buy[t] * floor:
+            continue
+        rows.append({"type_id": t, "name": res.names.get(t, str(t)), "qty": buy[t], "here": here, "hub": hub,
+                     "there": there, "saves": saves, "m3": vol.get(t, 0) * buy[t]})
+    return {"rows": sorted(rows, key=lambda r: -r["saves"]), "checked": checked}

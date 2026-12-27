@@ -1061,3 +1061,60 @@ def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch
     if 'id="bw-who"' in page:
         assert 'action="/industry/manufacturing/assign-bulk"' in page and ">Automatic</button>" in page
     assert "Window build" in client.get("/industry/build/sell").text
+
+
+def test_other_hubs_are_asked_only_on_a_click_and_only_advise(client, seeded, monkeypatch):
+    """S5: the Buy step can say what is cheaper at Amarr, Dodixie, Rens or Hek. Nothing is
+    fetched until the button is pressed; the answer is kept and the plan is left alone."""
+    from app.services import mfg, prices
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    asked = []
+
+    async def fake(type_ids, station=prices.JITA_STATION):
+        asked.append((station, tuple(type_ids)))
+        # Tritanium sells for a tenth at Amarr and dearer everywhere else; nothing else is listed.
+        return {TRIT: (None, 0.5 if station == prices.OTHER_HUBS["Amarr"] else 99.0)} if TRIT in type_ids else {}
+    monkeypatch.setattr(prices, "_fuzzwork", fake)
+    monkeypatch.setattr(prices, "_HUB_SELL", {})
+    page = client.get("/industry/build/buy").text
+    assert 'id="bw-hubs"' in page and "Check Amarr, Dodixie, Rens, Hek" in page and not asked    # a page load asks nobody
+    seeded.expire_all()
+    before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    r = client.post("/industry/build/hubs-check", data={"csrf": csrf})
+    assert "/industry/build/buy" in str(r.url) and {s for s, _ in asked} == set(prices.OTHER_HUBS.values())
+    page = r.text
+    row = mfg.other_hubs(seeded, before)["rows"][0]
+    assert row["type_id"] == TRIT and row["hub"] == "Amarr" and row["there"] == 0.5 and row["qty"] == before.plan.buy[TRIT]
+    assert row["saves"] == pytest.approx((before.price[TRIT] - 0.5) * row["qty"]) and row["saves"] > 0
+    assert "Check again" in page and ">Amarr</i>" in page and "Saves before hauling" in page
+    n = len(asked)
+    client.get("/industry/build/buy")                                                           # read from what is kept
+    client.post("/industry/build/hubs-check", data={"csrf": csrf})                              # under an hour old: not asked again
+    assert len(asked) == n
+    seeded.expire_all()
+    after = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert after.plan.buy == before.plan.buy and after.material_cost == pytest.approx(before.material_cost)
+
+
+def test_isk_tied_up_runs_from_the_first_purchase_to_the_sale(client, seeded, monkeypatch):
+    """S8: Sell says how much money the build holds and for how long: materials and stock at
+    the start, each wave's job fees as it goes in, and what the profit is for each day held."""
+    from app.services import mfg, planner
+    from app.web.routes import planner as routes
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    waves = routes._waves(res, routes._build_order(res), None)
+    T = planner.tied_up(res, waves, res.profit)
+    start = res.material_cost + res.stock_used + res.bpc_cost + res.haul_cost
+    assert T["start"] == pytest.approx(start) and T["peak"] == pytest.approx(start + res.job_cost)
+    assert [st["n"] for st in T["steps"]] == [w["n"] for w in waves] and T["steps"][0]["at"] == 0
+    assert T["steps"][0]["total"] == pytest.approx(start + sum(r["fee"] for r in waves[0]["rows"]))
+    assert T["steps"][-1]["total"] == pytest.approx(T["peak"]) and T["steps"][-1]["pct"] == 100
+    assert T["seconds"] == sum(w["seconds"] for w in waves) and T["days"] == pytest.approx(T["seconds"] / 86400)
+    assert T["per_day"] == pytest.approx(res.profit / T["days"])
+    assert T["month_pct"] == pytest.approx(100 * res.profit / T["peak"] * 30 / T["days"])
+    assert planner.tied_up(res, [], res.profit) is None and planner.tied_up(res, waves, None)["per_day"] is None
+    page = client.get("/industry/build/sell").text
+    assert 'id="bw-tied"' in page and "at the peak" in page and "a day</i>" in page and page.count('class="bw-tied"') == 1

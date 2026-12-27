@@ -76,11 +76,16 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
         from app.web.routes.manufacturing.plan import _buy_list
         ctx["advice"] = mfg.build_or_buy(db, res, data)
         ctx["buy_list"] = _buy_list(db, res, data, ctx.get("slots"), ctx["s"])     # nobody can build it, or usually bought
+    if step == "buy":
+        ctx["other_hubs"] = mfg.other_hubs(db, res)                    # from what was last asked for: no fetch here
     if step == "build":
         cards = {c["id"]: c for c in (ctx.get("plan_view") or {}).get("cards") or []}
         ctx["people"] = [dict(p, card=cards.get(p["id"])) for p in _needs_you(db)["people"]]
         ctx["left_out"] = set(data.get("slot_off") or [])
         ctx["who_groups"] = [g for g in (ctx.get("plan_view") or {}).get("groups") or [] if g["who"]]
+    if step == "sell":
+        from app.services import planner
+        ctx["tied"] = planner.tied_up(res, ctx.get("waves") or [], ctx["ladder"]["profit"])
     if step == "sell" and ctx.get("whatif"):
         ctx["what_ifs"] = mfg.what_ifs(db, data)       # four costings: only when asked for
 
@@ -132,6 +137,31 @@ async def overview_page(request: Request, db: Session = Depends(get_db)):
     extra = {"tab": "overview", "steps": STEPS, "needs": _needs_you(db)}
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra, _tasks)
+
+
+@router.post("/hubs-check")
+async def hubs_check(request: Request, db: Session = Depends(get_db)):
+    """Ask Amarr, Dodixie, Rens and Hek what they sell this build's buy list for. Only ever
+    on this click: the answer is kept an hour and the Buy step reads it from there."""
+    from app.security import require_csrf
+    from app.services import mfg, planner, prices
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+
+    def ids() -> set[int]:
+        _row, data = planner_routes._draft(db)
+        if not data["rows"]:
+            return set()
+        data["_reserved"] = planner.reserved(db)
+        return {t for t, n in mfg.compute(db, data, compare_split=False).plan.buy.items() if n > 0}
+    want = await run_in_threadpool(ids)
+    db.commit()
+    if want:
+        try:
+            await asyncio.wait_for(prices.ensure_hubs(want, force=bool(form.get("again"))), 25)
+        except asyncio.TimeoutError:
+            pass                                                        # what arrived in time is shown
+    return RedirectResponse(BASE + "/buy#bw-hubs", status_code=303)
 
 
 @router.post("/orchard-request")

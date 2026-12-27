@@ -77,3 +77,9 @@
 .ore-hud .bw-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .55rem; color: var(--steel); font-size: .8rem; }
 .ore-hud .bw-legend span { display: inline-flex; align-items: center; gap: .3rem; }
 .ore-hud .bw-who > summary .hv-pill { justify-self: start; }
+
+/* ISK tied up: one block per wave, as wide as it runs and as tall as the money held. */
+.ore-hud .bw-tied { display: flex; align-items: flex-end; gap: 2px; height: 6.5rem; padding-top: .4rem; border-bottom: 1px solid var(--line); }
+.ore-hud .bw-tied > i { min-width: 1.1rem; min-height: 1.25rem; background: linear-gradient(180deg, rgba(245, 158, 11, .55), rgba(245, 158, 11, .14)); border-top: 2px solid var(--amber); display: flex; align-items: flex-end; justify-content: center; }
+.ore-hud .bw-tied > i:hover { background: linear-gradient(180deg, rgba(245, 158, 11, .8), rgba(245, 158, 11, .25)); }
+.ore-hud .bw-tied b { font-style: normal; font-weight: 600; font-size: .7rem; color: var(--bone); padding-bottom: .15rem; }
