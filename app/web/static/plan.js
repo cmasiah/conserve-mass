@@ -64,13 +64,21 @@
     return [verb === 'buy' ? 'buy' : 'todo', text];
   };
   const isSet = t => !!(t.set_buy || t.picked || t.moved || (t.own && !t.fixed));
+  // Need is for the whole build as if nothing were on hand. When the parts an item goes into
+  // are already made or in stock, some of it is never needed: that part counts as covered.
+  const covered = t => t.kind === 'final' ? 0 : Math.max(0, t.qty - t.short - t.coming - (t.used || 0));
 
   function tile(key, path, qty) {
     const t = T[key], [cls, text] = state(t, qty === t.qty);
-    const stock = t.qty ? Math.min(100, t.have * 100 / t.qty) : 0;
-    const jobs = t.qty ? Math.min(100 - stock, t.coming * 100 / t.qty) : 0;
-    const rows = [['Need', n(t.qty), 'in all'], ['In stock', n(t.have), ''], ['Building', n(t.coming), 'running jobs'],
-                  ['Still short', n(t.short), t.kind === 'buy' ? 'to buy' : 'to make'], ['Price each', isk(t.price), t.src]];
+    // the bar is what needs nothing more done (stock used, and what finished parts make needless),
+    // then running jobs; the gap is exactly what is still to buy or make
+    const jobs = t.qty ? Math.min(100, t.coming * 100 / t.qty) : 0;
+    const stock = t.qty ? Math.max(0, Math.min(100 - jobs, (t.qty - t.short - t.coming) * 100 / t.qty)) : 0;
+    const cov = covered(t);
+    const rows = [['Need', n(t.qty), 'whole build']];
+    if (cov) rows.push(['Already covered', n(cov), 'by parts made or in stock']);
+    rows.push(['In stock', n(t.have), (t.used || 0) < t.have ? 'uses ' + n(t.used || 0) : ''], ['Building', n(t.coming), 'running jobs'],
+              ['Still short', n(t.short), t.kind === 'buy' ? 'to buy' : 'to make'], ['Price each', isk(t.price), t.src]);
     if (t.fountain && t.fountain.top) rows.push(['Fountain market', isk(t.fountain.top), t.fountain.saves >= 1 ? 'saves ' + isk(t.fountain.saves) : n(t.fountain.listed) + ' listed']);
     if (t.at) rows.push([t.act === 'reaction' ? 'Reacted in' : 'Built in', t.at, t.moved ? 'your choice' : 'automatic']);
     const el = document.createElement('div');
@@ -89,7 +97,9 @@
 
   const fact = (l, v) => `<span>${l} <b>${esc(v)}</b></span>`;
   function facts(t) {
-    const out = [fact('Need', n(t.qty)), fact('In stock', n(t.have))];
+    const out = [fact('Need', n(t.qty))];
+    if (covered(t)) out.push(fact('Already covered', n(covered(t))));
+    out.push(fact('In stock', n(t.have)));
     if (t.coming) out.push(fact('Building', n(t.coming)));
     out.push(fact(t.kind === 'buy' ? 'To buy' : 'To make', n(t.short)));
     if (t.kind === 'buy') out.push(fact('Price', isk(t.price) + ' · ' + t.src), fact('Costs', isk(t.price * t.short)));
@@ -218,7 +228,7 @@
     const opt = (label, on, post, note = '', cls = '') =>
       `<button type="button" class="pn-opt" role="menuitemradio" aria-checked="${on ? 'true' : 'false'}" data-post='${esc(JSON.stringify(post))}'>${esc(label)}${note ? `<small class="${cls}">${esc(note)}</small>` : ''}</button>`;
     const step = '/industry/manufacturing/step/' + t.id;
-    let h = `<div class="pn-menu-h"><b>${esc(t.name)}</b><span>Need ${n(t.qty)} · have ${n(t.have)} · short ${n(t.short)}</span></div>`;
+    let h = `<div class="pn-menu-h"><b>${esc(t.name)}</b><span>Need ${n(t.qty)}${covered(t) ? ` · covered ${n(covered(t))}` : ''} · have ${n(t.have)} · short ${n(t.short)}</span></div>`;
     if (t.kind !== 'final') {
       const buying = t.kind === 'buy';
       if (t.made && !t.never) {

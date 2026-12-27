@@ -587,3 +587,34 @@ def test_a_job_starts_when_its_own_inputs_are_ready_not_when_the_whole_level_is(
             cap = b.slots.get("reactions" if kind == "reaction" else "manufacturing", 0)
             for j in js:
                 assert sum(1 for o in js if o["start"] < j["end"] and o["end"] > j["start"]) <= cap
+
+
+def test_a_tile_never_looks_short_when_nothing_is_left_to_buy(client, seeded, monkeypatch):
+    """Need is for the whole build as if nothing were on hand. With the parts already in
+    stock, the minerals those parts would have taken are not needed at all: the tile's bar is
+    full, its card says how much is already covered, and it agrees with the shopping list."""
+    from app.models import Asset, AssetWatch
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    S = 1_035_000_000_001
+    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
+    seeded.add_all([Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=500, location_id=S, site_id=S),
+                    Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=2000, location_id=S, site_id=S)])
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    page = client.get("/industry/planner/plan").text
+    trit = next(t for t in _model(page)["tiles"].values() if t["id"] == TRIT)
+    # the whole build takes 2,752 (the hull's 1,898 and the plates' 854); the plates are made, so only 1,898 is used
+    assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
+    assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
+    assert trit["qty"] - trit["short"] - trit["coming"] - trit["used"] == 854          # already covered: the plates exist
+    js = Path("app/web/static/plan.js").read_text()
+    assert "t.qty - t.short - t.coming - (t.used || 0)" in js and "'Already covered'" in js
+    assert "(t.qty - t.short - t.coming) * 100 / t.qty" in js                          # the bar: full unless something is left to do
+    # The tree's hover cards open upward, so the parts under a tile stay in view.
+    assert 'id="pn-tree"' in page and 'data-tip-side="top"' in page
+    tips = Path("app/web/static/tips.js").read_text()
+    assert "side === 'top'" in tips and '[data-tip-side="top"]' in tips
+    assert ".pn-sub .pn-row" not in Path("app/web/static/css/plan-ore.css").read_text()   # opened rows are centred like the rest

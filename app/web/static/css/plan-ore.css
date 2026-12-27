@@ -50,7 +50,6 @@
 .ore-hud .pn-band > h3, .ore-hud .pn-col > h3 { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .6rem; font-size: .9rem; color: var(--steel); }
 .ore-hud .pn-band > h3 span { color: var(--steel); font: 400 .8rem "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; }
 .ore-hud .pn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
-.ore-hud .pn-sub .pn-row { justify-content: flex-start; }
 .ore-hud .pn-col > .pn-row { border-top: 1px solid var(--line); padding-top: .8rem; }
 .ore-hud .pn-band > h3 { justify-content: center; }
 /* One at a time: the products in a row, the picked one lit, what it takes under it */

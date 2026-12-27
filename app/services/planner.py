@@ -71,9 +71,12 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
 
     levels: [[tile, ...], ...] products first, then made parts by depth; buys: what is bought.
     A tile: key (its id in the tree: "f<type>" for a product, the type id for a part), type_id,
-    name, kind (final | made | buy), activity, qty (needed in all), have, short (still to make
-    or buy), share {product type: its part of qty}, ins / outs (the tiles it is made from /
-    goes into), set_buy (a made part set to be bought).
+    name, kind (final | made | buy), activity, qty (needed in all, as if nothing were on
+    hand), have (in stock, up to qty), used (units of that stock this build takes), short
+    (still to make or buy), share {product type: its part of qty}, ins / outs (the tiles it
+    is made from / goes into), set_buy (a made part set to be bought).
+    qty can be more than used + running jobs + short: the rest is not needed at all, because
+    the parts this item goes into are themselves already made or in stock.
     An item that is on the list AND a part of something else shows twice: as a product (what
     you asked for) and as a part (what the others take). Shares follow the recipe quantities,
     so they add up to qty (rounded per product)."""
@@ -129,6 +132,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
         det = res.price_detail.get(t) or {}
         return {"key": f"f{t}" if kind == "final" else str(t), "type_id": t, "name": res.names.get(t, f"Type {t}"),
                 "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
+                "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
                 "short": left_after.get(t, 0) if kind != "final" else qty,
                 "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
                 "outs": outs.get(t, []) if kind != "final" else [],
