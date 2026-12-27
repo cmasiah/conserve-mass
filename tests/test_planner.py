@@ -1214,3 +1214,12 @@ def test_buy_amounts_can_be_typed_blueprints_filtered_and_the_job_sheet_says_whe
     build = client.get("/industry/build/build").text
     if 'id="pl-sheet"' in build:
         assert ">Step</th>" in build and ">Starts</th>" in build and (">Now</td>" in build or ">in " in build)
+
+
+def test_reactions_lists_what_your_build_needs_first(client, seeded, monkeypatch):
+    """The Reactions page says which of its jobs are for your own build: they take the first
+    slots, and the panel leads back to the Build step."""
+    _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/planner/reactions").text
+    assert 'id="rx-needs"' in page and "Titanium Carbide" in page.split('id="rx-needs"')[1].split("</section>")[0]
+    assert 'href="/industry/build/build"' in page and "First in line" in page

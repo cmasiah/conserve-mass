@@ -592,7 +592,11 @@ def _reactions_page(loop, request: Request, db: Session):
         "spent": main["spent"] + (other["spent"] if other else 0.0),
         "used": main["slots_used"] + (other["slots_used"] if other else 0.0),
         "slots": float(ps["rx_slots"]) + float(ps["rx_slots_other"] or 0),
-        "own_n": len(first), "names": ctx.names})
+        "own_n": len(first), "names": ctx.names,
+        # what your own builds need reacted: these jobs take the first slots, before anything made to sell
+        "own_rows": sorted(({"type_id": t, "name": ctx.names.get(t, str(t)), "runs": r,
+                             "jobs": len(calc.split_runs(r, int(ps["rx_runs"])))} for t, r in own.items()),
+                           key=lambda x: -x["runs"])})
     from datetime import timedelta
     stale = supply.unpriced(db, ids, timedelta(hours=PRICE_MAX_AGE_H))
     want = pj.volumes_wanted(db, products)
