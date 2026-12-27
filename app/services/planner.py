@@ -238,6 +238,8 @@ def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | N
     # What the plan said on the day, to hold the actual figures against later: fees for the
     # jobs still to install, what is still to buy, and the sale and profit of the whole build.
     plan = {"fees": res.job_cost, "buy": res.material_cost, "sale": res.sell_net, "profit": res.profit,
+            # the share of a sale left after market fees and shipping out (1 for a contract sale)
+            "keep": (res.sell_net / res.sell_gross) if res.sell_gross else 1.0,
             "buy_units": {str(t): int(n) for t, n in res.plan.buy.items() if n > 0},
             "sell_units": {str(t): int(n) for t, n in (res.sold_units or {}).items() if n > 0}}
     b = {"id": uuid.uuid4().hex[:10], "name": (name or "").strip()[:80] or _auto_name(res, items),
@@ -317,12 +319,18 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
       more were cancelled in game (their fees are in, their runs are not).
     bought / bought_units: market buys since it started, of what it planned to buy, up to
       the planned amount of each (the oldest build takes a purchase first).
-    sold / sold_units: market sales since it started of what it builds, up to the units built.
+    sold / sold_units: what it builds, sold since it started, up to the units built: market
+      sales, plus sales by contract or typed in by hand (build_sales).
+    sold_contract / sold_contract_units / sales: the off-market part of that, and its rows.
+    sold_all / profit: once every unit is sold, the actual profit: the sale as it came in,
+      less the plan's cost with the job fees and the purchases swapped for what was really
+      paid wherever those are complete (profit_actual says which were).
 
-    Only the market shows up: a hull sold by contract, or minerals bought from a corp mate,
-    never reach the wallet's market lines, so those stay at zero here."""
+    Minerals bought from a corp mate never reach the wallet's market lines, so a purchase
+    that is not all seen on the market stays at its planned figure."""
     out = {b["id"]: {"fees": 0.0, "jobs": 0, "cancelled": 0, "bought": 0.0, "bought_units": 0, "sold": 0.0,
-                     "sold_units": 0}
+                     "sold_units": 0, "sold_contract": 0.0, "sold_contract_units": 0, "sales": [],
+                     "sell_units": 0, "sold_all": False, "profit": None, "profit_actual": []}
            for b in builds}
     if not builds:
         return out
@@ -365,7 +373,74 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
             else:
                 o["sold"] += take * tx.unit_price
                 o["sold_units"] += take
+    _off_market_sales(db, order, left, out)
+    for b in builds:
+        _actual_profit(b, out[b["id"]])
     return out
+
+
+def _off_market_sales(db: Session, order: list[dict], left: dict, out: dict) -> None:
+    """Sales by contract and sales typed in by hand. One you moved goes to the build you chose,
+    whole. Any other goes to the oldest build of that item that still has units to sell: a
+    hull is often sold after its build was released, so a released build takes it too."""
+    from sqlalchemy import or_
+    from app.models import BuildSale
+    from app.services.build_sales import NOT_A_SALE
+    by_id = {b["id"]: b for b in order}
+    types = {t for b in order for t in left[b["id"]]["sell"]}
+    rows = list(db.scalars(select(BuildSale).where(or_(BuildSale.type_id.in_(types), BuildSale.build_id.in_(list(by_id))))
+                           .order_by(BuildSale.date, BuildSale.id)))
+
+    def give(b: dict, s, units: int, isk: float) -> None:
+        o = out[b["id"]]
+        o["sold"] += isk
+        o["sold_units"] += units
+        o["sold_contract"] += isk
+        o["sold_contract_units"] += units
+        o["sales"].append({"id": s.id, "contract_id": s.contract_id, "type_id": int(s.type_id), "units": units,
+                           "isk": isk, "date": _aware(s.date).isoformat()})
+        room = left[b["id"]]["sell"]
+        room[int(s.type_id)] = max(0, room.get(int(s.type_id), 0) - units)
+
+    def price_of(s) -> float:
+        return float(s.price_typed if s.price_typed is not None else (s.price or 0.0))
+
+    for s in rows:                                   # the ones you placed yourself come first
+        if s.build_id and s.build_id != NOT_A_SALE and s.build_id in by_id and (s.quantity or 0) > 0:
+            give(by_id[s.build_id], s, int(s.quantity), price_of(s))
+    for s in rows:
+        qty = int(s.quantity or 0)
+        if s.build_id or qty <= 0:
+            continue
+        for b in order:
+            if qty <= 0:
+                break
+            room = left[b["id"]]["sell"].get(int(s.type_id), 0)
+            if room <= 0 or _aware(s.date) < _when(b["at"]):
+                continue
+            take = min(qty, room)
+            give(b, s, take, price_of(s) * take / int(s.quantity))
+            qty -= take
+
+
+def _actual_profit(b: dict, o: dict) -> None:
+    """The profit as it came out, once every unit the build set out to sell is sold."""
+    pl = b.get("plan") or {}
+    want = sum(int(n) for n in (pl.get("sell_units") or {}).values())
+    o["sell_units"] = want
+    o["sold_all"] = bool(want) and o["sold_units"] >= want
+    if not o["sold_all"] or pl.get("sale") is None or pl.get("profit") is None:
+        return
+    cost = pl["sale"] - pl["profit"]                 # everything the plan counted, stock included
+    if (b.get("done") or b.get("closed")) and pl.get("fees") is not None and o["jobs"]:
+        cost += o["fees"] - pl["fees"]
+        o["profit_actual"].append("fees")
+    buy_units = sum(int(n) for n in (pl.get("buy_units") or {}).values())
+    if buy_units and o["bought_units"] >= buy_units and pl.get("buy") is not None:
+        cost += o["bought"] - pl["buy"]
+        o["profit_actual"].append("buy")
+    market = o["sold"] - o["sold_contract"]
+    o["profit"] = market * float(pl.get("keep", 1.0)) + o["sold_contract"] - cost
 
 
 def _when(text: str) -> datetime:

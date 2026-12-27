@@ -1,7 +1,7 @@
 """Industry: character skills, industry jobs, blueprints."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, UTCDateTime, utcnow
@@ -220,3 +220,25 @@ class MarketPrice(Base):
     jita_sell: Mapped[float | None] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(16))      # fuzzwork | esi
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class BuildSale(Base):
+    """A build's product sold off the market: one item kind in a finished contract one of your
+    characters (or its corporation) put up, or a sale you typed in. The Planner gives it to
+    the oldest build of that item that still has units to sell, unless you moved it."""
+
+    __tablename__ = "build_sales"
+    __table_args__ = (UniqueConstraint("contract_id", "type_id", name="uq_build_sales_contract_type"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    contract_id: Mapped[int | None] = mapped_column(BigInteger, index=True)      # None: typed by hand
+    seller_id: Mapped[int | None] = mapped_column(BigInteger)                   # the character that put it up
+    buyer_id: Mapped[int | None] = mapped_column(BigInteger)
+    date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)             # when it was accepted
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    price: Mapped[float] = mapped_column(Float, default=0.0)                    # ISK for these units, as the contract paid
+    price_typed: Mapped[float | None] = mapped_column(Float)                    # your own figure, when you retyped it
+    build_id: Mapped[str | None] = mapped_column(String(16), index=True)        # moved by hand; "none" = not a build's sale
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+

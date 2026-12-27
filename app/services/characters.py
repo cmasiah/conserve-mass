@@ -66,7 +66,7 @@ SCOPE_FEATURES = {
     "esi-location.read_ship_type.v1": "Jump planner: which ship a JF pilot is in",
     "esi-location.read_online.v1": "Jump planner: whether a JF pilot is logged in",
     "esi-characters.read_fatigue.v1": "Command Center: this JF pilot's live jump fatigue",
-    "esi-contracts.read_character_contracts.v1": "Cherry Orchard: its own blueprint-copy contracts",
+    "esi-contracts.read_character_contracts.v1": "Its own contracts: Cherry Orchard copies, and hulls sold by contract",
 }
 
 

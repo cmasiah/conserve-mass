@@ -160,9 +160,13 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
     held = planner.reserved(db)
     past = planner.past(db)
     act = planner.actuals(db, builds + past)          # what each really cost so far, beside its plan
+    from app.services import build_sales
+    sale_names = mfg.names(db, {int(t) for b in builds + past for t in ((b.get("plan") or {}).get("sell_units") or {})})
     ctx = {"tab": "build", "s": s, "sde": st, "data": data, "now": utcnow(),
            "started": [{**b, "p": planner.progress(b), "held": len(planner.held_by(b)), "a": act[b["id"]]} for b in builds],
            "past": [{**b, "p": planner.progress(b), "a": act[b["id"]]} for b in past],
+           # sales by contract, or typed in: where each landed, and where it can be moved
+           "sales": build_sales.rows_for(db, builds + past, act, sale_names), "sale_names": sale_names,
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
@@ -466,6 +470,58 @@ async def finish_build(request: Request, bid: str, db: Session = Depends(get_db)
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     if not planner.finish(db, bid):
+        raise HTTPException(404)
+    db.commit()
+    return _back()
+
+
+# ------------------------------------------------------------------ sales off the market
+
+@router.post("/sales/add")
+async def add_sale(request: Request, db: Session = Depends(get_db)):
+    """A sale the app never saw: an item one of your builds makes, the units and what was paid."""
+    from app.services import build_sales
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    type_id, units, price = _int(form.get("type_id")), _int(form.get("units")) or 1, _f(form.get("price"))
+    mine = {int(t) for b in planner.started(db) + planner.past(db) for t in ((b.get("plan") or {}).get("sell_units") or {})}
+    if type_id not in mine or price <= 0:
+        flash(request, "Pick an item one of your builds makes and type what it sold for.", "error")
+        return _back()
+    build = str(form.get("build", "") or "")
+    build_sales.add(db, type_id, units, price, build_id=build if build not in ("", "auto") else None)
+    db.commit()
+    return _back()
+
+
+@router.post("/sales/{sid}")
+async def change_sale(request: Request, sid: int, db: Session = Depends(get_db)):
+    """Move a sale to another build (or back to automatic, or off every build), or retype its
+    price. An empty price puts the contract's own figure back."""
+    from app.services import build_sales
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    build = form.get("build")
+    if build is not None:
+        build = str(build)
+        mine = {b["id"] for b in planner.started(db) + planner.past(db)}
+        if build not in ("auto", build_sales.NOT_A_SALE) and build not in mine:
+            raise HTTPException(404)
+    typed = form.get("price")
+    blank = typed is not None and not str(typed).strip()
+    if not build_sales.change(db, sid, build=build, price=None if typed is None or blank else _f(typed),
+                              reset_price=blank):
+        raise HTTPException(404)
+    db.commit()
+    return _back()
+
+
+@router.post("/sales/{sid}/remove")
+async def remove_sale(request: Request, sid: int, db: Session = Depends(get_db)):
+    from app.services import build_sales
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    if not build_sales.remove(db, sid):
         raise HTTPException(404)
     db.commit()
     return _back()

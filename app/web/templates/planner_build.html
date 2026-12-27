@@ -11,6 +11,7 @@
   <span class="ore-r"><a class="ore-preset small" href="/industry/manufacturing">Manufacturing</a>{{ planner_nav('build') }}</span></header>
 
 {% include "partials/build/started.html" %}
+{% include "partials/build/sold.html" %}
 {% include "partials/build/past.html" %}
 
 {% if not sde.blueprints %}<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>{% else %}
