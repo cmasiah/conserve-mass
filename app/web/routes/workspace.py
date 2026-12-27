@@ -24,7 +24,7 @@ BASE = "/industry/build"
 STEPS = [("plan", "Plan"), ("blueprints", "Blueprints"), ("buy", "Buy"), ("haul", "Haul"),
          ("build", "Build"), ("sell", "Sell")]
 KEYS = [k for k, _n in STEPS]
-PAGES = ("settings",)                     # pages of the workspace that are not a step
+PAGES = ("settings", "prices")            # pages of the workspace that are not a step
 
 router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bind_owner)])
 
@@ -43,6 +43,46 @@ def step_of(referer: str) -> str | None:
 @router.get("")
 def first_step():
     return RedirectResponse(BASE + "/plan", status_code=307)
+
+
+def settings_context(db: Session) -> dict:
+    """What the Settings page shows: data freshness, the defaults, how things are priced and
+    sold, and every hub with its structures (the same figures the Manufacturing page's
+    Settings tab has)."""
+    from app.services import mfg, mfg_calc as calc, mfg_supply as supply, sde
+    from app.web.routes.manufacturing.money import _price_ctx
+    s = mfg.settings(db)
+    hubs = mfg.hub_systems(db)
+    ctx = {"s": s, "sde": sde.status(db), "public": mfg.public_status(db), "now": utcnow(), "calc": calc,
+           "families": mfg.MFG_FAMILIES, "rfamilies": mfg.REACTION_FAMILIES, "hubs": hubs}
+    ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
+    ctx["home_market_name"] = supply.home_market(db, s)[1]
+    db.commit()
+    rows = [{"system": h, "structures": mfg.structures(db, h.system_id), "candidates": mfg.candidates(db, h.system_id),
+             "index": {a: mfg.cost_index(db, h.system_id, a) for a in ("manufacturing", "reaction")}} for h in hubs]
+    ctx["hub_rows"] = rows
+    ctx["kinds"] = {r.structure_id: mfg.structure_kind(db, r) for h in rows for r in h["structures"]}
+    ctx["structure_families"] = {r.structure_id: mfg.families(r) for h in rows for r in h["structures"]}
+    return ctx
+
+
+@router.get("/settings")
+def settings_page(request: Request, db: Session = Depends(get_db)):
+    """Settings in the look of the Build page: defaults, prices and fees, hubs and structures."""
+    from app.web.templating import render
+    return render(request, "industry_settings.html", tab="settings", **settings_context(db))
+
+
+@router.get("/prices")
+def prices_page(request: Request, db: Session = Depends(get_db)):
+    """What the build on the list is priced at, what its products are counted at, and every
+    price typed in by hand."""
+    from app.services import mfg
+    from app.web.routes.manufacturing.money import _price_list
+    from app.web.templating import render
+    ctx = _price_list(db, mfg.settings(db))
+    db.commit()
+    return render(request, "industry_prices.html", tab="prices", now=utcnow(), **ctx)
 
 
 @router.get("/{step}")

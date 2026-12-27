@@ -11,10 +11,10 @@
 <header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
   <span class="ore-r">
     {{ planner_nav('workspace') }}
-    <a class="ore-chip dim" href="/industry/manufacturing?tab=prices">Prices</a><a class="ore-chip dim" href="/industry/manufacturing?tab=settings">Settings</a></span></header>
+    <a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a></span></header>
 
 {% if not sde.blueprints %}
-<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/manufacturing?tab=settings">Settings</a></div>
+<div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>
 {% elif not (res is defined and res) %}
 <div class="ore-panel bw-empty"><h2>Start a build</h2>
   {{ add_form() }}
@@ -101,8 +101,17 @@
       <form method="post" action="/industry/build/orchard-request" class="pl-inline" data-confirm="Ask the Orchard for these copies?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lines" value="{{ ask.t }}">
         <button class="ore-preset small" {{ tc('Ask the Orchard', [['Blueprints', miss | length, ''], ['Copies', miss | sum(attribute='short_jobs'), ''], ['Asked as', 'your main', 'a normal request']]) }}>Ask the Orchard</button></form>{% endif %}
       <a class="ore-chip dim" href="/cherry">Orchard</a></div>
+    {% set kinds = {'copy': res.coverage | selectattr('activity', 'equalto', 'manufacturing') | rejectattr('bpo_planned') | list | length,
+                    'original': res.coverage | selectattr('activity', 'equalto', 'manufacturing') | selectattr('bpo_planned') | list | length,
+                    'reaction': res.coverage | selectattr('activity', 'equalto', 'reaction') | list | length} %}
+    {% if (kinds.values() | select | list | length) > 1 %}
+    <div class="bw-often bw-kinds" role="group" aria-label="Blueprint kind">
+      <button type="button" class="ore-chip" data-tag="" aria-pressed="true">All · {{ res.coverage | length }}</button>
+      {% for k, label in (('copy', 'Copies'), ('original', 'Originals'), ('reaction', 'Reaction formulas')) if kinds[k] %}<button type="button" class="ore-chip" data-tag="{{ k }}" aria-pressed="false">{{ label }} · {{ kinds[k] }}</button>{% endfor %}
+    </div>
+    {% endif %}
     {% macro bp_rows(rows) %}{% for d in rows %}
-        <tr><td data-v="{{ res.names.get(d.products[0], '') }}" {{ tc(res.names.get(d.products[0], 'Blueprint'), [['Runs needed', '{:,}'.format(d.runs), ''], ['Runs short', '{:,}'.format(d.short_runs or 0), ''], ['Jobs', d.copies or '—', 'one copy each']]) }}>{{ ic(d.products[0]) }} {{ res.names.get(d.products[0], d.products[0]) }}{% if d.products | length > 1 %} <span class="dim">+{{ d.products | length - 1 }}</span>{% endif %}</td>
+        <tr data-tags="{{ 'reaction' if d.activity == 'reaction' else ('original' if d.bpo_planned else 'copy') }}"><td data-v="{{ res.names.get(d.products[0], '') }}" {{ tc(res.names.get(d.products[0], 'Blueprint'), [['Runs needed', '{:,}'.format(d.runs), ''], ['Runs short', '{:,}'.format(d.short_runs or 0), ''], ['Jobs', d.copies or '—', 'one copy each']]) }}>{{ ic(d.products[0]) }} {{ res.names.get(d.products[0], d.products[0]) }}{% if d.products | length > 1 %} <span class="dim">+{{ d.products | length - 1 }}</span>{% endif %}</td>
           <td class="dim" data-v="{{ d.activity }}">{{ 'Reaction' if d.activity == 'reaction' else ('Original' if d.bpo_planned else 'Copy') }}</td>
           <td class="num {{ 'neg' if d.short_jobs }}" data-v="{{ d.short_jobs or 0 }}">{{ d.short_jobs or '—' }}</td>
           <td class="num dim" data-v="{{ d.best_me if d.best_me is not none else -1 }}">{{ ('ME ' ~ d.best_me ~ ' · TE ' ~ d.best_te) if d.best_me is not none else '—' }}</td>
@@ -124,7 +133,8 @@
   </section>
 {% elif step == 'buy' %}
   <section class="ore-panel" id="bw-buy">
-    {% set by_name = namespace(m={}) %}{% for t in tree.buys %}{% set _ = by_name.m.update({t.name: t.m}) %}{% endfor %}
+    {% set by_name = namespace(m={}, id={}) %}{% for t in tree.buys %}{% set _ = by_name.m.update({t.name: t.m}) %}{% set _ = by_name.id.update({t.name: t.type_id}) %}{% endfor %}
+    {% set typed = data.buy_qty or {} %}
     {% set exact = namespace(t='') %}{% for t, n in res.plan.buy.items() if n > 0 %}{% set exact.t = exact.t ~ res.names.get(t, t) ~ ' ' ~ n ~ '\n' %}{% endfor %}
     <div class="pl-th"><h2>Buying plan</h2><i class="hv-pill">{{ res.material_cost | isk }}</i>
       <form method="post" action="/industry/manufacturing/prices/refresh" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim" {{ tc('Prices', [['Jita', 'kept an hour', ''], ['Now', 'fetch them again', 'and the order books']]) }}>Refresh prices</button></form>
@@ -143,12 +153,13 @@
         <span>{{ sec.label }} · {{ sec.n }} item{{ 's' if sec.n != 1 }} · <b class="num">{{ sec.isk | isk }}</b></span>
         <button type="button" class="ore-chip" data-copy="{{ sec.text }}">Copy list</button></summary>
       <table class="ore-t sortable" data-sort-key="build-buy-items"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Build needs</th><th class="num" data-sort="num">In stock</th><th data-nosort>Stock · to buy</th><th class="num" data-sort="num">To buy</th></tr></thead>
-        <tbody>{% for line in lines if line %}{% set p = line.rsplit(' ', 1) %}{% set m = by_name.m.get(p[0]) %}
+        <tbody>{% for line in lines if line %}{% set p = line.rsplit(' ', 1) %}{% set m = by_name.m.get(p[0]) %}{% set tid = by_name.id.get(p[0]) %}{% set mine = tid and (tid | string) in typed %}
           <tr><td class="pl-gx-n" data-v="{{ p[0] }}" {% if m %}{{ tc(p[0], m.card) }}{% endif %}>{{ p[0] }}</td>
             <td class="num dim" data-v="{{ m.qty if m else 0 }}">{{ '{:,}'.format(m.qty) if m else '—' }}</td>
             <td class="num dim" data-v="{{ m.have if m else 0 }}">{{ '{:,}'.format(m.have) if m else '—' }}</td>
             <td>{% if m %}<span class="bw-bar"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}</td>
-            <td class="num" data-v="{{ p[1] }}">{{ '{:,}'.format(p[1] | int) }}</td></tr>{% endfor %}</tbody></table>
+            <td class="num" data-v="{{ p[1] }}">{% if tid %}<form method="post" action="/industry/manufacturing/buy-qty" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
+              <input class="pl-n bw-amt {{ 'warn' if mine }}" name="qty" value="{{ '{:,}'.format(p[1] | int) }}" inputmode="numeric" aria-label="Amount of {{ p[0] }} to buy" {{ tc('To buy', [['Worked out', '{:,}'.format(buy_worked.get(tid, 0)), 'need plus the extra, rounded'], ['Yours', '{:,}'.format(typed[tid | string]) if mine else '—', 'type an amount; empty goes back']]) }} data-tip-side="top"></form>{% else %}{{ '{:,}'.format(p[1] | int) }}{% endif %}</td></tr>{% endfor %}</tbody></table>
     </details>{% endfor %}
     </div>
     <div class="pl-gate">{% include "partials/build/gate_fountain.html" %}</div>

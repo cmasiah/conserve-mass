@@ -158,7 +158,17 @@ def _isk_text(v: float) -> str:
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
 BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
-              "tasks", "assign", "no_haul", "make_total")
+              "tasks", "assign", "no_haul", "make_total", "buy_qty")
+
+
+def typed_amounts(data: dict, buffered: dict[int, int]) -> dict[int, int]:
+    """The shopping list's amounts, with the ones typed by hand on the Buy step put over
+    the worked-out ones (extra % and rounding). Only items still on the list count."""
+    out = dict(buffered)
+    for t, q in (data.get("buy_qty") or {}).items():
+        if str(t).isdigit() and int(t) in out and int(q) > 0:
+            out[int(t)] = int(q)
+    return out
 
 
 def _mine(db: Session, pid) -> MfgProject | None:

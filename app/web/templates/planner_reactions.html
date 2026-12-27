@@ -36,6 +36,17 @@
     <span class="k-m">{% if vol_wait %}<i class="hv-pill hv-pill-front">{{ vol_wait }} volumes loading</i>{% endif %}</span></div>
 </div>
 
+{% if own_rows %}
+<section class="ore-panel" id="rx-needs">
+  <div class="pl-th"><h2>Your build needs <span class="ore-tag">{{ own_rows | length }} reaction{{ 's' if own_rows | length != 1 }} · {{ own_rows | sum(attribute='jobs') }} job{{ 's' if own_rows | sum(attribute='jobs') != 1 }}</span></h2>
+    <i class="hv-pill hv-pill-ok" {{ tc('Your own jobs', [['Come first', 'they take the first slots', ''], ['From', 'the build on your list', 'started builds, stock you keep'], ['No sale', 'is counted for them', '']]) }}>First in line</i>
+    <a class="ore-chip" href="/industry/build/build">Build step</a></div>
+  <table class="ore-t sortable" data-sort-key="rx-needs">
+    <thead><tr><th data-sort="text">Reaction</th><th class="num" data-sort="num" data-default="desc">Runs</th><th class="num" data-sort="num">Jobs of {{ ps.rx_runs }}</th></tr></thead>
+    <tbody>{% for r in own_rows %}<tr><td data-v="{{ r.name }}"><span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td><td class="num" data-v="{{ r.jobs }}">{{ r.jobs }}</td></tr>{% endfor %}
+    </tbody></table>
+</section>
+{% endif %}
 {% if compare %}
 <div class="ore-bar pl-hubs" aria-label="Hubs">
   {% for c in compare %}<span class="pl-hub {{ 'is-here' if c.here }}" {{ tc(c.hub, [['Main slots', c.profit | isk, 'profit / cycle'], ['Cost index', '%.2f' | format(c.index * 100) ~ '%', 'reactions'], ['Against here', ('+' if c.delta > 0 else '') ~ (c.delta | isk), '']]) }}>

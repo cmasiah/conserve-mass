@@ -101,19 +101,9 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                         for h in hubs}
     ctx["fresh"] = _freshness(db, ctx["public"], ctx["now"])
     if tab == "settings":
-        ctx.update(_price_ctx(db, mfg.project_data(mfg.draft(db))))
-        ctx["home_market_name"] = supply.home_market(db, s)[1]
+        from app.web.routes.workspace import settings_context
+        ctx.update({k: v for k, v in settings_context(db).items() if k not in ("s", "sde", "public", "now", "calc", "hubs")})
         ctx["buy_sources"] = supply.BUY_SOURCES
-        db.commit()
-        ctx["hub_rows"] = [{"system": h, "structures": mfg.structures(db, h.system_id),
-                            "candidates": mfg.candidates(db, h.system_id),
-                            "index": {a: mfg.cost_index(db, h.system_id, a)
-                                      for a in ("manufacturing", "reaction")}}
-                           for h in hubs]
-        ctx["kinds"] = {r.structure_id: mfg.structure_kind(db, r) for h in ctx["hub_rows"]
-                        for r in h["structures"]}
-        ctx["structure_families"] = {r.structure_id: mfg.families(r) for h in ctx["hub_rows"]
-                                     for r in h["structures"]}
         lap("data")
         out = render(request, "manufacturing.html", **ctx)
         lap("render")
@@ -167,8 +157,9 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
         ctx["buffer_pct"] = pct
         grp = supply.groups_for(db, set(res.plan.buy))
         cat_of = {t: (res.price_detail.get(t) or {}).get("category") for t in res.plan.buy}
-        ctx["buffered"] = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t)))
-                           for t, n in res.plan.buy.items()}
+        from app.web.routes.manufacturing._common import typed_amounts
+        ctx["buffered"] = typed_amounts(data, {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t)))
+                                               for t, n in res.plan.buy.items()})      # amounts typed on the Buy step win
         ctx["buffer_isk"] = sum((ctx["buffered"][t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items())
         ctx["shop_sections"] = _shop_sections(res, ctx["buffered"], cat_of)
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in ctx["shop_sections"])

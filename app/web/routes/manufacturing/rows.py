@@ -253,6 +253,27 @@ async def sale_channel(request: Request, db: Session = Depends(get_db)):
     return _back(request, anchor="sell")
 
 
+@router.post("/buy-qty")
+async def buy_qty(request: Request, db: Session = Depends(get_db)):
+    """The Buy step: buy this many of an item instead of the worked-out amount (the build's
+    need plus the extra, rounded). Empty or 0 goes back to the worked-out amount."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row = mfg.draft(db)
+    data = mfg.project_data(row)
+    typed = {str(k): int(v) for k, v in (data.get("buy_qty") or {}).items()}
+    tid, qty = _int(form.get("type_id")), _int(form.get("qty"), 0) or 0
+    if tid:
+        if 0 < qty <= MAKE_MORE_MAX * 100_000:
+            typed[str(tid)] = qty
+        else:
+            typed.pop(str(tid), None)
+    data["buy_qty"] = typed
+    mfg.save_project_data(row, data)
+    db.commit()
+    return _back(request, anchor="buy")
+
+
 @router.post("/buy-bulk")
 async def buy_bulk(request: Request, db: Session = Depends(get_db)):
     """Switch many made items to buy or build at once (`ids`), or clear every buy."""

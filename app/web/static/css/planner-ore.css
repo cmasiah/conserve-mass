@@ -118,7 +118,15 @@
 .ore-hud .pl-split-h { display: flex; align-items: center; gap: .5rem; margin: 1rem 0 .2rem; font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
 
 /* Job sheet */
-.ore-hud .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: .8rem; }
+.ore-hud .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(34rem, 1fr)); gap: .8rem; }
+/* the job sheet's steps: the item keeps one line (cut with dots), the numbers stay narrow */
+.ore-hud .pl-sheet-t { table-layout: fixed; width: 100%; }
+.ore-hud .pl-sheet-t th:nth-child(1) { width: 3rem; }
+.ore-hud .pl-sheet-t th:nth-child(3) { width: 4.4rem; }
+.ore-hud .pl-sheet-t th:nth-child(4) { width: 4.6rem; }
+.ore-hud .pl-sheet-t th:nth-child(5) { width: 26%; }
+.ore-hud .pl-sheet-t th:nth-child(6), .ore-hud .pl-sheet-t th:nth-child(7) { width: 5.4rem; }
+.ore-hud .pl-sheet-t td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .pl-person { padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
 .ore-hud .pl-person .ore-chip { margin: .5rem 0 0; }
 
