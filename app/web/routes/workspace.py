@@ -87,7 +87,9 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
         from app.services import planner
         ctx["tied"] = planner.tied_up(res, ctx.get("waves") or [], ctx["ladder"]["profit"])
     if step == "sell" and ctx.get("whatif"):
+        from app.web.routes.manufacturing.plan import scale_check
         ctx["what_ifs"] = mfg.what_ifs(db, data)       # four costings: only when asked for
+        ctx["scale"] = scale_check(db, data)           # and the build twice over: what two save over 2 x one
 
 
 overview = APIRouter(prefix="/industry/overview", dependencies=[Depends(require_user), Depends(bind_owner)])

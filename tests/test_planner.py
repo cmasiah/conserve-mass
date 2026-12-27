@@ -251,9 +251,17 @@ def test_jita_volume_is_a_thirty_day_average():
     assert pj.daily_average(rows) == 100.0 and pj.daily_average([]) == 0.0
 
 
-def test_the_planner_is_in_the_sidebar_and_manufacturing_keeps_its_place(client, seeded):
-    page = client.get("/industry/planner").text
-    assert 'href="/industry/planner"' in page and 'href="/industry/manufacturing"' in page
+def test_one_strip_leads_round_the_workspace_and_manufacturing_keeps_its_place(client, seeded):
+    """The side menu has Overview, Build and Manufacturing (Planner is folded into Build);
+    every page of the workspace carries the same strip, with its own entry filled."""
+    for url, me in (("/industry/overview", "/industry/overview"), ("/industry/build/plan", "/industry/build"),
+                    ("/industry/planner/reactions", "/industry/planner/reactions"), ("/industry/invention", "/industry/invention"),
+                    ("/industry/planner/window", "/industry/planner/window"), ("/industry/planner/finder", "/industry/planner/finder"),
+                    ("/industry/planner", "/industry/build"), ("/industry/planner/plan", "/industry/build")):
+        page = client.get(url).text
+        assert f'href="{me}" aria-pressed="true"' in page, url
+        assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 6, url
+        assert 'href="/industry/manufacturing"' in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
 
 
 def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, monkeypatch):
@@ -330,7 +338,7 @@ def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, see
     page = client.get("/industry/planner/plan").text
     assert "has no sale price" not in page
     assert 'class="ore-hud pl plan"' in page and "plan-ore.css" in page and "/static/plan.js" in page
-    assert 'href="/industry/planner/plan" aria-pressed="true"' in page
+    assert 'href="/industry/build" aria-pressed="true"' in page                 # the old tab lights up Build in the strip
     for label in ("Profit", "Sells for", "Costs", "Still to buy"):
         assert f'k-l">{label}</span>' in page
     seeded.expire_all()
@@ -939,6 +947,7 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     assert all(r["longest"] <= rows[0]["longest"] + 1 for r in rows) and all(r["extra"] >= -1 for r in rows)
     asked = client.get("/industry/build/sell?whatif=1").text
     assert "Longest job" in asked and "Not split" in asked and asked.count("Use this</button>") == 3
+    assert "One build or two" in asked and "One build or two" not in sell                    # the build twice over, also only on request
     # Plan: the advisor prices each part as if bought, and says when buying it is cheaper.
     seeded.merge(MarketPrice(type_id=PART, jita_buy=100.0, jita_sell=110.0, source="fuzzwork", updated_at=utcnow()))
     seeded.commit()

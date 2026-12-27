@@ -2,6 +2,7 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic with context %}
 {% from "partials/build/track.html" import track, projects_drawer %}
+{% from "partials/planner_nav.html" import planner_nav %}
 {% block title %}Industry · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -16,7 +17,7 @@
 {% set short_targets = targets | selectattr('short') | list %}
 <div class="ore-hud pl bw" id="live">
 <header class="ore-head"><h1>Industry</h1><span class="ore-sub">what needs you now</span>
-  <span class="ore-r"><a class="ore-preset small" href="/industry/build">Build</a><a class="ore-chip" href="/industry/planner/reactions">Reactions</a><a class="ore-chip" href="/industry/invention">Invention</a><a class="ore-chip" href="/industry/jobs">Jobs</a></span></header>
+  <span class="ore-r">{{ planner_nav('overview') }}<a class="ore-chip" href="/industry/jobs">Jobs</a></span></header>
 
 <div class="ore-kpis">
   <a class="ore-kpi" href="/industry/jobs" {{ tc('Jobs', [['Ready to deliver', N.ready, ''], ['Running', N.running, ''], ['Next ends', ((N.next_end - now).total_seconds() | duration) if N.next_end else '—', '']]) }}>
@@ -72,7 +73,7 @@
     {% if items | length > 10 %}{% set rows.v = rows.v + [['and ' ~ (items | length - 10) ~ ' more', '', '']] %}{% endif %}
     <div class="pl-g bw-task" {{ tc(t.title, rows.v, task_how[t.id]) }}>
       <i class="hv-pill {{ k[1] }}">{{ k[0] }}</i>
-      <span><a href="{{ k[2] }}">{{ t.title }}</a>{% if t.kind in ('haul', 'hand') %}<small> {{ t.from_label }} → {{ t.to_label }}</small>{% endif %}</span>
+      <span class="bw-task-t"><a href="{{ k[2] }}">{{ t.title }}</a>{% if t.kind in ('haul', 'hand') %}<small>{{ t.from_label }} → {{ t.to_label }}</small>{% endif %}</span>
       <span class="bw-task-m">{% if t.volume %}{{ '{:,.0f}'.format(t.volume) }} m³{% endif %}{% if t.volume and t.value %} · {% endif %}{% if t.value %}{{ t.value | isk }}{% endif %}</span>
       <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}">
         <button class="ore-chip" name="action" value="done">Done</button><button class="ore-chip dim" name="action" value="clear" data-tip="It stays away until it asks for more">Clear</button></form>
@@ -81,7 +82,7 @@
   </div>
   {% if tasks_done %}<details class="pl-gx bw-task-done"><summary><span class="pl-gx-s">Done · {{ tasks_done | length }}</span></summary>
     <div class="pl-gate">{% for t in tasks_done %}<div class="pl-g bw-task is-done"><i class="hv-pill">{{ {'arrived': 'Arrived', 'covered': 'Not needed', 'cleared': 'Cleared'}.get(t.done_how, 'Done') }}</i>
-      <span>{{ t.title }}</span><span class="bw-task-m">{{ t.done_at | delta(now) if t.done_at else '' }}</span>
+      <span class="bw-task-t">{{ t.title }}</span><span class="bw-task-m">{{ t.done_at | delta(now) if t.done_at else '' }}</span>
       <form method="post" action="/industry/manufacturing/tasks/{{ t.id }}" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim" name="action" value="open">Reopen</button></form></div>{% endfor %}</div>
   </details>{% endif %}
 </section>

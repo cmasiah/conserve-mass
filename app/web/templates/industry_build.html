@@ -3,13 +3,14 @@
 {% from "partials/planner_list.html" import add_form, build_list with context %}
 {% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
 {% from "partials/build/track.html" import track, projects_drawer %}
+{% from "partials/planner_nav.html" import planner_nav %}
 {% block title %}Build · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/plan-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
 <div class="ore-hud pl plan bw" id="live">
 <header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
   <span class="ore-r">
-    <a class="ore-chip" href="/industry/overview">Overview</a><a class="ore-chip" href="/industry/planner/reactions">Reactions</a><a class="ore-chip" href="/industry/invention">Invention</a><a class="ore-chip" href="/industry/planner/window">Window</a><a class="ore-chip" href="/industry/planner/finder">Finder</a>
+    {{ planner_nav('workspace') }}
     <a class="ore-chip dim" href="/industry/manufacturing?tab=prices">Prices</a><a class="ore-chip dim" href="/industry/manufacturing?tab=settings">Settings</a></span></header>
 
 {% if not sde.blueprints %}
@@ -271,6 +272,17 @@
           <td class="num">{% if not w.now %}<form method="post" action="/industry/manufacturing/settings/prices" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="reaction_split_days" value="{{ w.days }}"><input type="hidden" name="mfg_split_days" value="{{ w.days }}">
             <button class="ore-chip" {{ tc('Use this', [['Sets', 'split days', 'for every build'], ['To', w.days or 'off', 'days']]) }}>Use this</button></form>{% endif %}</td></tr>{% endfor %}
       </tbody></table>
+    {% endif %}
+    {% if scale %}{% set sc = scale %}
+    <div class="pl-th bw-scale"><h2>One build or two</h2>
+      <i class="hv-pill {{ 'hv-pill-ok' if sc.total > 0.5 else '' }}" {{ tc('Two builds', [['One', sc.one | isk, ''], ['Twice one', (2 * sc.one) | isk, ''], ['Two together', sc.two | isk, ''], ['Profit for one', (sc.profit1 | isk) if sc.profit1 is not none else '—', ''], ['Profit for two', (sc.profit2 | isk) if sc.profit2 is not none else '—', '']]) }}>{{ (sc.total | isk ~ ' saved by two') if sc.total > 0.5 else 'Nothing saved by two' }}</i></div>
+    {% if sc.rows %}
+    <table class="ore-t sortable" data-sort-key="build-scale">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">One build</th><th class="num" data-sort="num">Two builds</th><th class="num" data-sort="num" data-default="desc">Two save</th><th data-sort="text">Why</th></tr></thead>
+      <tbody>{% for r in sc.rows %}<tr><td data-v="{{ r.name }}">{{ r.name }}</td><td class="num dim" data-v="{{ r.one }}">{{ r.one | isk }}</td><td class="num dim" data-v="{{ r.two }}">{{ r.two | isk }}</td>
+        <td class="num {{ 'pos' if r.saved > 0 else 'neg' }}" data-v="{{ r.saved }}">{{ r.saved | isk }}</td><td class="dim" data-v="{{ r.why }}">{{ r.why }}</td></tr>{% endfor %}
+      </tbody></table>
+    {% endif %}
     {% endif %}
   </section>
   {% include "partials/build/past.html" %}
