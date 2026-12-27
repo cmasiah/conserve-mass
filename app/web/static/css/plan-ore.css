@@ -136,3 +136,4 @@
 .ore-hud .pn-kpis { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
 /* five boxes are narrow at 1280: a long warning takes a second line instead of spilling */
 .ore-hud .pn-verdict .k-m .hv-pill { white-space: normal; text-align: left; line-height: 1.25; }
+.ore-hud .pn-verdict .k-v { display: flex; flex-wrap: wrap; align-items: baseline; }   /* the margin drops under a long profit */

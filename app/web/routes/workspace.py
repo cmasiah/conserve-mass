@@ -24,6 +24,7 @@ BASE = "/industry/build"
 STEPS = [("plan", "Plan"), ("blueprints", "Blueprints"), ("buy", "Buy"), ("haul", "Haul"),
          ("build", "Build"), ("sell", "Sell")]
 KEYS = [k for k, _n in STEPS]
+PAGES = ("settings",)                     # pages of the workspace that are not a step
 
 router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bind_owner)])
 
@@ -32,7 +33,9 @@ def step_of(referer: str) -> str | None:
     """The workspace page a request came from ("/industry/build/buy"), or None."""
     from urllib.parse import urlparse
     path = urlparse(referer or "").path.rstrip("/")
-    if path.startswith(BASE + "/") and path[len(BASE) + 1:] in KEYS:
+    if path.startswith(BASE + "/") and path[len(BASE) + 1:] in (*KEYS, *PAGES):
+        return path
+    if path == "/industry/overview":
         return path
     return None
 
@@ -70,10 +73,14 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
     if not res:
         return
     if step == "plan":
+        from app.web.routes.manufacturing.plan import _buy_list
         ctx["advice"] = mfg.build_or_buy(db, res, data)
+        ctx["buy_list"] = _buy_list(db, res, data, ctx.get("slots"), ctx["s"])     # nobody can build it, or usually bought
     if step == "build":
-        ctx["people"] = _needs_you(db)["people"]
+        cards = {c["id"]: c for c in (ctx.get("plan_view") or {}).get("cards") or []}
+        ctx["people"] = [dict(p, card=cards.get(p["id"])) for p in _needs_you(db)["people"]]
         ctx["left_out"] = set(data.get("slot_off") or [])
+        ctx["who_groups"] = [g for g in (ctx.get("plan_view") or {}).get("groups") or [] if g["who"]]
     if step == "sell" and ctx.get("whatif"):
         ctx["what_ifs"] = mfg.what_ifs(db, data)       # four costings: only when asked for
 
@@ -107,12 +114,24 @@ def _needs_you(db: Session) -> dict:
             "next_end": min((j.end_date for j in running), default=None), "people": people, "free": free}
 
 
+def _tasks(db: Session, ctx: dict) -> None:
+    """The task list of the build on screen, brought in step with its plan first (the same
+    tasks the Manufacturing page keeps): to tick off on the Overview."""
+    from app.services import mfg_supply, mfg_tasks
+    ctx["projects"] = _projects(db)
+    data = ctx.get("data") or {}
+    if ctx.get("res") is not None and ctx.get("_tasks"):
+        mfg_tasks.sync_build(db, ctx["res"], data, ctx["projects"], *ctx["_tasks"])
+        db.commit()
+    ctx.update(mfg_tasks.view(db, data, ctx["projects"]))
+    ctx["local_ship"] = mfg_supply.local_ship
+
+
 @overview.get("")
 async def overview_page(request: Request, db: Session = Depends(get_db)):
     extra = {"tab": "overview", "steps": STEPS, "needs": _needs_you(db)}
     loop = asyncio.get_running_loop()
-    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra,
-                                   lambda d, ctx: ctx.update(projects=_projects(d)))
+    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra, _tasks)
 
 
 @router.post("/orchard-request")

@@ -988,3 +988,76 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     client.post("/industry/planner/targets/build", data={"csrf": csrf})                       # already on the list: not added twice
     _, data = now()
     assert len(data["rows"]) == n1 + 1
+
+
+def test_the_overview_keeps_the_task_list_and_ticks_it_off(client, seeded, monkeypatch):
+    """The tasks the Manufacturing page keeps (buy, blueprints, hauls, trades) are brought in
+    step with the plan by the Overview too, and are ticked off there."""
+    from sqlalchemy import select
+    from app.models import MfgTask
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/overview").text
+    seeded.expire_all()
+    tasks = list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
+    assert tasks and 'id="ov-tasks"' in page and f"{len(tasks)} to do" in page
+    shop = next(t for t in tasks if t.kind == "shop")
+    assert shop.title in page and f'action="/industry/manufacturing/tasks/{shop.id}"' in page
+    # Done from the Overview comes back to the Overview, and the task moves to the done list.
+    r = client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "done"},
+                    headers={"referer": "http://testserver/industry/overview"})
+    assert str(r.url).endswith("/industry/overview")
+    page = r.text
+    assert f"{len(tasks) - 1} to do" in page or "Nothing" in page
+    assert "Done · 1" in page and "Reopen</button>" in page
+    client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "open"})
+    assert f"{len(tasks)} to do" in client.get("/industry/overview").text
+    client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf})
+    page = client.get("/industry/overview").text
+    assert 'hv-pill-ok">Nothing' in page and f"Done · {len(tasks)}" in page
+
+
+def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch):
+    """Gas raw or compressed and reactions normal or unrefined on Buy, the parts you often
+    buy on Plan, a group of jobs given to one character on Build: each posts to the same
+    action the Manufacturing page uses."""
+    from app.db import utcnow
+    from app.models import AdjustedPrice, Character, CharacterSkill, EntityName, MarketPrice
+    from app.services import mfg
+    from tests.test_manufacturing import CGAS, PYE
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.add(MarketPrice(type_id=CGAS, jita_buy=55.0, jita_sell=58.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.add(MarketPrice(type_id=PYE, jita_buy=1.0, jita_sell=1.1, source="fuzzwork", updated_at=utcnow()))
+    seeded.add(AdjustedPrice(type_id=PYE, adjusted=1.0, average=1.0, updated_at=utcnow()))
+    seeded.commit()
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "cs_gas": "buy"})
+    mfg.clear_caches()
+
+    def res():
+        seeded.expire_all()
+        return mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    buy = client.get("/industry/build/buy").text
+    assert 'id="bw-gas"' in buy and "1 of 1 compressed" in buy and 'action="/industry/manufacturing/compressed"' in buy
+    assert 'id="bw-alchemy"' in buy and 'action="/industry/manufacturing/alchemy"' in buy and "Refresh prices" in buy
+    assert res().gas[0]["use"]
+    client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "1"})
+    assert res().alchemy[0]["use"] and "1 of 1 unrefined" in client.get("/industry/build/buy").text
+    client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "0"})
+    client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "0"})
+    buy = client.get("/industry/build/buy").text
+    assert "0 of 1 compressed" in buy and "0 of 1 unrefined" in buy and not res().gas[0]["use"] and not res().alchemy[0]["use"]
+    # Plan: a part switched to buy by hand shows under Often bought, with Clear buys.
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    plan = client.get("/industry/build/plan").text
+    assert 'id="bw-often"' in plan and "Clear buys" in plan and 'action="/industry/manufacturing/buy-bulk"' in plan
+    client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "clear": "1"})
+    assert PART not in mfg.project_data(mfg.draft(seeded)).get("buy", []) or not res().plan.buy.get(PART)
+    # Build: characters are tiles with a dot per slot; a group of jobs can go to one of them.
+    seeded.merge(EntityName(entity_id=3380, name="Industry", category="inventory_type"))
+    seeded.add(Character(character_id=9001, name="Slot Tester"))
+    seeded.add(CharacterSkill(character_id=9001, skill_id=3380, trained_level=5, active_level=5))
+    seeded.commit()
+    page = client.get("/industry/build/build").text
+    assert 'class="bw-chars"' in page and 'class="bw-dot is-' in page and "Slot Tester" in page
+    if 'id="bw-who"' in page:
+        assert 'action="/industry/manufacturing/assign-bulk"' in page and ">Automatic</button>" in page
+    assert "Window build" in client.get("/industry/build/sell").text

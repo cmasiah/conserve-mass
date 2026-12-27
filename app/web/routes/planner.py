@@ -174,7 +174,11 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         shop = _shop_sections(res, buffered, cat_of)
         ctx["buffer_pct"] = pct
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
-        ctx["gate"] = _gate(res, mfg_handover.plan(db, res, slots), shop)
+        hand = mfg_handover.plan(db, res, slots)
+        ctx["gate"] = _gate(res, hand, shop)
+        # what the task list is kept in step with (the workspace's Overview ticks them off)
+        ctx["_tasks"] = (buffered, sum((buffered[t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items()),
+                         [dict(m, how=mfg_handover.how(m)) for m in hand["moves"]])
         ctx["sell"] = res.sell
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}
         flows = mfg.hub_flows(db, res, data)
@@ -191,8 +195,8 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         ctx["hub_plans"] = mfg.hub_plans(db, res, data, cmp_rows, flows)
         # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
         hub_cmp = {c["type_id"]: c for c in cmp_rows}
-        model = _plan_model(db, s, res, data, rec, _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s)),
-                            hub_cmp, tree)
+        view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
+        model = _plan_model(db, s, res, data, rec, view, hub_cmp, tree)
         for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
             t["m"] = model["tiles"][t["key"]]
         units: dict[int, int] = {}
