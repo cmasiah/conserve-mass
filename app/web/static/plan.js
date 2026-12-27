@@ -249,7 +249,7 @@
     if (t.hubs.length) {
       h += `<div class="pn-menu-l">${t.act === 'reaction' ? 'React in' : 'Build in'}</div>`;
       for (const o of t.hubs) {
-        const idx = (o.idx * 100).toFixed(2) + '%';
+        const idx = o.no_idx ? 'no index' : (o.idx * 100).toFixed(2) + '%';
         // what it changes once the jump fuel to carry its inputs there and the result back is paid
         const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
         const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net));

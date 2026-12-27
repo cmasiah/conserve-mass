@@ -18,7 +18,7 @@ from app.esi.sso import (
 from app.models import (
     Character, Contract, Corporation, EntityName, Notification,
 )
-from app.security import require_csrf, require_user
+from app.security import local_path, require_csrf, require_user
 from app.services.backup import run_backup
 from app.services import characters as char_svc, corps as corps_svc, home as home_svc, sync_info, updater, version
 from app.services import structures as structures_svc
@@ -580,7 +580,7 @@ def sync_now(request: Request, csrf: str = Form(""), back: str = Form(""), db: S
     from app.jobs.scheduler import trigger_sync_now
     trigger_sync_now()
     flash(request, sync_info.pressed_message(db, "contracts"))
-    return _redirect(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2")
+    return _redirect(local_path(back, "/hauling-v2"))
 
 
 @router.post("/system/structures/all/{action}")

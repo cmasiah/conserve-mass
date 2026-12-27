@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.db import get_db, session_scope
 from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, HaulDiscordUser, MapSystem
 from app.db import utcnow
-from app.security import require_csrf, require_user
+from app.security import local_path, require_csrf, require_user
 from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
 from app.services.hauling_v2 import board, competitors, customers, fleet, fuel, ledger, pricing, setup
@@ -206,8 +206,7 @@ async def rates(request: Request, db: Session = Depends(get_db)):
     if request.headers.get("x-requested-with") == "fetch":
         return card_partial(request, key=key, db=db)
     flash(request, f"{group.display_name} saved")
-    back = str(form.get("back") or "/hauling-v2")
-    return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2", status_code=303)
+    return RedirectResponse(local_path(str(form.get("back") or ""), "/hauling-v2"), status_code=303)
 
 
 @router.post("/discount")

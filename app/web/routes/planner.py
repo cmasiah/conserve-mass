@@ -128,6 +128,21 @@ def _gate(res: mfg.Result, handover: dict, shop: list[dict]) -> dict:
             "ready": not (hauls or moves or bps or buy_n), "shop": shop}
 
 
+def _price_note(res: mfg.Result, stale: set[int], deep: set[int], now) -> dict:
+    """What the Build page says about the prices it worked with. at / label: when the oldest
+    Jita price it used was read ("3d", "5h", "12m"; None when it has none). old: that is more
+    than an hour ago, so the figures stand on old prices. stale: prices older than an hour
+    or missing, asked for again in the background. deep: order books being read."""
+    at = res.prices_at
+    if at is not None and at.tzinfo is None:
+        at = at.replace(tzinfo=now.tzinfo)
+    secs = max(0, int((now - at).total_seconds())) if at is not None else None
+    label = None if secs is None else (f"{secs // 86400}d" if secs >= 86400 else
+                                       f"{secs // 3600}h" if secs >= 3600 else f"{max(1, secs // 60)}m")
+    return {"at": at, "label": label, "old": secs is not None and secs > PRICE_MAX_AGE_H * 3600,
+            "stale": len(stale), "deep": len(deep)}
+
+
 def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
                 more=None):
     """The Build tab, and (with another template) the build workspace: one set of figures for
@@ -214,6 +229,7 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
         deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
         ctx["pricing"] = bool(stale or deep)
+        ctx["price_note"] = _price_note(res, stale, deep, ctx["now"])
         fetch_home_orders(loop, db, res, s)
     db.commit()
     _refresh_prices(loop, stale)
@@ -283,8 +299,9 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
             "hubs": [{"id": o["system_id"], "name": o["name"], "delta": o["delta"], "cur": o["current"],
                       "home": o["default"], "ok": o["structure"], "plan": o["planning"],
                       "haul": o["haul"], "net": o["net"], "m3": o["haul_m3"], "trips": o["haul_trips"],
-                      "idx": mfg.cost_index(db, o["system_id"], act)[0]}
-                     for o in (hub["options"] if hub else [])]}
+                      "idx": ix[0], "no_idx": ix[1] == "missing"}      # no index known: not "0.00%"
+                     for o in (hub["options"] if hub else [])
+                     for ix in [mfg.cost_index(db, o["system_id"], act)]]}
         tiles[t["key"]].update(planner.says(tiles[t["key"]]))
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
 

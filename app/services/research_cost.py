@@ -3,7 +3,7 @@
 Level n of either research takes the blueprint's base research time x (M[n] - M[n-1]) / 105,
 where M is CCP's cumulative level table. The job fee for the same step is
 EIV (one run at ME 0) x the system's research cost index x 2% x the same ratio,
-less any structure cost bonus, plus facility tax and the SCC surcharge. ME and TE are
+less what the structure and its rigs take off, plus facility tax and the SCC surcharge. ME and TE are
 separate jobs, so two free slots run them side by side. Estimates: nothing is started.
 """
 from __future__ import annotations
@@ -85,13 +85,18 @@ def steps(base_seconds: float, eiv: float, index: float, mult: float, fee_mult: 
 
 
 def facility(db: Session, hub_name: str | None) -> dict:
-    """The hub's pinned research structure: its tax, rig bonuses (times the system's
-    security multiplier) and the system's research cost index."""
+    """The hub's pinned research structure: its tax, what it takes off science jobs and the
+    system's research cost index. Two things cut a science job's time and fee, and they
+    multiply: the structure's own bonus (an Engineering Complex: Raitaru 15% time and 3% ISK,
+    Azbel 20% and 4%, Sotiyo 30% and 5%; a Refinery gives none) and its research rigs (times
+    the system's security multiplier). `time` and `cost` are the two together, in percent."""
     s = mfg.settings(db)
     hubs = mfg.hub_systems(db)
     hub = {h.name: h for h in hubs}.get(hub_name or s["build_hub"]) or (hubs[0] if hubs else None)
     out = {"hub": hub.name if hub else "", "system_id": hub.system_id if hub else None, "structure": None,
-           "tax": 0.0, "time": 0.0, "cost": 0.0, "rig": "none", "band": "", "index": {}, "index_src": {}}
+           "hull": "", "tax": 0.0, "time": 0.0, "cost": 0.0, "rig": "none",
+           "role_time": 0.0, "role_cost": 0.0, "rig_time": 0.0, "rig_cost": 0.0,
+           "band": "", "index": {}, "index_src": {}}
     if hub is None:
         return out
     band = calc.security_band(hub.security, hub.system_id)
@@ -100,8 +105,14 @@ def facility(db: Session, hub_name: str | None) -> dict:
     if row is not None:
         t, c = calc.RESEARCH_RIGS.get(row.research_rig or "none", (0.0, 0.0))
         sec = calc.MFG_SEC[band]
-        out.update(structure=row.name, tax=row.tax or 0.0, time=t * sec * 100, cost=c * sec * 100,
-                   rig=row.research_rig or "none")
+        rig_t, rig_c = t * sec, c * sec
+        hull = mfg.structure_kind(db, row)
+        kind, _me, role_t, role_c = calc.STRUCTURES.get(hull, ("", 0.0, 0.0, 0.0))
+        if kind != "engineering":                 # a Refinery's own bonus is for reactions only
+            role_t = role_c = 0.0
+        out.update(structure=row.name, hull=hull, tax=row.tax or 0.0, rig=row.research_rig or "none",
+                   role_time=role_t * 100, role_cost=role_c * 100, rig_time=rig_t * 100, rig_cost=rig_c * 100,
+                   time=(1 - (1 - role_t) * (1 - rig_t)) * 100, cost=(1 - (1 - role_c) * (1 - rig_c)) * 100)
     for k in ACT:
         out["index"][k], out["index_src"][k] = mfg.cost_index(db, hub.system_id, ACT[k][1])
     return out

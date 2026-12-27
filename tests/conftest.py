@@ -65,5 +65,7 @@ def _no_esi_pause_left_over():
     from app.services import cherry_contracts
     cherry_contracts.forget_relevance()
     tickets._opened_at.clear()
+    from app.services import prices
+    prices.forget_waits()           # "Jita was down a minute ago" must not stop the next test's price read
     yield
     client.clear_pause()

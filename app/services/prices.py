@@ -29,6 +29,15 @@ FUZZWORK_URL = "https://market.fuzzwork.co.uk/aggregates/"
 MAX_AGE = timedelta(hours=1)
 RETRY = timedelta(minutes=10)      # how soon Jita is asked again after CCP's average stood in
 CHUNK = 200
+# Items whose real Jita price could not be read again (Fuzzwork down): {type id: not asked
+# again before}. Kept here, not written into the price row: a row's updated_at stays the
+# moment its Jita price was really read, so an old price shows as old.
+_wait: dict[int, object] = {}
+
+
+def forget_waits() -> None:
+    """Ask Jita again at the next refresh, whatever failed before."""
+    _wait.clear()
 
 
 def _num(v) -> float | None:
@@ -167,6 +176,9 @@ async def ensure(type_ids: set[int], force: bool = False) -> None:
     with session_scope() as db:
         fresh = set() if force else set(db.scalars(select(MarketPrice.type_id).where(
             MarketPrice.type_id.in_(type_ids), MarketPrice.updated_at >= utcnow() - MAX_AGE)))
+    if not force:
+        start = utcnow()
+        fresh |= {t for t in type_ids if t in _wait and _wait[t] > start}      # asked a few minutes ago, in vain
     need = sorted(set(type_ids) - fresh)
     if not need:
         return
@@ -194,7 +206,7 @@ async def ensure(type_ids: set[int], force: bool = False) -> None:
                 (MarketPrice.jita_buy.is_not(None)) | (MarketPrice.jita_sell.is_not(None)))))
             again = now - MAX_AGE + RETRY
             for tid in real:
-                db.get(MarketPrice, tid).updated_at = again      # keep it; do not ask again for a while
+                _wait[tid] = now + RETRY       # keep it, with its own age; do not ask again for a while
             for tid in set(need) - real:
                 buy, sell = got.get(tid, (None, None))
                 db.merge(MarketPrice(type_id=tid, jita_buy=buy, jita_sell=sell, source=source, updated_at=again))
@@ -203,6 +215,7 @@ async def ensure(type_ids: set[int], force: bool = False) -> None:
                 buy, sell = got.get(tid, (None, None))
                 db.merge(MarketPrice(type_id=tid, jita_buy=buy, jita_sell=sell, source=source,
                                      updated_at=now))
+                _wait.pop(tid, None)
         db.commit()
 
 

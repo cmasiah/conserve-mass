@@ -32,7 +32,7 @@
   'buy': (gate.buy_n ~ ' to buy') if gate.buy_n else 'Stocked',
   'haul': (moves_n ~ ' to move') if moves_n else 'Nothing',
   'build': (waves | length) ~ ' wave' ~ ('s' if waves | length != 1 else ''),
-  'sell': (L.profit | isk) if L.profit is not none else 'Set a price'} %}
+  'sell': (L.profit | isk) if L.profit is not none else ('Price missing' if L.unpriced_mats and not L.unpriced else 'Set a price')} %}
 {% set todo = {'plan': 0, 'blueprints': gate.bps | length, 'buy': gate.buy_n, 'haul': moves_n, 'build': 1, 'sell': 0} %}
 {% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
 

@@ -151,12 +151,18 @@ class CharacterIndustry:
         return max(self.capacity.get(cat, 0) - self.used.get(cat, 0), 0)
 
 
+# A job keeps its slot in game until it is delivered: while it runs, once it has finished and
+# waits for delivery, and while it is paused.
+HOLDS_SLOT = ("active", "ready", "paused")
+
+
 def used_slots(jobs: list[IndustryJob]) -> dict[int, dict[str, int]]:
-    """installer_id -> {category: active job count}. Only 'active' jobs hold a slot here."""
+    """installer_id -> {category: slots held}. See HOLDS_SLOT: a finished job that still waits
+    for delivery is not a free slot yet."""
     out: dict[int, dict[str, int]] = {}
     for j in jobs:
         cat = ACTIVITY_CATEGORY.get(j.activity_id)
-        if cat and j.status == "active":
+        if cat and j.status in HOLDS_SLOT:
             out.setdefault(j.installer_id, {}).setdefault(cat, 0)
             out[j.installer_id][cat] += 1
     return out

@@ -141,7 +141,8 @@ def _price_list(db: Session, s: dict) -> dict:
     if data["rows"] and st.get("blueprints"):
         res = mfg.compute(db, data, compare_split=False)
         rec = mfg.recipes(db)
-        ids = {t for t in set(res.before.need) | set(res.plan.buy) | set(data["buy"]) if t in res.price}
+        none = set(res.unpriced_mats or [])           # no price at all: listed, so it can be seen and given one
+        ids = {t for t in set(res.before.need) | set(res.plan.buy) | set(data["buy"]) if t in res.price} | none
         mk = {m.type_id: m for m in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))} if ids else {}
         labels = dict(supply.CATEGORIES)
         for t in ids:
@@ -149,10 +150,13 @@ def _price_list(db: Session, s: dict) -> dict:
             m = mk.get(t)
             out["used"].append({"type_id": t, "name": res.names.get(t, str(t)), "made": t in rec,
                                 "category": labels.get(d.get("category"), "Everything else"),
-                                "short": d.get("short", ""), "source": d.get("source", ""),
+                                "short": "No price" if t in none else d.get("short", ""),
+                                "source": ("No Jita price, no CCP average and no fixed price: counted as 0"
+                                           if t in none else d.get("source", "")),
+                                "none": t in none,
                                 # no market price was found: CCP's average, or nothing, stands in
                                 "fallback": "no " in (d.get("source") or "") or "CCP" in (d.get("source") or ""),
-                                "base": d.get("base"), "ship": d.get("ship") or 0, "price": res.price[t],
+                                "base": d.get("base"), "ship": d.get("ship") or 0, "price": res.price.get(t) or 0.0,
                                 "jbv": m.jita_buy if m else None, "jsv": m.jita_sell if m else None,
                                 "updated": m.updated_at if m else None,
                                 "qty": max(res.before.need.get(t, 0), res.plan.buy.get(t, 0))})

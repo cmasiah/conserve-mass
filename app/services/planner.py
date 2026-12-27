@@ -17,11 +17,13 @@ Started builds
 
     so parts already built or in production are held for the jobs that use them, and parts
     it has yet to build hold nothing. A build is done when every job has been installed.
+    A job cancelled in game stops counting (its runs are owed again); it is kept apart under
+    "cancelled", because its fee was still paid.
 """
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -55,6 +57,7 @@ def ladder(res: mfg.Result, data: dict) -> dict:
             "cost": cost, "profit": profit, "margin": (profit / cost * 100) if profit is not None and cost else None,
             "each": (profit / hulls) if profit is not None and len(units) == 1 and hulls else None,
             "units": hulls, "one_kind": len(units) == 1, "unpriced": list(res.unpriced or []),
+            "unpriced_mats": list(res.unpriced_mats or []), "no_index": list(res.no_index or []),
             "to_spend": res.total}
 
 
@@ -283,7 +286,7 @@ def _link_jobs(db: Session, everything: dict) -> bool:
     """Write each counted job's build onto its history row (and make the row if the job was
     counted before history was kept), so the build's fees outlive the job. True when a row
     changed."""
-    want = {int(k): b["id"] for builds in everything.values() for b in builds for k in b["seen"]}
+    want = {int(k): b["id"] for builds in everything.values() for b in builds for k in _counted(b)}
     if not want:
         return False
     changed = False
@@ -309,27 +312,32 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
     """What each of these builds has really cost and brought in so far, from the job history
     and from every wallet the app reads (personal and corporation). {build id: {...}}:
 
-    fees / jobs: what the game charged for the jobs counted towards it (a job only partly
-      for the build counts by its share of the runs), and how many jobs.
+    fees / jobs / cancelled: what the game charged for the jobs counted towards it (a job
+      only partly for the build counts by its share of the runs), how many jobs, and how many
+      more were cancelled in game (their fees are in, their runs are not).
     bought / bought_units: market buys since it started, of what it planned to buy, up to
       the planned amount of each (the oldest build takes a purchase first).
     sold / sold_units: market sales since it started of what it builds, up to the units built.
 
     Only the market shows up: a hull sold by contract, or minerals bought from a corp mate,
     never reach the wallet's market lines, so those stay at zero here."""
-    out = {b["id"]: {"fees": 0.0, "jobs": 0, "bought": 0.0, "bought_units": 0, "sold": 0.0, "sold_units": 0}
+    out = {b["id"]: {"fees": 0.0, "jobs": 0, "cancelled": 0, "bought": 0.0, "bought_units": 0, "sold": 0.0,
+                     "sold_units": 0}
            for b in builds}
     if not builds:
         return out
-    ids = [int(k) for b in builds for k in b["seen"]]
+    ids = [int(k) for b in builds for k in _counted(b)]
     hist = {h.job_id: h for h in db.scalars(select(JobHistory).where(JobHistory.job_id.in_(ids)))} if ids else {}
     for b in builds:
-        for key, (_t, runs) in b["seen"].items():
+        for key, (_t, runs) in _counted(b).items():      # a cancelled job's fee was paid too
             h = hist.get(int(key))
             if h is None or not h.cost:
                 continue
             out[b["id"]]["fees"] += h.cost * (min(runs, h.runs or runs) / h.runs if h.runs else 1.0)
-            out[b["id"]]["jobs"] += 1
+            if key in b["seen"]:
+                out[b["id"]]["jobs"] += 1
+            else:
+                out[b["id"]]["cancelled"] += 1
     order = sorted(builds, key=lambda b: b["at"])
     types = {int(t) for b in order for k in ("buy_units", "sell_units") for t in (b.get("plan") or {}).get(k, {})}
     if not types:
@@ -376,18 +384,65 @@ def installed(b: dict) -> dict[str, int]:
     return out
 
 
+def _counted(b: dict) -> dict:
+    """Every job ever counted towards a build: the ones that still count and the cancelled ones."""
+    return {**(b.get("cancelled") or {}), **b["seen"]}
+
+
+CANCEL_MARGIN = timedelta(minutes=10)
+
+
+def _uncount_cancelled(db: Session, everything: dict) -> bool:
+    """A job the history says was cancelled (it left the game's list before its end) no longer
+    counts as installed: it moves from "seen" to "cancelled" and a finished build is open
+    again. A job that is listed again after all (the list came back short for one sync) leaves
+    "cancelled", and observe() counts it afresh. True when something moved.
+
+    Only a job that went clearly before its end counts as cancelled here: one that left the
+    list within CANCEL_MARGIN of its end was most likely delivered on the dot, seen by a
+    server whose clock runs a little behind the game's."""
+    ids = {int(k) for builds in everything.values() for b in builds for k in _counted(b)}
+    if not ids:
+        return False
+    gone = {jid for jid, closed, end in db.execute(
+        select(JobHistory.job_id, JobHistory.closed_at, JobHistory.end_date).where(
+            JobHistory.job_id.in_(ids), JobHistory.status == "cancelled"))
+        if closed is not None and end is not None and _aware(closed) < _aware(end) - CANCEL_MARGIN}
+    moved = False
+    for builds in everything.values():
+        for b in builds:
+            was = b.get("cancelled") or {}
+            for key in [k for k in b["seen"] if int(k) in gone]:
+                was[key] = b["seen"].pop(key)
+                b["done"] = False
+                moved = True
+            for key in [k for k in was if int(k) not in gone]:
+                del was[key]
+                moved = True
+            if was:
+                b["cancelled"] = was
+            else:
+                b.pop("cancelled", None)
+    return moved
+
+
 def observe(db: Session) -> bool:
     """Count newly installed jobs towards the started builds (every account's; oldest build
     first; a job counts once per account). Jobs are remembered by id, so a delivered job stays
-    counted. Runs with each jobs sync and when the Planner opens. True when something changed."""
+    counted; a cancelled one stops counting. Runs with each jobs sync and when the Planner
+    opens. True when something changed."""
     everything = _all(db)
+    uncounted = _uncount_cancelled(db, everything)
     linked = _link_jobs(db, everything)
     if not any(not b["done"] for builds in everything.values() for b in builds):
-        return linked
+        if uncounted:
+            _set_json(db, STARTED_KEY, everything)
+            db.flush()
+        return linked or uncounted
     jobs = [j for j in db.scalars(select(IndustryJob).where(
         IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.product_type_id]
     jobs.sort(key=lambda j: _aware(j.start_date))
-    changed = False
+    changed = uncounted
     for builds in everything.values():
         taken = {j for b in builds for j in b["seen"]}
         for b in builds:
