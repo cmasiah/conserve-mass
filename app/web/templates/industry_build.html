@@ -152,14 +152,16 @@
         <i class="hv-pill {{ 'hv-pill-ok' if sec.key == 'fountain' else 'hv-pill-front' }}">{{ 'Keepstar' if sec.key == 'fountain' else 'Buy' }}</i>
         <span>{{ sec.label }} · {{ sec.n }} item{{ 's' if sec.n != 1 }} · <b class="num">{{ sec.isk | isk }}</b></span>
         <button type="button" class="ore-chip" data-copy="{{ sec.text }}">Copy list</button></summary>
-      <table class="ore-t sortable" data-sort-key="build-buy-items"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Build needs</th><th class="num" data-sort="num">In stock</th><th data-nosort>Stock · to buy</th><th class="num" data-sort="num">To buy</th></tr></thead>
+      <table class="ore-t sortable" data-sort-key="build-buy-items"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Build needs</th><th class="num" data-sort="num">In stock</th><th data-nosort>Stock · to buy</th><th class="num" data-sort="num">To buy</th><th class="num" data-sort="num">Extra</th></tr></thead>
         <tbody>{% for line in lines if line %}{% set p = line.rsplit(' ', 1) %}{% set m = by_name.m.get(p[0]) %}{% set tid = by_name.id.get(p[0]) %}{% set mine = tid and (tid | string) in typed %}
           <tr><td class="pl-gx-n" data-v="{{ p[0] }}" {% if m %}{{ tc(p[0], m.card) }}{% endif %}>{{ p[0] }}</td>
             <td class="num dim" data-v="{{ m.qty if m else 0 }}">{{ '{:,}'.format(m.qty) if m else '—' }}</td>
             <td class="num dim" data-v="{{ m.have if m else 0 }}">{{ '{:,}'.format(m.have) if m else '—' }}</td>
             <td>{% if m %}<span class="bw-bar"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}</td>
             <td class="num" data-v="{{ p[1] }}">{% if tid %}<form method="post" action="/industry/manufacturing/buy-qty" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
-              <input class="pl-n bw-amt {{ 'warn' if mine }}" name="qty" value="{{ '{:,}'.format(p[1] | int) }}" inputmode="numeric" aria-label="Amount of {{ p[0] }} to buy" {{ tc('To buy', [['Worked out', '{:,}'.format(buy_worked.get(tid, 0)), 'need plus the extra, rounded'], ['Yours', '{:,}'.format(typed[tid | string]) if mine else '—', 'type an amount; empty goes back']]) }} data-tip-side="top"></form>{% else %}{{ '{:,}'.format(p[1] | int) }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+              <input class="pl-n bw-amt {{ 'warn' if mine }}" name="qty" value="{{ '{:,}'.format(p[1] | int) }}" inputmode="numeric" aria-label="Amount of {{ p[0] }} to buy" {{ tc('To buy', [['Worked out', '{:,}'.format(buy_worked.get(tid, 0)), 'need plus the extra, rounded'], ['Yours', '{:,}'.format(typed[tid | string]) if mine else '—', 'type an amount; empty goes back']]) }} data-tip-side="top"></form>{% else %}{{ '{:,}'.format(p[1] | int) }}{% endif %}</td>
+            {% set x = buy_extra.get(tid) if tid else none %}
+            <td class="num {{ 'neg' if x and x.pct < -0.05 else ('warn' if x and x.pct > buffer_pct + 5 else 'dim') }}" data-v="{{ '%.2f' | format(x.pct) if x else 0 }}" {% if x %}{{ tc('Extra', [['Build needs', '{:,}'.format(x.need), 'to buy'], ['You buy', '{:,}'.format(x.buy), 'every list together'], ['Extra you set', '%g%%' | format(buffer_pct), ''], ['Really added', '%+.1f%%' | format(x.pct), 'after rounding']]) }}{% endif %}>{% if x and (x.pct | abs) >= 0.05 %}{{ '%+.1f' | format(x.pct) }}%{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
     </details>{% endfor %}
     </div>
     <div class="pl-gate">{% include "partials/build/gate_fountain.html" %}</div>

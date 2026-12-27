@@ -196,6 +196,9 @@ def _build_page(loop, request: Request, db: Session, template: str = "planner_bu
         worked = {t: mfg.buffered(n, pct, supply.round_rule(cat_of[t], grp.get(t))) for t, n in res.plan.buy.items()}
         buffered = typed_amounts(data, worked)                # an amount typed on the Buy step wins
         ctx["buy_worked"] = worked
+        # What the extra % and the rounding really add to each item, against what the build needs.
+        ctx["buy_extra"] = {t: {"need": n, "buy": buffered[t], "pct": (buffered[t] - n) / n * 100}
+                            for t, n in res.plan.buy.items() if n > 0}
         shop = _shop_sections(res, buffered, cat_of)
         ctx["buffer_pct"] = pct
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
