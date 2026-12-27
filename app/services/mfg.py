@@ -972,6 +972,8 @@ class Result:
     split_cmp: dict = None             # splitting jobs vs not (see split_compare)
     bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
     unpriced: list = None              # products on the list with no sale price (type ids)
+    unpriced_mats: list = None         # materials with no price at all (no Jita price, no CCP average, none set): they count as 0
+    no_index: list = None              # jobs priced without a system cost index: [{system, activity}] (fee = tax and surcharge only)
     jobs_elsewhere: int = 0            # running jobs for this build's items outside your hubs (not counted)
     no_haul: list = None               # stock left where it is and bought instead: [{type_id, name, site_id, label, system, qty}]
     fountain_cheaper: list = None      # partly cheaper in the home market, not taken: [{type_id, name, qty, usual, top, units, avg, saves, listed}]
@@ -1001,9 +1003,12 @@ class Result:
     @property
     def profit(self) -> float | None:
         """Net sales less the full cost (stock counted at market value). None while any
-        product has no sale price: its sale would count as nothing and the figure would be wrong.
+        product has no sale price (its sale would count as nothing) or any material has no
+        price at all (it would cost nothing): the figure would be wrong either way.
         The one profit figure: every page shows this, and cost_lines() is what it is made of."""
-        return self.sell_net - self.total_before if self.sell_net and not self.unpriced else None
+        if not self.sell_net or self.unpriced or self.unpriced_mats:
+            return None
+        return self.sell_net - self.total_before
 
     def cost_lines(self) -> list[tuple[str, float, str]]:
         """What the whole build costs, line by line: (label, ISK, what it is). They add up
@@ -1184,11 +1189,14 @@ def _costed_once(db: Session, data: dict) -> "Result":
     """The build costed (see _compute_alch), from the kept copy when nothing it rests on
     changed. A session holding changes of its own that are not committed yet always costs
     afresh and keeps nothing: what it sees is not what everyone else would."""
+    from app.web import timing
     if has_unsaved_writes(db):
+        timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)
     plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
     key = (write_generation(), owner.current(), _digest(settings(db)), _digest(plain))
     res = _costed.get(key)
+    timing.note("costing", "kept" if res is not None else "worked out")
     if res is None:
         res = _compute_alch(db, data)
         if write_generation() == key[0]:            # nothing was written while it was worked out
@@ -1596,6 +1604,11 @@ def _compute(db: Session, data: dict) -> Result:
         bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each, bpc_auto=bpc_auto, sold_units=dict(units),
         home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
         unpriced=[t for t in units if not sell[t]["gross"]],
+        unpriced_mats=sorted({t for pl in (p, before) for t, n in pl.buy.items() if n > 0 and not price.get(t)},
+                             key=lambda t: names.get(t, str(t))),
+        no_index=[{"system": sysname, "activity": act} for sysname, act in sorted(
+            {(st.facility.system or "no hub", st.recipe.activity) for st in before.steps
+             if st.fee and st.facility.index_src == "missing"})],
         jobs_elsewhere=sum(1 for j in far_jobs if j.product_type_id in before.demand or j.product_type_id in products),
         hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},

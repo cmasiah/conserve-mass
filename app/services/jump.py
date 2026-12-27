@@ -84,8 +84,7 @@ def module_kind(name: str) -> str | None:
 def _get_json(db: Session, key: str, default):
     # The raw text is remembered for the request; it is parsed afresh each call so callers
     # may change what they get back.
-    raw = memo.remember(db, ("setting", key), lambda: (lambda row: row.value if row else None)(
-        db.get(Setting, key)))
+    raw = memo.setting(db, key)
     try:
         return json.loads(raw) if raw else default
     except ValueError:
@@ -96,6 +95,31 @@ def _set_json(db: Session, key: str, value) -> None:
     row = db.get(Setting, key) or Setting(key=key, value="")
     row.value = json.dumps(value)
     db.add(row)
+
+
+def change_json(db: Session, key: str, default, change):
+    """Read a settings row, change it and write it back as ONE step: for rows that both a
+    page and a background sync rewrite (the started builds), where reading first and writing
+    later lets one of them drop the other's change without a word.
+
+    The write lock is taken before the row is read, so nobody can write between this read
+    and this write. change(value) gets what is stored right now (or `default`) and returns
+    the new value, or None to leave the row alone. Returns what the row holds afterwards.
+    The lock is held until the caller commits: commit soon, and do no network call first."""
+    from app.db import take_write_lock
+    take_write_lock(db)
+    memo.forget(db)                                  # what the request read before may be stale now
+    row = db.get(Setting, key, populate_existing=True)
+    try:
+        value = json.loads(row.value) if row is not None and row.value else default
+    except ValueError:
+        value = default
+    new = change(value)
+    if new is None:
+        return value
+    _set_json(db, key, new)
+    db.flush()
+    return new
 
 
 # Values earlier versions shipped as defaults that were wrong. A saved value equal to one

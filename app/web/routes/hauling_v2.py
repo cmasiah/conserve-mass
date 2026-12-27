@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.db import get_db, session_scope
 from app.models import BulkJob, Character, Contract, HaulCompetitorQuote, HaulCustomerGroup, HaulDiscordUser, MapSystem
 from app.db import utcnow
-from app.security import require_csrf, require_user
+from app.security import local_path, require_csrf, require_user
 from app.services import bulk as bulk_svc
 from app.services import corps, hauls, jump
 from app.services.hauling_v2 import board, competitors, customers, fleet, fuel, ledger, pricing, setup
@@ -158,10 +158,15 @@ def _page_ctx(db: Session, request: Request) -> tuple:
 
 @router.get("")
 def command_center(request: Request, db: Session = Depends(get_db)):
-    ctx, pilots, stand_in, s = _page_ctx(db, request)
-    tanks = [] if stand_in else fuel.status(db, pilots)["pilots"]
-    return render(request, "hauling_v2.html", board=board.board(db, s) if ctx["mode"] == "board" else None,
-                  fleet=board.fleet_strip(pilots, stand_in, s.home, tanks), lanes=board.LANES, **ctx)
+    from app.web import timing
+    with timing.span("plan"):
+        ctx, pilots, stand_in, s = _page_ctx(db, request)
+    with timing.span("fuel"):
+        tanks = [] if stand_in else fuel.status(db, pilots)["pilots"]
+    with timing.span("board"):
+        cards = board.board(db, s) if ctx["mode"] == "board" else None
+        strip = board.fleet_strip(pilots, stand_in, s.home, tanks)
+    return render(request, "hauling_v2.html", board=cards, fleet=strip, lanes=board.LANES, **ctx)
 
 
 @router.get("/plan")
@@ -206,8 +211,7 @@ async def rates(request: Request, db: Session = Depends(get_db)):
     if request.headers.get("x-requested-with") == "fetch":
         return card_partial(request, key=key, db=db)
     flash(request, f"{group.display_name} saved")
-    back = str(form.get("back") or "/hauling-v2")
-    return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else "/hauling-v2", status_code=303)
+    return RedirectResponse(local_path(str(form.get("back") or ""), "/hauling-v2"), status_code=303)
 
 
 @router.post("/discount")

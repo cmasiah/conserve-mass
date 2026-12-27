@@ -5,7 +5,7 @@
   <a class="ore-kpi" href="#pl-money" {{ tc('Profit', [['Sale', L.sale | isk, ''], ['All costs', L.cost | isk, ''], ['Margin', ('%.1f' | format(L.margin) ~ '%') if L.margin is not none else '—', 'over cost'], ['Each', L.each | isk if L.each is not none else '—', '']]) }}>
     <span class="k-l">Profit</span>
     <span class="k-v {{ 'neg' if L.profit is not none and L.profit < 0 else ('dim' if L.profit is none else 'pos') }}">{{ L.profit | isk if L.profit is not none else '—' }}{% if L.margin is not none %}<small>{{ '%.1f' | format(L.margin) }}%</small>{% endif %}</span>
-    <span class="k-m">{% if L.unpriced %}<i class="hv-pill hv-pill-front">set {{ L.unpriced | length }} price{{ 's' if L.unpriced | length != 1 }}</i>{% elif L.each is not none and L.units > 1 %}<i class="hv-pill">{{ L.each | isk }} each</i>{% endif %}</span></a>
+    <span class="k-m">{% if L.unpriced %}<i class="hv-pill hv-pill-front">set {{ L.unpriced | length }} price{{ 's' if L.unpriced | length != 1 }}</i>{% elif L.unpriced_mats %}<i class="hv-pill hv-pill-front">{{ L.unpriced_mats | length }} unpriced</i>{% elif L.each is not none and L.units > 1 %}<i class="hv-pill">{{ L.each | isk }} each</i>{% endif %}</span></a>
   <a class="ore-kpi" href="#pl-gate" {{ tc('Materials to buy', [['To buy', res.material_cost | isk, gate.buy_n ~ ' items'], ['From stock', (res.material_cost_before - res.material_cost) | isk, 'already yours'], ['Job fees', res.job_cost | isk, 'still to pay']] + ([['Jump fuel', res.haul_cost | isk, (res.haul_legs | sum(attribute='trips')) ~ ' round trips']] if res.haul_cost else []) + [['Cash needed', L.to_spend | isk, '']]) }}>
     <span class="k-l">Materials to buy</span>
     <span class="k-v">{{ res.material_cost | isk }}</span>

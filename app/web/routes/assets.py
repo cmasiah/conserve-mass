@@ -276,7 +276,9 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
                 kind: str = "", skip: str = "", ships: str = "", db: Session = Depends(get_db)):
-    ctx = _context(db)
+    from app.web import timing
+    with timing.span("places"):
+        ctx = _context(db)
     kind = ",".join(kind_list(kind))
     skip = ",".join(k for k in kind_list(skip) if k not in kind_list(kind))
     # Assembled ships (and what's fitted / in their holds) are hidden unless asked for;
@@ -286,8 +288,10 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     hidden = fitted_ships(db) if ships == "hide" else set()
     if container and container in hidden:
         hidden = set()          # you opened a ship: show what's in it
-    rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden, skip)
-    lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
+    with timing.span("rows"):
+        rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden, skip)
+    with timing.span("lines"):
+        lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
     if who:

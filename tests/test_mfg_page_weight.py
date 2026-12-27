@@ -52,8 +52,8 @@ def test_drilldown_store_holds_each_set_of_parts_once(client, seeded, monkeypatc
     assert '<template id="cost-card-src"><' in page.replace("\n", "") or re.search(r'<template id="cost-card-src">\s*<dialog id="cost-card"', page)
     assert len(page) < 2_500_000
     # where the time went, step by step
-    steps = dict(p.split(";dur=") for p in r.headers["server-timing"].split(", "))
-    assert {"compute", "tree", "slots", "hubs", "tasks", "render"} <= set(steps) and all(float(v) >= 0 for v in steps.values())
+    steps = dict(re.findall(r"(\w+);dur=([\d.]+)", r.headers["server-timing"]))
+    assert {"total", "db", "compute", "tree", "slots", "hubs", "tasks", "render"} <= set(steps) and all(float(v) >= 0 for v in steps.values())
     assert "render" in client.get("/industry/manufacturing?tab=settings").headers["server-timing"]
 
 

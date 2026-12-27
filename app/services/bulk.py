@@ -46,8 +46,8 @@ NO_ITEMS_KEY = "bulk:no_items"          # contracts ESI has no item list for: do
 def requesters(db: Session) -> list[str]:
     """Authorized bulk requesters: character or corporation names, as you typed them.
     Only their item exchanges become bulk jobs."""
-    row = db.get(Setting, REQUESTERS_KEY)
-    raw = (row.value if row else "").replace(",", "\n")
+    from app.services import memo
+    raw = (memo.setting(db, REQUESTERS_KEY) or "").replace(",", "\n")
     return [n.strip() for n in raw.splitlines() if n.strip()]
 
 

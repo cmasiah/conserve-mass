@@ -222,16 +222,16 @@ def _est_value(db: Session, item_id: int, adjusted: dict[int, float]) -> float:
 
 def job_fee(db: Session, item_id: int, adjusted: dict[int, float], hub: str | None = None) -> dict:
     """What one invention job costs to install, the way the game charges it: 2% of the
-    item's estimated value, times (the system's invention index, less the structure's rig
-    cost bonus, plus the facility tax and the SCC surcharge). The structure is the one
-    pinned for research in the hub."""
+    item's estimated value, times (the system's invention index, less what the structure
+    and its rigs take off, plus the facility tax and the SCC surcharge). The structure is
+    the one pinned for research in the hub."""
     from app.services import research_cost
     fac = research_cost.facility(db, hub)
     index, src = mfg.cost_index(db, fac["system_id"], "invention") if fac["system_id"] else (0.0, "missing")
     value = _est_value(db, item_id, adjusted)
     rate = index * (1 - fac["cost"] / 100) + (fac["tax"] + calc.SCC_SURCHARGE) / 100
     return {"fee": value * 0.02 * rate, "value": value, "index": index, "index_src": src, "tax": fac["tax"],
-            "scc": calc.SCC_SURCHARGE, "rig": fac["cost"], "structure": fac["structure"], "hub": fac["hub"]}
+            "scc": calc.SCC_SURCHARGE, "bonus": fac["cost"], "structure": fac["structure"], "hub": fac["hub"]}
 
 
 @dataclass

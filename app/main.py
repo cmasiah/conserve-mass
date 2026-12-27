@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import APP_NAME, APP_VERSION, get_settings
@@ -104,7 +105,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
-              docs_url=None, redoc_url=None)
+              docs_url=None, redoc_url=None, openapi_url=None)      # no list of every address, signed in or not
 # No SESSION_SECRET: sign with a key made up for this run, never a fixed one (a known key
 # lets anyone forge a login cookie). Sessions then end at each restart until it is set.
 _session_key = settings.session_secret or secrets.token_urlsafe(48)
@@ -125,14 +126,19 @@ class SecurityHeaders:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
-        from app.web import csp
+        from app.web import csp, timing
         nonce, token = csp.start()
+        # How long the page took and where (see app/web/timing.py). Not for static files, and
+        # not for the link page, the one address that may be open to the internet.
+        timed = None if scope.get("path", "").startswith(("/static/", "/link")) else timing.begin()
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers") or [])
                 present = {k.lower() for k, _v in headers}
                 headers += [(k, v) for k, v in self.HEADERS if k not in present]
+                if timed is not None:
+                    headers.append((b"server-timing", timed[0].header().encode("latin-1", "replace")))
                 if b"content-security-policy" not in present:
                     headers.append((b"content-security-policy", csp.policy(nonce).encode()))
                 if scope.get("scheme") == "https" and self.HSTS[0] not in present:
@@ -144,6 +150,8 @@ class SecurityHeaders:
             await self.inner(scope, receive, send_with_headers)
         finally:
             csp.end(token)
+            if timed is not None:
+                timing.end(timed[1])
 
 
 class LinkHostOnly:
@@ -215,8 +223,33 @@ app.add_middleware(
     same_site="lax",
     https_only=settings.base_url.startswith("https://"),
 )
-app.add_middleware(SecurityHeaders)      # added last = outermost: every answer gets the headers
-app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"),
+app.add_middleware(SecurityHeaders)      # every answer gets the headers
+# Pages, stylesheets and scripts go out compressed (about a fifth of their size); pictures and
+# fonts are left alone, they are compressed already. Added last = outermost.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
+
+
+class VersionedStatic(StaticFiles):
+    """Static files with a cache lifetime. Every stylesheet and script is asked for with
+    ?v=<this build>, so that address never changes its content: the browser may keep it for a
+    year and not ask again (before, each of the 11 to 19 files of a page was re-checked on
+    every page load). Fonts and pictures carry no version and are kept for a day. Anything
+    else is checked each time, as it was."""
+    FOREVER = "public, max-age=31536000, immutable"
+    A_DAY = "public, max-age=86400"
+    KEPT = (".woff2", ".woff", ".ttf", ".otf", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico", ".gif")
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 206, 304):
+            from urllib.parse import parse_qs
+            versioned = bool(parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v"))
+            response.headers["Cache-Control"] = (self.FOREVER if versioned else
+                                                 self.A_DAY if path.lower().endswith(self.KEPT) else "no-cache")
+        return response
+
+
+app.mount("/static", VersionedStatic(directory=Path(__file__).parent / "web" / "static"),
           name="static")
 
 

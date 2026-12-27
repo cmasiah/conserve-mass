@@ -159,8 +159,9 @@ def test_job_page_header_stations_copy_and_sync(client, seeded, monkeypatch):
     csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/system/sync-now", data={"csrf": csrf, "back": f"/contracts/bulk/{job.id}"}, follow_redirects=False)
     assert r.headers["location"] == f"/contracts/bulk/{job.id}"
-    r = client.post("/system/sync-now", data={"csrf": csrf, "back": "//evil.example"}, follow_redirects=False)
-    assert r.headers["location"] == "/hauling-v2"
+    for bad in ("//evil.example", "/\\evil.example"):         # a browser reads both as another site
+        r = client.post("/system/sync-now", data={"csrf": csrf, "back": bad}, follow_redirects=False)
+        assert r.headers["location"] == "/hauling-v2", bad
 
 
 def test_job_placards_and_the_value_flip(client, seeded, monkeypatch):

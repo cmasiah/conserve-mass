@@ -27,6 +27,10 @@ KEYS = [k for k, _n in STEPS]
 PAGES = ("settings", "prices")            # pages of the workspace that are not a step
 
 router = APIRouter(prefix=BASE, dependencies=[Depends(require_user), Depends(bind_owner)])
+# Pages that draw neither the tree's tiles nor the hub comparison: they are not worked out for
+# these (see planner._build_page, lean). Plan draws both, Buy the bought tiles, Build the cards.
+# A test renders each of these both ways and holds the pages against each other.
+LEAN = {"blueprints", "haul", "sell", "overview"}
 
 
 def step_of(referer: str) -> str | None:
@@ -95,7 +99,7 @@ async def page(step: str, request: Request, db: Session = Depends(get_db)):
     extra["whatif"] = request.query_params.get("whatif") == "1"
     loop = asyncio.get_running_loop()
     return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_build.html", extra,
-                                   lambda d, ctx: _step_extras(d, ctx, step))
+                                   lambda d, ctx: _step_extras(d, ctx, step), step in LEAN)
 
 
 def _projects(db: Session) -> list:
@@ -178,7 +182,8 @@ def _tasks(db: Session, ctx: dict) -> None:
 async def overview_page(request: Request, db: Session = Depends(get_db)):
     extra = {"tab": "overview", "steps": STEPS, "needs": _needs_you(db)}
     loop = asyncio.get_running_loop()
-    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra, _tasks)
+    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_overview.html", extra, _tasks,
+                                   "overview" in LEAN)
 
 
 @router.post("/hubs-check")

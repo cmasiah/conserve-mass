@@ -151,12 +151,18 @@ class CharacterIndustry:
         return max(self.capacity.get(cat, 0) - self.used.get(cat, 0), 0)
 
 
+# A job keeps its slot in game until it is delivered: while it runs, once it has finished and
+# waits for delivery, and while it is paused.
+HOLDS_SLOT = ("active", "ready", "paused")
+
+
 def used_slots(jobs: list[IndustryJob]) -> dict[int, dict[str, int]]:
-    """installer_id -> {category: active job count}. Only 'active' jobs hold a slot here."""
+    """installer_id -> {category: slots held}. See HOLDS_SLOT: a finished job that still waits
+    for delivery is not a free slot yet."""
     out: dict[int, dict[str, int]] = {}
     for j in jobs:
         cat = ACTIVITY_CATEGORY.get(j.activity_id)
-        if cat and j.status == "active":
+        if cat and j.status in HOLDS_SLOT:
             out.setdefault(j.installer_id, {}).setdefault(cat, 0)
             out[j.installer_id][cat] += 1
     return out
@@ -699,11 +705,12 @@ async def _sync_divisions(db: Session, corp_id: int) -> None:
 
 def division_names(db: Session, corp_id: int) -> dict[str, str]:
     """location_flag (CorpSAG1..7) -> division name."""
-    out = {}
-    for n in range(1, 8):
-        row = db.get(Setting, f"division:{corp_id}:{n}")
-        out[f"CorpSAG{n}"] = row.value if row else f"Division {n}"
-    return out
+    from app.services import memo
+    keys = [f"division:{corp_id}:{n}" for n in range(1, 8)]
+    # the seven names in one read, remembered for the request
+    named = memo.remember(db, ("divisions", corp_id), lambda: dict(db.execute(
+        select(Setting.key, Setting.value).where(Setting.key.in_(keys))).all()))
+    return {f"CorpSAG{n}": named.get(keys[n - 1]) or f"Division {n}" for n in range(1, 8)}
 
 
 def _owner_blueprints(db: Session, owner_type: str, owner_id: int) -> list[dict]:

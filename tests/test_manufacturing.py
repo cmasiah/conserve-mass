@@ -2328,9 +2328,25 @@ def test_ccp_average_never_passes_for_a_fresh_jita_price(client, seeded, monkeyp
     trit, new = seeded.get(MarketPrice, TRIT), seeded.get(MarketPrice, NEW)
     assert trit.jita_buy == pytest.approx(4.5) and trit.source == "fuzzwork"       # the real price is kept
     assert new.jita_buy == pytest.approx(123.0) and new.source == "esi"
-    for row in (trit, new):                               # neither counts as fresh: asked again in ten minutes
-        age = utcnow() - row.updated_at.replace(tzinfo=utcnow().tzinfo)
-        assert prices.MAX_AGE - prices.RETRY - timedelta(seconds=5) < age < prices.MAX_AGE
+    age = lambda row: utcnow() - row.updated_at.replace(tzinfo=utcnow().tzinfo)
+    # the stand-in does not count as fresh: asked again in ten minutes
+    assert prices.MAX_AGE - prices.RETRY - timedelta(seconds=5) < age(new) < prices.MAX_AGE
+    # the real price keeps the age it has (three hours), so it shows as old, and it is not
+    # asked for again before ten minutes are up
+    assert timedelta(hours=3) - timedelta(seconds=5) < age(trit) < timedelta(hours=3, minutes=1)
+    asked = []
+
+    async def counting(ids):
+        asked.append(list(ids))
+        raise RuntimeError("fuzzwork is down")
+    monkeypatch.setattr(prices, "_fuzzwork", counting)
+    asyncio.run(prices.ensure({TRIT}))
+    assert asked == []
+    monkeypatch.setitem(prices._wait, TRIT, utcnow() - timedelta(seconds=1))        # ten minutes later
+    asyncio.run(prices.ensure({TRIT}))
+    assert asked == [[TRIT]]
+    asyncio.run(prices.ensure({TRIT}, force=True))        # Refresh prices asks at once
+    assert len(asked) == 2
     # a material priced from the average says so
     seeded.merge(MarketPrice(type_id=TRIT, jita_buy=9.99, jita_sell=None, source="esi", updated_at=utcnow()))
     seeded.commit()

@@ -16,7 +16,7 @@ from app.esi import client as esi
 from app.esi import resolver
 from app.models import Contract, ContractItem
 from app.services import prices
-from app.services.jump import _get_json, _set_json
+from app.services.jump import _get_json, change_json
 from app.services.notifier import enqueue
 from app.utils import fmt_delta, fmt_isk, fmt_m3
 
@@ -28,9 +28,9 @@ FETCH_PER_RUN = 20
 
 
 def remember(db, contract_id: int) -> None:
-    ids = _get_json(db, PENDING_KEY, [])
-    if contract_id not in ids:
-        _set_json(db, PENDING_KEY, ids + [contract_id])
+    if contract_id not in (_get_json(db, PENDING_KEY, []) or []):
+        # one step: flush() below may be writing the list back at this very moment
+        change_json(db, PENDING_KEY, [], lambda ids: None if contract_id in ids else list(ids) + [contract_id])
 
 
 def _units(n: int) -> str:
@@ -119,7 +119,6 @@ async def flush(corp_id: int, token: str) -> None:
     if not ids:
         return
     ready = set(ids) - (set(ids) - have - set(todo))     # read already, or read this run
-    deferred = [i for i in ids if i not in ready]
     fetched: dict[int, list[dict]] = {}
     for cid in todo:
         try:
@@ -174,5 +173,7 @@ async def flush(corp_id: int, token: str) -> None:
                     url=f"{base}/contracts?view=inbox",
                     line=f"Inbox: {n} contract{'s' if n != 1 else ''} from {who}",
                     subject_id=issuer)
-        _set_json(db, PENDING_KEY, deferred)      # the rest wait for the next sync
+        # Take off the list only what was handled here. The list was read before the network
+        # calls above, and a contract parked since then must stay on it for the next sync.
+        change_json(db, PENDING_KEY, [], lambda now: [i for i in now if i not in ready])
         db.commit()

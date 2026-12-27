@@ -5,6 +5,12 @@
 #                    + git tag v<x.y.N>-beta, where N counts up with every merge
 #   pull request  -> tests + a test build only; nothing is published
 #
+# Libraries: requirements.txt is the list written by hand, requirements.lock pins every
+# library to one release with its checksums. Tests and the image install the lock. The
+# "audit" job looks the pinned releases up in the advisory database: a red mark there means
+# a library needs a newer release (raise it in requirements.txt and write the lock again).
+# It stands beside the build and does not stop it.
+#
 # Version numbers: APP_VERSION in app/config.py is set by hand only for a release
 # (e.g. 0.7.0). Every merge into beta after that is the next number automatically:
 # 0.7.1, 0.7.2, ... (APP_VERSION's patch + merges since the line last changed).
@@ -40,11 +46,31 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements.lock
 
       - name: Install & test
         run: |
-          pip install -r requirements.txt pytest pytest-xdist
+          pip install --require-hashes --only-binary :all: -r requirements.lock
+          pip install --no-index -r requirements.txt      # the lock must cover every line of the list
+          pip install pytest pytest-xdist
           pytest -q -n auto      # one worker per CPU; each gets its own database (tests/conftest.py)
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Known faults in the pinned libraries
+        run: |
+          pip install pip-audit
+          # Left out, each with its reason; take a line away once a fixed release is pinned:
+          #   CVE-2026-137940  Pillow's ImageMath can be crashed by a crafted image. No fixed
+          #                    release exists yet, and the app never uses ImageMath.
+          pip-audit --disable-pip --require-hashes -r requirements.lock --ignore-vuln CVE-2026-137940
 
   image:
     needs: test

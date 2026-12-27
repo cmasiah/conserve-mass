@@ -65,11 +65,12 @@ STRUCTURE_CATEGORIES = {65, 66}
 # ------------------------------------------------------------------ settings helpers
 
 def _get(db: Session, key: str, default=None):
-    row = db.get(Setting, key)
-    if row is None or not row.value:
+    from app.services import memo
+    raw = memo.setting(db, key)           # once a request, also when the row does not exist
+    if not raw:
         return default
     try:
-        return json.loads(row.value)
+        return json.loads(raw)
     except ValueError:
         return default
 

@@ -245,7 +245,7 @@ Within a minute the System tab shows the host updater as **active**. `update.sh`
 ## 6. Development (optional, on a PC — not needed on Unraid)
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt pytest
+pip install -r requirements.lock && pip install pytest    # the lock: every library at one exact, checksummed release
 CONFIG_DIR=./config pytest -q
 # faster, one worker per CPU (what CI does): pip install pytest-xdist, then pytest -q -n auto
 mkdir -p config && CONFIG_DIR=./config alembic upgrade head

@@ -35,9 +35,10 @@ LABEL = {"outstanding": "posted", "in_progress": "posted", "finished": "accepted
 
 
 def tracked(db: Session) -> Character | None:
-    row = db.get(Setting, CHAR_KEY)
-    if row and row.value.isdigit():
-        return db.get(Character, int(row.value))
+    from app.services import memo
+    raw = memo.setting(db, CHAR_KEY)
+    if raw and raw.isdigit():
+        return db.get(Character, int(raw))
     for c in db.scalars(select(Character).order_by(Character.name)):      # default: Aldois
         if "aldois" in c.name.lower():
             return c

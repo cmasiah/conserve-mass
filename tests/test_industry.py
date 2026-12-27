@@ -27,12 +27,14 @@ def test_capital_tiers():
     assert capital_tier({"Capital Ship Construction": 5})[1] == "Titans"
 
 
-def test_used_slots_counts_active_jobs_by_category():
+def test_used_slots_counts_every_job_that_still_holds_its_slot():
+    """A slot is held until the job is delivered: running, finished and waiting, or paused."""
     from app.services.industry import used_slots
     J = lambda who, act, status="active": SimpleNamespace(installer_id=who, activity_id=act,
                                                            status=status)
-    used = used_slots([J(1, 1), J(1, 1), J(1, 8), J(1, 4), J(1, 11), J(1, 1, "ready"), J(2, 9)])
-    assert used[1] == {"manufacturing": 2, "science": 2, "reactions": 1}
+    used = used_slots([J(1, 1), J(1, 1), J(1, 8), J(1, 4), J(1, 11), J(1, 1, "ready"), J(1, 8, "paused"),
+                       J(1, 1, "delivered"), J(1, 1, "cancelled"), J(2, 9)])
+    assert used[1] == {"manufacturing": 3, "science": 3, "reactions": 1}
     assert used[2] == {"reactions": 1}
 
 

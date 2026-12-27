@@ -128,6 +128,19 @@ def holds_write_lock(session: Session) -> bool:
     return bool(getattr(dbapi, "in_transaction", False))
 
 
+def take_write_lock(session: Session) -> None:
+    """Take SQLite's write lock now, before this session reads what it is about to change.
+
+    A read normally runs outside any transaction, so two requests can both read a row, both
+    change their copy and both write: the second write silently drops the first one's change.
+    With the lock taken first, the other writer waits (up to the busy timeout) and then reads
+    what this one wrote. The lock is held until the session commits or rolls back, so call
+    this only when a write follows at once, and never before a network wait."""
+    if session.get_bind().dialect.name != "sqlite" or holds_write_lock(session):
+        return
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def release_write_lock(reason: str = "") -> int:
     """Commit any write transaction held by the current task before it waits on the network.
 

@@ -371,6 +371,10 @@ def test_price_as_on_a_card_saves_for_the_senders_corp_and_reprices(client, cent
     r = client.post("/hauling-v2/rates", data={**T, "key": f"job:{job.id}", "tier": "outside", "back": "/hauling-v2?x=1"},
                     follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/hauling-v2?x=1"
+    for bad in ("/\\evil.example", "//evil.example", "/\t/evil.example"):       # never off the site
+        r = client.post("/hauling-v2/rates", data={**T, "key": f"job:{job.id}", "tier": "outside", "back": bad},
+                        follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/hauling-v2", bad
     db.expire_all()
     assert customers.profile_of(db, db.get(Contract, 6)).tier == "outside"
 

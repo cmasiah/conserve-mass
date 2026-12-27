@@ -37,8 +37,20 @@ def test_every_module_imports():
 # ------------------------------------------------------------------ who gets in
 
 def _routes():
+    """Every page and action of the app, with its full address and methods. Since FastAPI 0.137
+    an included router stays a branch of the route table instead of being copied into it, so
+    the table is read through FastAPI's own iterator when it has one."""
     from app.main import app
-    return [r for r in app.routes if hasattr(r, "dependant") and not r.path.startswith("/__test")]
+    try:
+        from fastapi.routing import iter_route_contexts
+    except ImportError:                     # an older FastAPI: the table is flat
+        rows = list(app.routes)
+    else:
+        rows = list(iter_route_contexts(app.routes))
+    out = [r for r in rows if hasattr(getattr(r, "original_route", r), "dependant")
+           and not r.path.startswith("/__test")]
+    assert len(out) > 250, "the route table could not be read: these checks would pass on nothing"
+    return out
 
 
 def _example(path: str) -> str:
@@ -64,10 +76,19 @@ def test_every_route_but_the_login_ones_requires_a_session(db):
     assert checked > 150
 
 
+def test_the_route_list_is_not_served(db):
+    """FastAPI's own description of every address (and its browsers) is switched off."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    anon = TestClient(app, follow_redirects=False)
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert anon.get(path).status_code == 404, path
+
+
 def test_every_post_refuses_a_missing_csrf_token(client):
-    for r in _routes():
-        if "POST" not in r.methods:
-            continue
+    posts = [r for r in _routes() if "POST" in r.methods]
+    assert len(posts) > 150
+    for r in posts:
         resp = client.post(_example(r.path), data={})
         if r.path == "/link/confirm":       # no session there: its signed slip is the token, and none was sent
             assert resp.status_code in (400, 503)

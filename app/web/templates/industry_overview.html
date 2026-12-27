@@ -50,6 +50,7 @@
     {% if N.ready %}<div class="pl-g"><i class="hv-pill hv-pill-front">Deliver</i><span>{{ N.ready }} job{{ 's' if N.ready != 1 }} finished</span><a class="ore-chip" href="/industry/jobs">Jobs</a></div>{% endif %}
     {% if has %}
       {% if ladder.unpriced %}<div class="pl-g"><i class="hv-pill hv-pill-front">Price</i><span>{{ ladder.unpriced | length }} product{{ 's' if ladder.unpriced | length != 1 }} with no sale price</span><a class="ore-chip" href="/industry/build/sell">Sell</a></div>{% endif %}
+      {% if ladder.unpriced_mats %}<div class="pl-g"><i class="hv-pill hv-pill-front">Price</i><span>{{ ladder.unpriced_mats | length }} material{{ 's' if ladder.unpriced_mats | length != 1 }} with no price · profit held</span><a class="ore-chip" href="/industry/build/settings#st-buying">Settings</a></div>{% endif %}
       {% if todo.blueprints %}<div class="pl-g"><i class="hv-pill hv-pill-cap">Blueprints</i><span>{{ todo.blueprints }} short · {{ gate.bps | sum(attribute='short_runs') }} runs</span><a class="ore-chip" href="/industry/build/blueprints">Blueprints</a></div>{% endif %}
       {% if todo.buy %}<div class="pl-g"><i class="hv-pill hv-pill-front">Buy</i><span>{{ todo.buy }} items · {{ res.material_cost | isk }}</span><a class="ore-chip" href="/industry/build/buy">Buy</a></div>{% endif %}
       {% if todo.haul %}<div class="pl-g"><i class="hv-pill hv-pill-front">Haul</i><span>{{ todo.haul }} to move{% if res.haul_cost %} · {{ res.haul_cost | isk }} fuel{% endif %}</span><a class="ore-chip" href="/industry/build/haul">Haul</a></div>{% endif %}

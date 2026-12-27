@@ -73,6 +73,17 @@ def same_token(given, kept) -> bool:
     return bool(given) and bool(kept) and hmac.compare_digest(str(given).encode(), str(kept).encode())
 
 
+def local_path(value: str | None, default: str) -> str:
+    """A return address that came with a form: only ever a path on this site. Anything a
+    browser could read as another host falls back to `default`: //host, /\\host (browsers
+    take a backslash for a slash), and tabs or line breaks (browsers drop them, so "/<tab>/host"
+    becomes //host)."""
+    v = str(value or "")
+    if v.startswith("/") and not v.startswith("//") and "\\" not in v and not any(ord(ch) < 32 for ch in v):
+        return v
+    return default
+
+
 def require_csrf(request: Request, token: str | None) -> None:
     if not same_token(token, request.session.get("csrf")):
         raise HTTPException(status_code=403, detail="CSRF check failed")
