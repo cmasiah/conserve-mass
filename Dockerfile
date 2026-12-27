@@ -15,8 +15,11 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# requirements.lock pins every library to one exact release and lists its checksums, so two
+# builds of the same commit hold the same code, and a file that was swapped or changed on the
+# way is refused. Only ready-made packages: nothing is compiled, and nothing unpinned sneaks in.
+COPY requirements.lock .
+RUN pip install --require-hashes --only-binary :all: -r requirements.lock
 
 COPY alembic.ini .
 COPY migrations ./migrations

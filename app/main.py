@@ -104,7 +104,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan,
-              docs_url=None, redoc_url=None)
+              docs_url=None, redoc_url=None, openapi_url=None)      # no list of every address, signed in or not
 # No SESSION_SECRET: sign with a key made up for this run, never a fixed one (a known key
 # lets anyone forge a login cookie). Sessions then end at each restart until it is set.
 _session_key = settings.session_secret or secrets.token_urlsafe(48)
