@@ -673,6 +673,18 @@ def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left
     assert [planner.amount(x) for x in (865, 99_999, 275_595, 34_757_799, 119_223_949, 2_100_000_000)] == \
         ["865", "99,999", "275.6K", "34.8M", "119.2M", "2.1B"]
     assert planner.says({"kind": "buy", "qty": 119_223_949, "have": 0, "short": 34_757_799, "price": 1.0})["says"] == "Buy 34.8M"
+    # The bar: need 100, 50 in stock, 25 in jobs: green to 50, then the jobs' 25, and the jobs do
+    # not finish it, so their part of the bar is not the "this completes it" blue.
+    half = planner.says({"kind": "made", "qty": 100, "have": 50, "used": 50, "coming": 25, "short": 25, "price": 1.0})
+    assert half["bar"] == [50.0, 25.0] and half["part"] is True and half["says"] == "Build 25"
+    done = planner.says({"kind": "made", "qty": 100, "have": 50, "used": 50, "coming": 50, "short": 0, "price": 1.0})
+    assert done["bar"] == [50.0, 50.0] and done["part"] is False and done["state"] == "jobs"
+    assert planner.says({"kind": "made", "qty": 100, "have": 0, "short": 100, "price": 1.0})["part"] is False     # nothing running
+    css = Path("app/web/static/css/planner-ore.css").read_text()
+    assert ".m-jobs.is-part { background: var(--amber); }" in css and "transform: scaleX(0); opacity: 0;" in css and "transform-origin: left" in css
+    assert "prefers-reduced-motion" in css.split("@keyframes pn-fill")[1]                       # still, for those who ask for it
+    assert "${t.part ? ' is-part' : ''}" in Path("app/web/static/plan.js").read_text()
+    assert "Building, still short" in client.get("/industry/build/plan").text
     assert trit["face"] == "2,752" and '<b data-q>2,752</b> <i data-s>Buy 898</i>' in build_page
     for f in ("plan.js", "planner.js"):
         assert "if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;" in Path("app/web/static/" + f).read_text()
@@ -1006,6 +1018,15 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
         {"id": 9001, "name": "Naglfar Blueprint", "asked": 2, "available": True, "runs": 2, "copies": 2}], []))
     dlg = client.get("/industry/build/blueprints").text.split('<dialog id="orchard-ask"')[1].split("</dialog>")[0]
     assert 'value="2112000209"' not in dlg and 'value="2112000201"' in dlg and "Orchard Corp only" in dlg
+    # The corp badge is not in the label any more (it ran into the next column): it sits beside
+    # the choice and shows while that line is pointed at. Characters are portrait cards.
+    label = dlg.split('<span class="k-l">Ask as</span>')[1]
+    assert '<i class="hv-pill bw-ask-only">Orchard Corp only</i>' in label and dlg.count("Orchard Corp only") == 1
+    assert 'portrait?size=128" width="64" height="64"' in dlg
+    assert 'placeholder="Corporation or different character if desired"' in dlg
+    css = Path("app/web/static/css/build-ore.css").read_text()
+    assert ".bw-ask-c input { position: absolute; opacity: 0;" in css and ".bw-ask-c:has(input:checked)" in css       # no radio drawn; a click picks
+    assert ".bw-ask-mid:hover .bw-ask-only" in css and ".bw-ask-row .ore-find::placeholder" in css
     asked.clear()
     r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n", "character_id": "2112000209"})
     assert "wanted" not in asked and "Pick the character to ask the Orchard as" in r.text      # the outsider is refused

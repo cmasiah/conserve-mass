@@ -8,7 +8,7 @@
     <span class="ore-seg"><span class="ore-seg-l">Show</span>
       <button type="button" class="ore-seg-b" data-focus="" aria-pressed="true">All</button>
       {% for f in tree.finals %}<button type="button" class="ore-seg-b" data-focus="{{ f.type_id }}" aria-pressed="false">{{ '{:,}'.format(f.units) }}× {{ f.name }}</button>{% endfor %}</span>
-    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-buy"></i>To buy</span>
+    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-part"></i>Building, still short<i class="pn-k s-buy"></i>To buy</span>
   </div>
   <div class="pl-merged" id="pl-merged">
     {% for lv in tree.levels %}<div class="pl-level {{ 'is-finals' if loop.first }}">{% for t in lv %}{{ tile(t, tree.finals) }}{% endfor %}</div>{% endfor %}

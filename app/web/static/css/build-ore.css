@@ -150,19 +150,29 @@
 .ore-hud .bw-tasks > .pl-th { margin-top: .5rem; margin-bottom: 0; justify-content: flex-end; }
 
 /* Ask the Orchard: the pop-up that says who asks and where the copies go */
-.ore-hud.bw-ask { width: min(460px, 94vw); }
-.ore-hud .bw-ask-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .7rem 0 0; }
-.ore-hud .bw-ask-row .k-l { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; }
-.ore-hud .bw-ask-who { display: flex; align-items: center; gap: .5rem; min-width: 0; }
-.ore-hud .bw-ask-who img, .ore-hud .bw-ask-c img { border-radius: 50%; flex: none; }
-.ore-hud .bw-ask-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
-.ore-hud .bw-ask-pick { margin: .6rem 0 0 7.1rem; display: flex; flex-direction: column; gap: .4rem; }
+.ore-hud.bw-ask { width: min(540px, 94vw); }
+.ore-hud .bw-ask-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .8rem 0 0; }
+.ore-hud .bw-ask-mid { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.ore-hud .bw-ask-who { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.ore-hud .bw-ask-who img { border-radius: 2px; flex: none; }
+.ore-hud .bw-ask-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); font-size: 1.05rem; }
+/* Whose members may ask: said only while the line is pointed at. */
+.ore-hud .bw-ask-only { flex: none; opacity: 0; transition: opacity .15s; white-space: nowrap; }
+.ore-hud .bw-ask-mid:hover .bw-ask-only, .ore-hud .bw-ask-row:focus-within .bw-ask-only { opacity: 1; }
+.ore-hud .bw-ask-pick { margin: .7rem 0 0; display: flex; flex-direction: column; gap: .5rem; }
 .ore-hud .bw-ask-pick[hidden] { display: none; }
-.ore-hud .bw-ask-list { display: flex; flex-direction: column; max-height: 15.5rem; overflow: auto; border: 1px solid var(--line); }
-.ore-hud .bw-ask-c { display: flex; align-items: center; gap: .5rem; padding: .3rem .5rem; cursor: pointer; border-bottom: 1px solid var(--line); }
-.ore-hud .bw-ask-c:last-child { border-bottom: 0; }
+/* The characters as portrait cards: a click picks one; the picked one wears the amber edge. */
+.ore-hud .bw-ask-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr)); gap: .5rem; max-height: 19rem; overflow: auto; padding: 2px; }
+.ore-hud .bw-ask-c { position: relative; display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: .55rem .4rem .5rem; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 2px; background: #101216; text-align: center; transition: border-color .12s, background .12s; }
 .ore-hud .bw-ask-c[hidden] { display: none; }
-.ore-hud .bw-ask-c:hover, .ore-hud .bw-ask-c:has(input:checked) { background: #15171c; color: var(--amber); }
-.ore-hud .bw-ask-c span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .bw-ask-c input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.ore-hud .bw-ask-c img { border-radius: 2px; flex: none; }
+.ore-hud .bw-ask-c span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; }
+.ore-hud .bw-ask-c .hv-pill { font-size: .58rem; }                    /* "Main": under the name, never over the portrait */
+.ore-hud .bw-ask-c:hover { border-color: #4a4f5a; background: #15171c; }
+.ore-hud .bw-ask-c:has(input:checked) { border-color: var(--amber); background: rgba(245, 158, 11, .08); color: var(--amber); box-shadow: inset 0 -2px 0 var(--amber); }
+.ore-hud .bw-ask-c:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: 1px; }
 .ore-hud .bw-ask-row .ore-find { width: 100%; grid-column: 2 / 4; }
+.ore-hud .bw-ask-row .ore-find::placeholder { font-size: .76rem; color: #5b5f69; }
 .ore-hud .bw-ask-go { display: flex; justify-content: flex-end; padding-top: .9rem; }

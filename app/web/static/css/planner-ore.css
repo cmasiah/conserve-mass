@@ -166,7 +166,9 @@
 .ore-hud #pl-where tr.is-eaten td.neg { color: var(--red); }
 
 /* What both trees share (the Plan tab's and the Build tab's): the key, and the bar under a
-   tile: green is what needs nothing more, blue is in running jobs and breathes quietly. */
+   tile: green is what needs nothing more; what is in running jobs fills in after it, like a
+   vial filling: it starts at the stock mark, fades in as it grows to its size, holds, fades
+   out. Blue means the jobs finish the need; amber means they do not: more is still to make. */
 .ore-hud .pn-legend { display: flex; align-items: center; gap: .35rem; margin-left: auto; color: var(--steel); font-size: .8rem; white-space: nowrap; }
 .ore-hud .pn-k { display: inline-block; width: .6rem; height: .6rem; margin-left: .6rem; border-radius: 1px; background: #3a3e47; }
 .ore-hud .pn-k.s-stock { background: var(--green); }
@@ -174,8 +176,15 @@
 .ore-hud .pn-k.s-buy { background: var(--amber); }
 .ore-hud .pn-k.s-set { width: .45rem; height: .45rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .m-stock { background: var(--green); }
-.ore-hud .m-jobs { background: #60a5fa; animation: pn-breathe 3.2s ease-in-out infinite; }
-@keyframes pn-breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.ore-hud .pn-k.s-part { width: 1.1rem; height: 3px; vertical-align: middle; background: var(--amber); }   /* a piece of the bar, not a tile */
+.ore-hud .m-jobs { background: #60a5fa; transform-origin: left center; animation: pn-fill 4.2s cubic-bezier(.35, 0, .25, 1) infinite; }
+.ore-hud .m-jobs.is-part { background: var(--amber); }
+@keyframes pn-fill {
+  0% { transform: scaleX(0); opacity: 0; }
+  48% { transform: scaleX(1); opacity: 1; }
+  74% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .ore-hud .m-jobs { animation: none; opacity: .8; }
 }

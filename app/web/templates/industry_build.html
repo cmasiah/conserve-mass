@@ -169,7 +169,7 @@
           <tr><td class="pl-gx-n" data-v="{{ p[0] }}" {% if m %}{{ tc(p[0], m.card) }}{% endif %}><span data-copy="{{ p[0] }}">{{ p[0] }}</span></td>
             <td class="num dim" data-v="{{ m.qty if m else 0 }}">{{ '{:,}'.format(m.qty) if m else '—' }}</td>
             <td class="num dim" data-v="{{ m.have if m else 0 }}">{{ '{:,}'.format(m.have) if m else '—' }}</td>
-            <td>{% if m %}<span class="bw-bar"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}</td>
+            <td>{% if m %}<span class="bw-bar"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs{{ ' is-part' if m.part }}" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}</td>
             <td class="num" data-v="{{ p[1] }}">{% if tid %}<form method="post" action="/industry/manufacturing/buy-qty" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
               <input class="pl-n bw-amt {{ 'warn' if mine }}" name="qty" value="{{ '{:,}'.format(p[1] | int) }}" inputmode="numeric" aria-label="Amount of {{ p[0] }} to buy" {{ tc('To buy', [['Worked out', '{:,}'.format(buy_worked.get(tid, 0)), 'need plus the extra, rounded'], ['Yours', '{:,}'.format(typed[tid | string]) if mine else '—', 'type an amount; empty goes back']]) }} data-tip-side="top"></form>{% else %}{{ '{:,}'.format(p[1] | int) }}{% endif %}</td>
             {% set x = buy_extra.get(tid) if tid else none %}

@@ -20,13 +20,11 @@
     if (!e.target.matches || !e.target.matches('#ask-pick input[name="character_id"]')) return;
     const who = document.getElementById('ask-who');
     if (!who) return;
-    const img = new Image(28, 28);
-    img.src = '/img/characters/' + encodeURIComponent(e.target.value) + '/portrait?size=64';
+    const img = new Image(40, 40);
+    img.src = '/img/characters/' + encodeURIComponent(e.target.value) + '/portrait?size=128';
     img.alt = '';
     const name = document.createElement('b');
     name.textContent = e.target.dataset.name || '';
     who.replaceChildren(img, name);
-    const to = document.getElementById('ask-to');          // empty means "to the character asking": say who that is
-    if (to) to.placeholder = e.target.dataset.name || '';
   });
 })();

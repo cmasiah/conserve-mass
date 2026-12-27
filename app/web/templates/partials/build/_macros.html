@@ -13,7 +13,7 @@
   {{ ic(t.type_id, 32) }}
   <span class="pl-tn">{{ t.name }}</span>
   <span class="pl-tq num"><b data-q>{{ m.face }}</b> <i data-s>{{ m.says }}</i></span>
-  {% if t.kind != 'final' %}<span class="pl-m"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}
+  {% if t.kind != 'final' %}<span class="pl-m"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs{{ ' is-part' if m.part }}" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}
   {% if t.kind == 'made' or t.set_buy %}<form method="post" action="/industry/manufacturing/step/{{ t.type_id }}" data-post class="pl-bb">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cycle" value="1">
     <button class="hv-pill {{ 'hv-pill-front' if t.kind == 'buy' else ('hv-pill-react' if t.activity == 'reaction' else 'hv-pill-ok') }}" data-tip="Switch build / buy">{{ 'Buy' if t.kind == 'buy' else ('React' if t.activity == 'reaction' else 'Build') }}</button></form>{% endif %}
