@@ -238,3 +238,5 @@
 /* Search boxes read plainly: 'Search…' in the normal font, the hint a clear grey (press / to jump to it) */
 .hud.ore .ore-find { font-family: system-ui, sans-serif; letter-spacing: 0; }
 .hud.ore .ore-find::placeholder { color: #a1a1aa; opacity: 1; }
+/* Wallet: "Load older" under a table that holds more than it drew. */
+.ore-hud .wl-older { display: inline-block; margin: .5rem 0 .2rem; text-decoration: none; }

@@ -1,6 +1,17 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+  {% if mine %}
+  {#- This list is a started build already: say so. Starting it again is for a repeat order. -#}
+  <div class="pl-start is-on">
+    <i class="hv-pill hv-pill-ok" {{ tc(mine.name, [['Started', mine.at[:10], ''], ['This list', 'is that build', 'its stock is its own'], ['Other lists', 'see free stock', 'only']]) }}>Started {{ mine.at[:10] }}</i>
+    <span class="pl-st-n">{{ mine.name }}</span>
+    {% if not mine_same %}<i class="hv-pill hv-pill-front" {{ tc('List changed', [['Since Start', 'items were added or changed', ''], ['The steps', 'show the whole list', ''], ['The started build', 'still tracks what it started with', 'jobs, fees and sales']]) }}>List changed</i>{% endif %}
+    <form method="post" action="/industry/planner/start" class="pl-inline" data-confirm="Start it again?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="again" value="1">
+      <button class="ore-chip dim" {{ tc('Start another', [['For', 'a repeat order', 'of this list'], ['Makes', 'a second started build', 'on top of the first'], ['Holds', 'what is still to install', 'for the new one']]) }}>Start another</button></form>
+  </div>
+  {% else %}
   <form method="post" action="/industry/planner/start" class="pl-start"><input type="hidden" name="csrf" value="{{ csrf }}">
     <input name="name" class="ore-find" placeholder="Name this build" aria-label="Build name">
-    <label class="ore-check"><input type="checkbox" name="clear" value="1" checked> Clear list</label>
-    <button class="ore-preset small" {{ tc('Start build', [['Holds', 'parts + jobs', 'for this build'], ['Next plan', 'sees free stock', 'only']]) }}>Start build</button></form>
+    <label class="ore-check" {{ tc('Clear list', [['Off', 'the list stays', 'as this build, with its steps'], ['On', 'the list empties', 'for the next order'], ['Either way', 'the build is kept', 'open it again from Projects']]) }}><input type="checkbox" name="clear" value="1"> Clear list</label>
+    <button class="ore-preset small" {{ tc('Start build', [['Holds', 'parts + jobs', 'for this build'], ['Counts', 'what you bought', 'since the list began'], ['Other lists', 'see free stock', 'only']]) }}>Start build</button></form>
+  {% endif %}

@@ -758,7 +758,7 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
     assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
     page = client.get("/industry/planner").text
-    assert "Job fees paid" in page and "Bought on market" in page and "Past builds" not in page
+    assert "Job fees paid" in page and "of it by contract" in page and "Past builds" not in page
     # Released: it is a past build, with the same figures.
     client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
     seeded.expire_all()

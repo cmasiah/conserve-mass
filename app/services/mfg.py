@@ -912,7 +912,19 @@ def project_data(row: MfgProject) -> dict:
     return d
 
 
+# Kept with a list, but no part of what it builds: when it was put together (purchases count
+# for it from then on) and the started build it belongs to (see planner.own).
+LIST_MARKS = ("began", "build_id")
+
+
 def save_project_data(row: MfgProject, data: dict) -> None:
+    if getattr(row, "is_draft", False):
+        if data.get("rows"):
+            if not data.get("began"):                 # the first item: the build begins here
+                data["began"] = utcnow().isoformat()
+        else:                                         # emptied: the next list is a new build
+            for k in LIST_MARKS:
+                data.pop(k, None)
     row.data = json.dumps(data)
     row.updated_at = utcnow()
 
@@ -982,6 +994,7 @@ class Result:
     home_at: object = None             # oldest Fountain price used (datetime | None)
     sold_units: dict = None            # {product: units on the build list}
     bpc_auto: dict = None              # copy cost taken from the invention advisor: {product: {per_run, decryptor, chance, runs, me, te}}
+    bpc_own: dict = None               # copy cost from the copy job's fee, for originals you hold: {product: ISK a run}
     haul_cost: float = 0.0             # jump fuel for this build's hauls between systems (see mfg_haul)
     haul_legs: list = None             # the round trips that fuel pays for: [{from, to, stage, out_m3, back_m3, ship, trips, fuel, isk, pilot, hull, ly}]
     haul_unpriced: int = 0             # hauls between systems that could not be priced (no jump pilot or route)
@@ -1557,6 +1570,12 @@ def _compute(db: Session, data: dict) -> Result:
         st.type_id for st in before.steps
         if not st.bpo and st.recipe.activity == "manufacturing" and not bpc_each.get(st.type_id)})
     bpc_each.update({t: v["per_run"] for t, v in bpc_auto.items()})
+    # A copy you make from an original you hold costs its copy job's fee a run (again unless
+    # you typed a cost yourself).
+    bpc_own = invention_advisor.own_copy_costs(db, {
+        st.type_id: st.recipe.blueprint_type_id for st in before.steps
+        if not st.bpo and st.recipe.activity == "manufacturing" and not bpc_each.get(st.type_id)})
+    bpc_each.update(bpc_own)
 
     def bpc(plan: calc.Plan) -> float:
         return sum(st.runs * bpc_each.get(st.type_id, 0) for st in plan.steps
@@ -1659,7 +1678,7 @@ def _compute(db: Session, data: dict) -> Result:
         material_cost_before=sum(n * price.get(t, 0) for t, n in before.buy.items()) - alch_credit_before,
         job_cost=sum(st.fee.total for st in p.steps if st.fee),
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
-        bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each, bpc_auto=bpc_auto, sold_units=dict(units),
+        bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each, bpc_auto=bpc_auto, bpc_own=bpc_own, sold_units=dict(units),
         home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
         unpriced=[t for t in units if not sell[t]["gross"]],
         unpriced_mats=sorted({t for pl in (p, before) for t, n in pl.buy.items() if n > 0 and not price.get(t)},

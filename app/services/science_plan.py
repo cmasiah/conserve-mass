@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Blueprint, CharacterSkill, SdeActivity
-from app.services import industry, invention_advisor, research_cost
+from app.services import industry, invention_advisor, mfg, research_cost
 
 SCIENCE, ADV_INDUSTRY = 3402, 3388
 SURE = 0.9
@@ -63,16 +63,19 @@ def _levels(db: Session, chars: list) -> tuple[int, int, bool]:
 
 def plan(db: Session, res) -> dict:
     """{rows, seconds (lead time), job_seconds (all jobs added up), longest, slots: {free,
-    total}, assumed (skills were guessed), sci, adv}. rows: {kind: 'copy' | 'invent', name,
-    type_id, blueprint_type_id, copies, runs, seconds, each, and for invention: chance,
-    decryptor, attempts_avg, attempts, t1: {state, runs, seconds}}."""
+    total}, assumed (skills were guessed), sci, adv, fees}. rows: {kind: 'copy' | 'invent',
+    name, type_id, blueprint_type_id, copies, runs, seconds, each, fee (what the jobs cost to
+    install), and for invention: chance, decryptor, attempts_avg, attempts, t1: {state, runs,
+    seconds}}. The fees are in the build's cost already, as the copy cost a run: a copy of
+    your own original at its copy fee, an invented one at what inventing it costs on average
+    (here the attempts are the nine-in-ten number, so this figure is the higher one)."""
     need = [d for d in (res.coverage or []) if d.get("activity") == "manufacturing" and not d.get("bpo_planned")
             and d.get("uncovered")]
     chars = industry.character_overview(db)
     free = sum(c.free("science") for c in chars)
     total = sum(c.capacity.get("science", 0) for c in chars)
     out = {"rows": [], "seconds": 0.0, "job_seconds": 0.0, "longest": 0.0, "slots": {"free": free, "total": total},
-           "assumed": False, "sci": 0, "adv": 0}
+           "assumed": False, "sci": 0, "adv": 0, "fees": 0.0}
     if not need:
         return out
     sci, adv, assumed = _levels(db, chars)
@@ -89,6 +92,7 @@ def plan(db: Session, res) -> dict:
     for b in db.scalars(select(Blueprint).where(Blueprint.type_id.in_(t1s))) if t1s else ():
         t1_owned.setdefault(b.type_id, []).append(-1 if not b.is_copy else max(b.runs, 0))
     auto = res.bpc_auto or {}
+    adjusted_for: dict = {}
     rows = []
     for d in need:
         bp, product = d["blueprint_type_id"], (d["products"][0] if d.get("products") else None)
@@ -98,7 +102,7 @@ def plan(db: Session, res) -> dict:
             base = float(copy_time.get(bp) or 0)
             rows.append({"kind": "copy", "name": name, "type_id": product, "blueprint_type_id": bp, "copies": len(jobs),
                          "runs": sum(jobs), "each": base * max(jobs) * copy_mult, "seconds": base * sum(jobs) * copy_mult,
-                         "timed": bool(base)})
+                         "timed": bool(base), "fee": invention_advisor.copy_fee_per_run(db, product) * sum(jobs)})
             continue
         if product not in invented:
             continue                                   # not yours to make: the Orchard or the market
@@ -125,10 +129,15 @@ def plan(db: Session, res) -> dict:
         rows.append({"kind": "invent", "name": name, "type_id": product, "blueprint_type_id": bp, "copies": copies,
                      "runs": sum(jobs), "chance": float(o["chance"]), "decryptor": o.get("decryptor") or "No decryptor",
                      "attempts_avg": ceil(copies / float(o["chance"])), "attempts": tries, "each": each,
-                     "seconds": each * tries + t1_row["seconds"], "t1": t1_row, "t1_blueprint": t1, "timed": bool(route.seconds)})
+                     "seconds": each * tries + t1_row["seconds"], "t1": t1_row, "t1_blueprint": t1, "timed": bool(route.seconds),
+                     # an invention job's fee as the Invention page works it out, for every attempt planned
+                     "fee": invention_advisor.job_fee(db, product, adjusted_for.setdefault(
+                         product, mfg.adjusted_prices(db, set(mfg.recipes(db)[product].materials))
+                         if product in mfg.recipes(db) else {}))["fee"] * tries})
     rows.sort(key=lambda r: -r["seconds"])
     job_seconds = sum(r["seconds"] for r in rows)
     longest = max((r["each"] for r in rows), default=0.0)
     out.update(rows=rows, job_seconds=job_seconds, longest=longest, assumed=assumed, sci=sci, adv=adv,
+               fees=sum(r["fee"] for r in rows),
                seconds=max(longest, job_seconds / max(1, free or total or 1)) if rows else 0.0)
     return out

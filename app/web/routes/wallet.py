@@ -11,7 +11,7 @@ router = APIRouter(dependencies=[Depends(require_user)])
 
 
 @router.get("/wallet")
-def page(request: Request, range: str = "30d", who: str = "all", item: str = "", side: str = "all",
+def page(request: Request, range: str = "30d", who: str = "all", item: str = "", side: str = "all", more: int = 0,
          db: Session = Depends(get_db, scope="function")):
     days = dict(svc.RANGES).get(range, 30)
     range = range if range in dict(svc.RANGES) else "30d"
@@ -23,8 +23,9 @@ def page(request: Request, range: str = "30d", who: str = "all", item: str = "",
     fl = svc.flows(db, days, who)
     every = svc.series(db, 0, who)
     return render(request, "wallet.html", ranges=[r for r, _ in svc.RANGES], scopes=svc.SCOPES, range=range, who=who,
-                  sides=svc.SIDES, side=side, find=item, deals=svc.dealings(db, item, side, who),
+                  sides=svc.SIDES, side=side, find=item, deals=svc.dealings(db, item, side, who, more=bool(more)), more=1 if more else 0,
                   wallets=ws, tot=svc.totals(ws), chart=svc.chart(pts), flows=fl,
                   chart_data=svc.chart_data(pts, svc.day_moves(db, days, who)), months=svc.monthly(db, who),
-                  career=svc.career(db, every), journal=svc.journal(db, days, who), start=pts[0] if pts else None,
+                  career=svc.career(db, every), journal=svc.journal(db, days, who, limit=(svc.JOURNAL_MAX if more else svc.JOURNAL_SHOWN) + 1),
+                  journal_cap=svc.JOURNAL_MAX if more else svc.JOURNAL_SHOWN, start=pts[0] if pts else None,
                   end=pts[-1] if pts else None, now=utcnow())

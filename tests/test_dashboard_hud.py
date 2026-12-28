@@ -58,3 +58,11 @@ def test_every_old_look_page_wears_the_new_look():
     assert bare == [], bare
     skin = Path("app/web/static/css/ore-industry.css").read_text()
     assert ".hud.ore button.primary" in skin and ".hud.ore select:focus" in skin
+
+
+def test_the_sign_in_card_wears_the_look_too():
+    from pathlib import Path
+    src = Path("app/web/templates/login.html").read_text()
+    assert '<div class="login ore-login">' in src and "css/ore.css" in src
+    css = Path("app/web/static/app.css").read_text()
+    assert ".ore-login .login-card { background: #131519;" in css and ".ore-login .login-card .btn.primary" in css
