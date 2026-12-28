@@ -284,7 +284,8 @@ def pilots(db: Session) -> list[dict]:
         have = t.scope_set
         if SCOPE_WAYPOINT in have or SCOPE_WINDOW in have:
             out.append({"id": t.character_id, "name": t.character.name if t.character else str(t.character_id),
-                        "waypoint": SCOPE_WAYPOINT in have, "window": SCOPE_WINDOW in have})
+                        "waypoint": SCOPE_WAYPOINT in have, "window": SCOPE_WINDOW in have,
+                        "sees_online": SCOPE_ONLINE in have})
     return sorted(out, key=lambda p: p["name"])
 
 
@@ -298,6 +299,73 @@ def pick_pilot(db: Session, scope: str, *, names: list[str] | None = None, prefe
             if p["name"].lower() == (n or "").strip().lower():
                 return p
     return next((p for p in able if p["id"] == prefer), None) or (able[0] if able else None)
+
+
+SCOPE_ONLINE = "esi-location.read_online.v1"
+ONLINE_FRESH = 60                    # seconds: ESI itself keeps the answer that long
+_online_kept: dict[int, tuple[float, dict]] = {}
+
+
+def forget_online() -> None:
+    _online_kept.clear()
+
+
+async def _online(db: Session, ids: list[int]) -> dict[int, dict]:
+    """Which of these characters has a client running: {id: {online, login, logout}}. One short
+    ESI call each, together, kept for a minute; a character that cannot be asked is left out."""
+    import asyncio
+    import time
+    now = time.monotonic()
+    out = {c: v for c, (at, v) in _online_kept.items() if c in ids and now - at < ONLINE_FRESH}
+    ask = []
+    for cid in [c for c in ids if c not in out]:
+        try:
+            ask.append((cid, await esi.access_token(db, cid)))
+        except Exception:  # noqa: BLE001 — a token that cannot be had is a character not asked
+            continue
+
+    async def one(cid: int, token: str):
+        try:
+            return cid, await esi.get(f"/characters/{cid}/online", token=token) or {}
+        except Exception:  # noqa: BLE001 — never in the way of the button itself
+            return cid, None
+    for cid, got in await asyncio.gather(*(one(c, t) for c, t in ask)):
+        if got is None:
+            continue
+        out[cid] = {"online": bool(got.get("online")), "login": str(got.get("last_login") or ""),
+                    "logout": str(got.get("last_logout") or "")}
+        _online_kept[cid] = (now, out[cid])
+    return out
+
+
+async def active_pilot(db: Session, scope: str, *, names: list[str] | None = None, prefer: int | None = None) -> dict | None:
+    """Whose client to send to: the one that is running. With several running, a haul's own
+    pilot first, then the client logged in most recently (the game does not say which window
+    was used last). With none running, as pick_pilot: the haul's pilot, the character you are
+    signed in as, else whoever was on last."""
+    key = "waypoint" if scope == SCOPE_WAYPOINT else "window"
+    able = [p for p in pilots(db) if p[key]]
+    if len(able) < 2:
+        return able[0] if able else None
+    seen = await _online(db, [p["id"] for p in able if p["sees_online"]])
+    named = [(n or "").strip().lower() for n in names or []]
+
+    def rank(p: dict) -> int:
+        return named.index(p["name"].lower()) if p["name"].lower() in named else len(named)
+    on = [p for p in able if (seen.get(p["id"]) or {}).get("online")]
+    if on:
+        on.sort(key=lambda p: seen[p["id"]]["login"], reverse=True)
+        return sorted(on, key=rank)[0]
+    for n in named:
+        for p in able:
+            if p["name"].lower() == n:
+                return p
+    mine = next((p for p in able if p["id"] == prefer), None)
+    if mine is not None:
+        return mine
+    off = sorted((p for p in able if (seen.get(p["id"]) or {}).get("logout")),
+                 key=lambda p: seen[p["id"]]["logout"], reverse=True)
+    return off[0] if off else able[0]
 
 
 async def _ui(db: Session, character_id: int, path: str, params: dict) -> None:

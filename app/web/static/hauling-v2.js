@@ -528,6 +528,8 @@
     if (jamBtn) { jamBtn.textContent = 'Mark jammed'; jamBtn.classList.remove('is-ask'); }
     act('clear', !has(n, 'j'));
     act('avoid', !(M.jumps.length) || state.avoid.includes(String(n.id)));
+    const dest = act('dest', false);                 // in game: only drawn once a character granted it
+    if (dest) { dest.textContent = 'Set destination'; dest.disabled = false; dest.classList.remove('ig-ok', 'ig-no'); }
     if (![...menu.querySelectorAll('button')].some(b => !b.hidden)) return;
     menu.style.left = Math.min(x, W - 180) + 'px'; menu.style.top = Math.min(y, H - 120) + 'px';
     menu.hidden = false;
@@ -537,6 +539,21 @@
     if (!b) return;
     if (b.dataset.act === 'jam' && !b.classList.contains('is-ask')) {     // asked once before it reroutes everything
       b.classList.add('is-ask'); b.textContent = `Jam ${menu.dataset.name}?`;
+      return;
+    }
+    if (b.dataset.act === 'dest') {                  // the autopilot of the client that is running
+      if (b.disabled) return;
+      b.disabled = true;
+      const body = new FormData();
+      body.append('csrf', b.dataset.csrf); body.append('destination_id', menu.dataset.id);
+      const say = (text, ok) => {
+        b.textContent = text; b.classList.add(ok ? 'ig-ok' : 'ig-no');
+        setTimeout(() => { menu.hidden = true; }, ok ? 1400 : 2600);
+      };
+      fetch('/game/waypoint', { method: 'POST', body, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+        .then(r => r.json().catch(() => ({ ok: false, error: 'No answer' })))
+        .then(d => say(d.ok ? 'Sent to ' + d.to : (d.error || 'Not sent'), !!d.ok))
+        .catch(() => say('Not sent', false));
       return;
     }
     menu.hidden = true;

@@ -281,7 +281,8 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
     assert adv[GEL]["units"] == step[GEL].units_needed == 35                   # what would be bought: the need, not what a run makes
     page = client.get("/industry/build/plan").text
     advice = page.split('id="bw-advice"')[1].split("</section>")[0]
-    assert "Building is cheaper" in advice and "Buy it</button>" not in advice and "parts made here at their own cost" in advice
+    # nothing is cheaper bought: the panel says so and lists no part (only what buying saves on is an option)
+    assert "Building is cheaper" in advice and "Buy it</button>" not in advice and "<table" not in advice
 
     # Every row: switch it to Buy and the cost moves by exactly what the row said.
     for r in list(adv.values()):

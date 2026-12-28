@@ -148,6 +148,9 @@
 .ore-hud .hv-menu b { padding: .3rem .6rem; border-bottom: 1px solid var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; }
 .ore-hud .hv-menu button { background: none; border: 0; color: var(--bone); text-align: left; padding: .35rem .6rem; cursor: pointer; font-family: "Rajdhani", sans-serif; font-weight: 600; font-size: .82rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .hv-menu button:hover { background: rgba(245, 158, 11, .12); color: var(--amber); }
+.ore-hud .hv-menu button[data-act="dest"] { border-top: 1px solid var(--line); }
+.ore-hud .hv-menu button.ig-ok { color: #3fbf7f; }
+.ore-hud .hv-menu button.ig-no { color: #e5534b; }
 
 .ore-hud .hv-svg .g-gates { fill: none; stroke: #272a30; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ore-hud .hv-svg .g-dots { fill: none; stroke: #52525b; stroke-width: 6.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }

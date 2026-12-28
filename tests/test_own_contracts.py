@@ -23,6 +23,21 @@ def test_own_characters_news_is_skipped_but_reminders_and_strangers_come(seeded)
     assert sorted(n.ref for n in seeded.query(Notification)) == ["b1", "b2", "b3"]
 
 
+def test_a_contract_accepted_for_your_own_corporation_is_your_own_action(seeded):
+    """A contract accepted on behalf of a corporation names the corporation as the one who
+    accepted, not the character. Your home corporation (or one the app syncs) taking a
+    contract your character put up is you on both sides: no DM. Another corporation is news."""
+    from app.models import Corporation
+    seeded.add_all([Corporation(corporation_id=98777001, name="Home Corp", is_home=True),
+                    Corporation(corporation_id=98777002, name="Synced Corp", is_tracked=True),
+                    Corporation(corporation_id=98777003, name="Only Named")])           # known, but not yours
+    seeded.flush()
+    assert not _q(seeded, ref="d1", kind="char_accepted", author_id=98777001)
+    assert not _q(seeded, ref="d2", kind="char_accepted", author_id=98777002)
+    assert _q(seeded, ref="d3", kind="char_accepted", author_id=98777003)
+    assert _q(seeded, ref="d4", kind="char_accepted", author_id=98777999)              # a stranger's corporation
+
+
 def test_the_switch_turns_it_off(seeded):
     from app.services import prefs
     prefs.save(seeded, {})                       # page saved with the switch off (and every alert off)

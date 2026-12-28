@@ -22,6 +22,21 @@
 .ore-hud .bw-todo span { display: inline-flex; align-items: center; gap: .45rem; }
 .ore-hud .bw-todo b { font-family: "JetBrains Mono", monospace; font-size: .74rem; color: var(--amber); }
 .ore-hud .bw-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
+/* Back and Next are one size. Next is the one filled button on the page: it is where the eye should land. */
+.ore-hud .bw-nav .bw-go { display: inline-flex; align-items: center; justify-content: center; gap: .7rem; min-width: 15rem; padding: .75rem 1.5rem;
+  font-size: 1.05rem; letter-spacing: .08em; text-transform: uppercase; text-decoration: none; transition: background .15s, box-shadow .15s, border-color .15s; }
+.ore-hud .bw-nav .bw-back { color: var(--steel); }
+.ore-hud .bw-nav .bw-back::before { content: "\2039"; font-size: 1.5em; line-height: .6; transition: transform .15s; }
+.ore-hud .bw-nav .bw-back:hover { color: var(--bone); border-color: var(--steel); }
+.ore-hud .bw-nav .bw-back:hover::before { transform: translateX(-4px); }
+.ore-hud .bw-nav .bw-next { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, .35), 0 8px 26px -10px rgba(245, 158, 11, .9); }
+.ore-hud .bw-nav .bw-next::after { content: "\203A"; font-size: 1.5em; line-height: .6; transition: transform .15s; }
+.ore-hud .bw-nav .bw-next:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, .6), 0 10px 30px -8px rgba(245, 158, 11, 1); }
+.ore-hud .bw-nav .bw-next:hover::after { transform: translateX(5px); }
+.ore-hud .bw-nav .bw-next-s { padding-left: .7rem; border-left: 1px solid rgba(11, 12, 14, .35); font-weight: 600; opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .ore-hud .bw-nav .bw-go, .ore-hud .bw-nav .bw-go::before, .ore-hud .bw-nav .bw-go::after { transition: none; } }
 .ore-hud .bw-empty { display: grid; gap: .7rem; }
 @media (max-width: 1100px) {
   .ore-hud .bw-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }

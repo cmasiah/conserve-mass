@@ -37,7 +37,8 @@ def _me(request: Request) -> int | None:
 
 
 async def _send(request: Request, db: Session, scope: str, names: list[str], call) -> JSONResponse:
-    pilot = game_feeds.pick_pilot(db, scope, names=names, prefer=_me(request))
+    pilot = await game_feeds.active_pilot(db, scope, names=names, prefer=_me(request))
+    db.commit()                                          # a token renewed while asking who is online
     if pilot is None:
         return JSONResponse({"ok": False, "error": "No character has granted this"}, status_code=409)
     try:
@@ -51,8 +52,8 @@ async def _send(request: Request, db: Session, scope: str, names: list[str], cal
 
 @router.post("/game/waypoint")
 async def waypoint(request: Request, db: Session = Depends(get_db, scope="function")):
-    """Set the autopilot's destination in a character's running client: a haul's own pilot when
-    it can take it, else the character you are signed in as."""
+    """Set the autopilot's destination in the client that is running: a haul's own pilot first
+    when several are, else the one logged in last (game_feeds.active_pilot)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     dest = str(form.get("destination_id", "") or "")
@@ -66,7 +67,7 @@ async def waypoint(request: Request, db: Session = Depends(get_db, scope="functi
 
 @router.post("/game/market")
 async def market(request: Request, db: Session = Depends(get_db, scope="function")):
-    """Open an item's market window in the running client of the character you are signed in as."""
+    """Open an item's market window in the client that is running (game_feeds.active_pilot)."""
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
     type_id = str(form.get("type_id", "") or "")

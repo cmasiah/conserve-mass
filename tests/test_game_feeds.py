@@ -195,3 +195,58 @@ def test_the_in_game_buttons_reach_the_right_client_and_stay_hidden_until_grante
     monkeypatch.setattr(game_feeds.esi, "_send", refused)
     r = client.post("/game/market", data={"csrf": csrf, "type_id": "34"})
     assert r.status_code == 502 and r.json()["ok"] is False and r.json()["error"] == "The game did not take it"
+
+
+def test_set_destination_goes_to_the_client_that_is_running(client, seeded, monkeypatch):
+    """With several characters able to take it, the destination goes to the one whose client
+    is running; with two running, a haul's own pilot first, else the one logged in last. With
+    none running it goes as before. The map's right-click menu offers it once it is granted."""
+    from app.models import Character
+    from app.services import game_feeds
+    from app.web import templating
+    csrf = client.get("/characters").text.split('name="csrf" value="')[1].split('"')[0]
+    assert 'data-act="dest"' not in client.get("/hauling-v2").text
+    a, b = CHARS[:2]
+    for cid in (a, b):
+        _grant(seeded, cid, game_feeds.SCOPE_WAYPOINT, game_feeds.SCOPE_ONLINE)
+    templating.forget_ingame()
+    names = {x: seeded.get(Character, x).name for x in (a, b)}
+    state = {a: {"online": False, "last_login": "2026-12-27T01:00:00Z", "last_logout": "2026-12-27T02:00:00Z"},
+             b: {"online": True, "last_login": "2026-12-27T20:00:00Z", "last_logout": "2026-12-26T02:00:00Z"}}
+    asked: list[str] = []
+
+    async def token(db, cid):
+        return f"tok-{cid}"
+
+    async def get(path, token=None, **kw):
+        asked.append(path)
+        return state[int(path.split("/")[2])]
+
+    async def send(method, path, token=None, params=None, **kw):
+        return type("Resp", (), {"status_code": 204, "text": ""})()
+    monkeypatch.setattr(game_feeds.esi, "access_token", token)
+    monkeypatch.setattr(game_feeds.esi, "get", get)
+    monkeypatch.setattr(game_feeds.esi, "_send", send)
+
+    def to(**more):
+        game_feeds.forget_online()
+        return client.post("/game/waypoint", data={"csrf": csrf, "destination_id": str(SYSTEM), **more}).json()["to"]
+    assert to() == names[b] and to(pilots=names[a]) == names[b]       # the only client running, whoever is named
+    asked.clear()
+    assert to() == names[b] and len(asked) == 2
+    client.post("/game/waypoint", data={"csrf": csrf, "destination_id": str(SYSTEM)})
+    assert len(asked) == 2                                            # asked again within the minute: nothing new
+    state[a]["online"], state[a]["last_login"] = True, "2026-12-27T21:00:00Z"
+    assert to() == names[a]                                           # two running: logged in last
+    assert to(pilots=names[b]) == names[b]                            # ...unless the haul names one of them
+    for x in state.values():
+        x["online"] = False
+    assert to(pilots=names[b]) == names[b]                            # none running: the haul's pilot
+
+    async def down(path, token=None, **kw):
+        raise game_feeds.esi.EsiError(503, "down")
+    monkeypatch.setattr(game_feeds.esi, "get", down)
+    assert to() in names.values()                                     # the game cannot say: still sent, as before
+    monkeypatch.setattr(game_feeds.esi, "get", get)
+    page = client.get("/hauling-v2").text
+    assert 'data-act="dest"' in page and "Set destination" in page.split('class="hv-menu"')[1].split("</div>")[0]

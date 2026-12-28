@@ -801,6 +801,10 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     assert re.search(r'class="bw-step is-next[^"]*" href="/industry/build/blueprints"', pages["plan"])       # no blueprint is owned here
     assert "Next: Blueprints" in pages["plan"] and "Back:" not in pages["plan"]
     assert "Back: Buy" in pages["haul"] and "Next: Build" in pages["haul"]
+    # Next goes to the next step with something to do: nothing to haul here, so Buy goes on to Build
+    nav = pages["buy"].split('class="bw-nav"')[1].split("</div>")[0]
+    assert "Next: Build" in nav and "Next: Haul" not in nav and "Passed over" in nav
+    assert 'class="ore-preset bw-go bw-back"' in nav and 'class="ore-preset bw-go bw-next"' in nav        # one size, Next filled
     assert "Back: Build" in pages["sell"] and "Next:" not in pages["sell"]
     # A save made on a step comes back to that step (Planner and Manufacturing routes alike).
     came = {"referer": "http://testserver/industry/build/haul"}
@@ -1481,9 +1485,19 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     buy = client.get("/industry/build/buy").text
     row = buy.split('<span data-copy="Tritanium">Tritanium</span></td>')[1].split("</tr>")[0]
     assert re.search(r'<td class="num dim" data-v="\d+">[\d,]+</td>', row)                    # "Build needs": a plain count beside the name
+    # Build or buy lists only what is cheaper bought: make the plates cheap, so there is a row to read
+    from app.db import utcnow
+    from app.models import MarketPrice
+    from app.services import mfg
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=100.0, jita_sell=110.0, source="fuzzwork", updated_at=utcnow()))
+    mfg.save_settings(seeded, {"item_sources": {str(PART): "buy"}})
+    seeded.commit()
     plan = client.get("/industry/build/plan").text
     advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
-    assert '<span data-copy="Titanium Carbide">Titanium Carbide</span></td><td class="num" data-v="35">35</td>' in advice
+    assert '<span data-copy="Capital Armor Plates">Capital Armor Plates</span></td><td class="num" data-v="20">20</td>' in advice
+    assert "Titanium Carbide" not in advice and "1 cheaper built" in advice     # cheaper to build: counted, not listed
+    seeded.merge(MarketPrice(type_id=PART, jita_buy=10_000_000.0, jita_sell=11_000_000.0, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})
     build = client.get("/industry/build/build").text
     assert re.search(r'<span data-copy="Capital Armor Plates"[^>]*>Capital Armor Plates</span></td>\s*<td[^>]*>.*?</td>\s*<td class="num" data-v="20">20</td>', build, re.S)
