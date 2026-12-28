@@ -22,7 +22,7 @@
       {%- if pw and pw.old %}<a class="hv-pill hv-pill-front" href="{{ request.url.path }}" {{ tc('Prices', [['Oldest Jita price', pw.at | delta(now), ''], ['Asked for again', 'in the background', pw.stale ~ ' item' ~ ('s' if pw.stale != 1 else '')]], 'Press to load the page again with the new prices') }}>prices {{ pw.label }} old</a>
       {%- elif pw and (pw.stale or pw.deep) %}<a class="hv-pill" href="{{ request.url.path }}" {{ tc('Prices', ([['New items', 'being priced', pw.stale ~ ' item' ~ ('s' if pw.stale != 1 else '')]] if pw.stale else []) + ([['Order books', 'being read', pw.deep ~ ' item' ~ ('s' if pw.deep != 1 else '')]] if pw.deep else []), 'Press to load the page again with the new prices') }}>pricing…</a>{% endif %}</span>
   </div>
-  <div class="ore-kpi" {{ tc('Sells for', [['Whole build', L.sale | isk, L.units ~ ' to sell']]) }}>
+  <div class="ore-kpi" {{ tc('Sells for', [['Whole build', L.sale | isk, L.units ~ ' to sell']] + ([['of it spare parts', res.spare_sale | isk, 'made on top of the need, to sell']] if res.spare_sale else [])) }}>
     <span class="k-l">Sells for</span><span class="k-v">{{ L.sale | isk if L.sale else '—' }}</span><span class="k-m"></span></div>
   {% set cs = namespace(rows=[]) %}{% for st in L.steps if st.isk %}{% set cs.rows = cs.rows + [[st.label, st.isk | isk, '']] %}{% endfor %}
   <div class="ore-kpi" {{ tc('Costs', cs.rows) }}>

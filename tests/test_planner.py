@@ -680,7 +680,9 @@ def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left
     assert done["bar"] == [50.0, 50.0] and done["part"] is False and done["state"] == "jobs"
     assert planner.says({"kind": "made", "qty": 100, "have": 0, "short": 100, "price": 1.0})["part"] is False     # nothing running
     css = Path("app/web/static/css/planner-ore.css").read_text()
-    assert ".m-jobs.is-part { background: var(--amber); }" in css and "transform: scaleX(0); opacity: 0;" in css and "transform-origin: left" in css
+    assert ".m-jobs.is-part { background: var(--amber); }" in css and "transform-origin: left" in css
+    # the bar is always there: it breathes, and a lighter fill runs along it now and then; nothing fades away
+    assert "pn-breathe 5.5s" in css and "pn-fill 11s" in css and ".m-jobs::after" in css and "0% { transform: scaleX(0); opacity: 0; }" not in css
     assert "prefers-reduced-motion" in css.split("@keyframes pn-fill")[1]                       # still, for those who ask for it
     assert "${t.part ? ' is-part' : ''}" in Path("app/web/static/plan.js").read_text()
     assert "Building, still short" in client.get("/industry/build/plan").text
@@ -847,7 +849,7 @@ def test_home_says_what_needs_you_now(client, seeded, monkeypatch):
     # The build on the list: every waiting step is a row, and the track marks the first one.
     needs = page.split('id="needs"')[1].split("</section>")[0]
     assert 'href="/industry/build/blueprints">Blueprints</a>' in needs and "short ·" in needs and ">Buy</a>" in needs
-    assert 'class="bw-track"' in needs and 'class="bw-step is-next" href="/industry/build/blueprints"' in needs
+    assert 'class="bw-track"' in needs and 'class="bw-step is-next is-todo" href="/industry/build/blueprints"' in needs
     assert "started</a>" not in needs
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
     needs = client.get("/").text.split('id="needs"')[1].split("</section>")[0]
@@ -911,7 +913,28 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     page = client.get("/industry/planner/plan").text
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
     assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
-    assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["card"][0] == ["Need", "30", "20 for the build"]
+    assert tile["card"][0] == ["Need", "30", "20 for the build"]
+    # The spare are made to be sold: to a corp mate at Jita buy unless you say otherwise, and the profit counts it.
+    from app.models import MarketPrice
+    from app.services import planner
+    from app.utils import fmt_isk
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})    # a sale price: there is a profit
+    res, data = now()
+    jbv = float(seeded.get(MarketPrice, PART).jita_buy)
+    assert res.spare_sold == [{"type_id": PART, "units": 10, "how": "jbv", "each": jbv, "isk": 10 * jbv}]
+    assert res.profit == pytest.approx(res.sell_net + 10 * jbv - res.total_before)
+    assert planner.ladder(res, data)["sale"] == pytest.approx(res.sell_gross + 10 * jbv)
+    assert ["Spare", "10", f"sold at Jita buy · {fmt_isk(10 * jbv)}"] in tile["card"] and tile["spare"] == "jbv"
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
+    kept, _ = now()
+    assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
+    page = client.get("/industry/planner/plan").text
+    tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
+    assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["spare"] == "keep"
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "market"})
+    sold, _ = now()
+    assert sold.spare_sold[0]["how"] == "market" and sold.spare_sale > 0
+    assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
     js = Path("app/web/static/plan.js").read_text()
     assert "How many" in js and "pn-make-q" in js and "{ make: mk.value }" in js
     # Under what the build needs: nothing changes. Cleared: back to the need.
@@ -1147,7 +1170,9 @@ def test_the_build_page_keeps_the_task_list_and_ticks_it_off(client, seeded, mon
     seeded.expire_all()
     tasks = list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
     assert tasks and 'id="bw-tasks"' in page and f"Tasks · {len(tasks)} to do" in page
-    assert all('id="bw-tasks"' in client.get(f"/industry/build/{k}").text for k in ("plan", "blueprints", "haul", "build", "sell"))
+    assert all('id="bw-tasks"' in client.get(f"/industry/build/{k}").text for k in ("blueprints", "haul", "build", "sell"))
+    plan_page = client.get("/industry/build/plan").text                  # not on Plan: the track says what waits on each step
+    assert 'id="bw-tasks"' not in plan_page and re.search(r'class="bw-step[^"]* is-todo"[^>]*href="/industry/build/buy"', plan_page)
     shop = next(t for t in tasks if t.kind == "shop")
     assert shop.title in page and f'action="/industry/manufacturing/tasks/{shop.id}"' in page
     # Done on a step comes back to that step, and the task moves to the done list.
@@ -1496,6 +1521,16 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
     assert '<span data-copy="Capital Armor Plates">Capital Armor Plates</span></td><td class="num" data-v="20">20</td>' in advice
     assert "Titanium Carbide" not in advice and "1 cheaper built" in advice     # cheaper to build: counted, not listed
+    # "Bought at" is a choice on the row: it prices the part another way without switching it to Buy
+    assert '<option value="buy" selected>JBV</option>' in advice.replace("selected >", "selected>")
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "price_at": "depth"})
+    seeded.expire_all()
+    assert mfg.settings(seeded)["item_sources"][str(PART)] == "depth" and PART not in mfg.project_data(mfg.draft(seeded))["buy"]
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "price_at": "auto"})
+    seeded.expire_all()
+    assert str(PART) not in mfg.settings(seeded)["item_sources"]
+    mfg.save_settings(seeded, {"item_sources": {str(PART): "buy"}})
+    seeded.commit()
     seeded.merge(MarketPrice(type_id=PART, jita_buy=10_000_000.0, jita_sell=11_000_000.0, source="fuzzwork", updated_at=utcnow()))
     seeded.commit()
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})

@@ -55,6 +55,7 @@
     return i === a.length ? 2 : 0;
   };
   const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
+  const SPARES = [['jbv', 'To a corp mate at Jita buy'], ['market', 'On the market'], ['keep', 'Keep as stock (not counted)']];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
 
   const st = { view: mem.get('pn-view', 'all'), which: mem.get('pn-which', finals[0]), open: new Set(mem.get('pn-open', [])) };
@@ -87,6 +88,14 @@
     return el;
   }
 
+  // A name that does not fit its tile is drawn a little smaller, down to a floor, before it is cut.
+  function fitName(el) {
+    const nm = el.querySelector('.pn-n');
+    if (!nm || !nm.clientWidth) return;
+    let size = parseFloat(getComputedStyle(nm).fontSize);
+    const floor = size * 0.8;
+    while (nm.scrollWidth > nm.clientWidth && size > floor) { size -= 0.5; nm.style.fontSize = size + 'px'; }
+  }
   const fact = (l, v) => `<span>${l} <b>${esc(v)}</b></span>`;
   function facts(t) {
     const out = [fact('Need', n(t.qty))];
@@ -107,6 +116,7 @@
   function row(host, items, base, f, animate) {
     host.classList.add('pn-row');
     const els = items.map(([key, qty]) => host.appendChild(tile(key, base + '/' + key, qty)));
+    requestAnimationFrame(() => els.forEach(fitName));
     for (const el of els) if (st.open.has(el.dataset.path)) sub(host, el, f, animate === el.dataset.path);
   }
   function sub(host, el, f, animate) {
@@ -231,6 +241,11 @@
           const own = t.qty - (t.more || 0);
           h += '<div class="pn-menu-l">How many</div>' + opt('What the build needs · ' + n(own), !t.more, [step, { make: '' }]);
           h += `<div class="pn-make"><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="Make more: total" aria-label="How many to make in all"><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
+          if (t.more) {
+            // The extra units are made to be sold: say how, so the profit counts them
+            h += `<div class="pn-menu-l">Sell the ${n(t.more)} spare</div>`;
+            for (const [v, label] of SPARES) h += opt(label, (t.spare || 'jbv') === v, [step, { spare: v }]);
+          }
         }
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
@@ -251,13 +266,10 @@
       for (const o of t.hubs) {
         const idx = o.no_idx ? 'no index' : (o.idx * 100).toFixed(2) + '%';
         // what it changes once the jump fuel to carry its inputs there and the result back is paid
+        // (the jobs, fuel and trips behind it are the Haul step's to show, not this menu's)
         const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
         const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net));
         h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
-        if (!o.cur && o.ok && o.haul !== null && Math.abs(o.haul) > 0.5)
-          h += `<div class="pn-menu-n pn-menu-f">jobs ${sign(o.delta)} · fuel ${sign(o.haul)}${o.trips > 0 ? ` · ${o.trips} more trip${o.trips === 1 ? '' : 's'}` : ''}</div>`;
-        else if (!o.cur && o.ok && o.haul === null && o.m3 > 9000)
-          h += `<div class="pn-menu-n pn-menu-f">${n(Math.round(o.m3))} m³ to haul · fuel not priced</div>`;
       }
     }
     if (t.who_opts.length) {

@@ -512,6 +512,9 @@
   box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
   box.addEventListener('pointerleave', () => { tip.hidden = true; });
   box.addEventListener('dblclick', () => { fit(); place(); });
+  let destPilots = null;                             // who can take Set destination: asked for once
+  const esc = window.cmassEsc || (v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
+  const recentDest = () => { try { return (JSON.parse(localStorage.getItem('ig-dest-recent')) || []).map(String); } catch (_) { return []; } };
   box.addEventListener('contextmenu', e => {
     const [x, y] = local(e), n = nearest(x, y, 14);
     if (!n) return;
@@ -530,6 +533,7 @@
     act('avoid', !(M.jumps.length) || state.avoid.includes(String(n.id)));
     const dest = act('dest', false);                 // in game: only drawn once a character granted it
     if (dest) { dest.textContent = 'Set destination'; dest.disabled = false; dest.classList.remove('ig-ok', 'ig-no'); }
+    const oldSub = menu.querySelector('.hv-menu-sub'); if (oldSub) oldSub.remove();
     if (![...menu.querySelectorAll('button')].some(b => !b.hidden)) return;
     menu.style.left = Math.min(x, W - 180) + 'px'; menu.style.top = Math.min(y, H - 120) + 'px';
     menu.hidden = false;
@@ -541,19 +545,53 @@
       b.classList.add('is-ask'); b.textContent = `Jam ${menu.dataset.name}?`;
       return;
     }
-    if (b.dataset.act === 'dest') {                  // the autopilot of the client that is running
+    if (b.dataset.to !== undefined) {                // one character's client (or '' = the one that is running)
       if (b.disabled) return;
       b.disabled = true;
       const body = new FormData();
-      body.append('csrf', b.dataset.csrf); body.append('destination_id', menu.dataset.id);
+      body.append('csrf', menu.querySelector('[data-act="dest"]').dataset.csrf); body.append('destination_id', menu.dataset.id);
+      if (b.dataset.to) body.append('to', b.dataset.to);
       const say = (text, ok) => {
         b.textContent = text; b.classList.add(ok ? 'ig-ok' : 'ig-no');
         setTimeout(() => { menu.hidden = true; }, ok ? 1400 : 2600);
       };
       fetch('/game/waypoint', { method: 'POST', body, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
         .then(r => r.json().catch(() => ({ ok: false, error: 'No answer' })))
-        .then(d => say(d.ok ? 'Sent to ' + d.to : (d.error || 'Not sent'), !!d.ok))
+        .then(d => {
+          if (d.ok && b.dataset.to) {                // remembered: the two you use most recently lead the list
+            const was = recentDest().filter(x => x !== b.dataset.to);
+            try { localStorage.setItem('ig-dest-recent', JSON.stringify([b.dataset.to, ...was].slice(0, 2))); } catch (_) { /* private mode */ }
+          }
+          say(d.ok ? 'Sent to ' + d.to : (d.error || 'Not sent'), !!d.ok);
+        })
         .catch(() => say('Not sent', false));
+      return;
+    }
+    if (b.dataset.act === 'dest') {                  // whose autopilot: the two used last, the running client, or a search
+      if (menu.querySelector('.hv-menu-sub')) return;
+      const sub = document.createElement('div');
+      sub.className = 'hv-menu-sub';
+      menu.appendChild(sub);
+      const draw = () => {
+        const all = destPilots || [], rec = recentDest().map(id => all.find(p => String(p.id) === id)).filter(Boolean);
+        const q = (sub.querySelector('input') || {}).value || '';
+        const rest = all.filter(p => !rec.includes(p) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))).slice(0, 6);
+        const btn = p => `<button type="button" data-to="${p.id}">${esc(p.name)}</button>`;
+        const had = sub.querySelector('input');
+        sub.innerHTML = rec.map(btn).join('') + '<button type="button" data-to="">The client that is running</button>'
+          + (all.length > rec.length ? '<input type="search" class="hv-menu-q" placeholder="Other character" aria-label="Other character">' : '')
+          + `<div class="hv-menu-more">${q || all.length - rec.length <= 6 ? rest.map(btn).join('') : ''}</div>`;
+        const box = sub.querySelector('input');
+        if (box) { box.value = q; if (had) { box.focus(); box.setSelectionRange(q.length, q.length); } }
+        menu.style.top = Math.max(0, Math.min(parseFloat(menu.style.top) || 0, H - menu.offsetHeight - 4)) + 'px';
+      };
+      sub.addEventListener('input', draw);
+      if (destPilots) draw();
+      else {
+        sub.textContent = '…';
+        fetch('/game/pilots', { credentials: 'same-origin' }).then(r => r.json()).then(d => { destPilots = d.pilots || []; draw(); })
+          .catch(() => { destPilots = []; draw(); });
+      }
       return;
     }
     menu.hidden = true;

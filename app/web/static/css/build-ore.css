@@ -15,7 +15,8 @@
 .ore-hud .bw-step-s { font-style: normal; font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .bw-step.is-here { border-bottom-color: var(--amber); background: #15171c; color: var(--bone); }
 .ore-hud .bw-step.is-here > b { background: var(--amber); border-color: var(--amber); color: #0b0c0f; }
-.ore-hud .bw-step.is-next .bw-step-s { color: var(--amber); }
+.ore-hud .bw-step.is-next .bw-step-s, .ore-hud .bw-step.is-todo .bw-step-s { color: var(--amber); }      /* every step with something waiting is lit */
+.ore-hud .bw-step.is-todo > b { border-color: rgba(245, 158, 11, .55); }
 .ore-hud .bw-step.is-next > b { border-color: var(--amber); color: var(--amber); }
 .ore-hud .bw-step.is-clear .bw-step-s { color: var(--green); }
 .ore-hud .bw-todo { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: 0 0 .9rem; padding: .45rem .7rem; border-left: 2px solid var(--amber); color: var(--steel); font-size: .88rem; }
@@ -218,3 +219,6 @@
 .ore-hud .bw-untracked-r { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; }
 .ore-hud .bw-update, .ore-hud .bw-commit { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700; }
 .ore-hud .bw-update:hover, .ore-hud .bw-commit:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e; }
+
+.ore-hud #bw-advice .bw-at { background: transparent; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); font: inherit; font-size: .82rem; padding: .1rem .3rem; }
+.ore-hud #bw-advice .bw-at:hover, .ore-hud #bw-advice .bw-at:focus { border-color: var(--amber); color: var(--bone); outline: none; }

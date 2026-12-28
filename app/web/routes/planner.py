@@ -377,6 +377,7 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
         tiles[t["key"]] = {
             "key": t["key"], "id": tid, "name": t["name"], "kind": t["kind"], "act": t["activity"],
             "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"], "more": t["more"],
+            "spare": (t.get("spare") or {}).get("how"), "spare_isk": (t.get("spare") or {}).get("isk"),
             "coming": int(res.plan.from_jobs.get(tid, 0)) if t["kind"] != "final" else 0,
             "ins": [str(x) for x in t["ins"]], "takes": takes.get(t["key"], {}),
             "share": {str(k): v for k, v in t["share"].items()},

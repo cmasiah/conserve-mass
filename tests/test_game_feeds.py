@@ -232,6 +232,12 @@ def test_set_destination_goes_to_the_client_that_is_running(client, seeded, monk
         game_feeds.forget_online()
         return client.post("/game/waypoint", data={"csrf": csrf, "destination_id": str(SYSTEM), **more}).json()["to"]
     assert to() == names[b] and to(pilots=names[a]) == names[b]       # the only client running, whoever is named
+    # one character picked from the map's menu: that client and no other, running or not
+    assert [x["name"] for x in client.get("/game/pilots").json()["pilots"]] == sorted(names.values())
+    assert to(to=str(a)) == names[a]
+    assert client.post("/game/waypoint", data={"csrf": csrf, "destination_id": str(SYSTEM), "to": "999"}).status_code == 409
+    js = open("app/web/static/hauling-v2.js").read()
+    assert "ig-dest-recent" in js and "/game/pilots" in js and "Other character" in js
     asked.clear()
     assert to() == names[b] and len(asked) == 2
     client.post("/game/waypoint", data={"csrf": csrf, "destination_id": str(SYSTEM)})

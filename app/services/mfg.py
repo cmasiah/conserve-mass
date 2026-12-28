@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.db import has_unsaved_writes, note_reads, reads, session_scope, utcnow, write_generation
 from app.esi import client as esi
-from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MfgProject,
+from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MarketPrice, MfgProject,
                         MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
                         SdeGroup, SdeMaterial, SdeProduct, SdeType)
 from app.services import memo
@@ -912,6 +912,10 @@ def project_data(row: MfgProject) -> dict:
     return d
 
 
+# How parts made on top of the need are sold: to a corp mate at Jita buy, on the market like
+# a product (best of Fountain or Jita, after fees), or not at all (kept as stock).
+SPARE_SELL = ("jbv", "market", "keep")
+
 # Kept with a list, but no part of what it builds: the committed build it shows (planner.own).
 LIST_MARKS = ("build_id", "began")
 
@@ -1006,6 +1010,8 @@ class Result:
     haul_cost: float = 0.0             # jump fuel for this build's hauls between systems (see mfg_haul)
     haul_legs: list = None             # the round trips that fuel pays for: [{from, to, stage, out_m3, back_m3, ship, trips, fuel, isk, pilot, hull, ly}]
     haul_unpriced: int = 0             # hauls between systems that could not be priced (no jump pilot or route)
+    spare_sold: list = None            # parts made on top of the need, and what they bring in: [{type_id, units, how, each, isk}]
+    spare_sale: float = 0.0            # ...in all: counted in the profit
 
     @property
     def total(self) -> float:
@@ -1030,7 +1036,7 @@ class Result:
         The one profit figure: every page shows this, and cost_lines() is what it is made of."""
         if not self.sell_net or self.unpriced or self.unpriced_mats:
             return None
-        return self.sell_net - self.total_before
+        return self.sell_net + self.spare_sale - self.total_before
 
     def cost_lines(self) -> list[tuple[str, float, str]]:
         """What the whole build costs, line by line: (label, ISK, what it is). They add up
@@ -1595,6 +1601,20 @@ def _compute(db: Session, data: dict) -> Result:
         units[r["type_id"]] += r["units"]
     sell = supply.sell_prices(db, products, s, dict(units))
     gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
+    # Parts made on top of what the build needs ("How many"): they are made to be sold, so
+    # they bring something in. How each is sold is your choice on its tile: to a corp mate at
+    # Jita buy (the default), on the market like a product, or kept as stock (counts nothing).
+    spare_how = {int(t): str(v) for t, v in (data.get("spare_sell") or {}).items()}
+    spare_units = {int(t): int(n) for t, n in (before.more or {}).items() if n > 0}
+    spare_sold: list[dict] = []
+    if spare_units:
+        on_market = {t for t in spare_units if spare_how.get(t) == "market"}
+        mk = supply.sell_prices(db, on_market, s, {t: spare_units[t] for t in on_market}) if on_market else {}
+        jbv = {m.type_id: float(m.jita_buy or 0) for m in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(set(spare_units))))}
+        for t, n in spare_units.items():
+            how = spare_how.get(t) if spare_how.get(t) in SPARE_SELL else "jbv"
+            each = jbv.get(t, 0.0) if how == "jbv" else float((mk.get(t) or {}).get("net") or 0) if how == "market" else 0.0
+            spare_sold.append({"type_id": t, "units": n, "how": how, "each": each, "isk": n * each})
     net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
 
     # Hauls: with hauling on, whatever the build stockpile couldn't cover came from the
@@ -1688,6 +1708,7 @@ def _compute(db: Session, data: dict) -> Result:
         job_cost_before=sum(st.fee.total for st in before.steps if st.fee),
         bpc_cost=bpc(p), bpc_cost_before=bpc(before), bpc_each=bpc_each, bpc_auto=bpc_auto, bpc_own=bpc_own, sold_units=dict(units),
         home_at=min((v["home_at"] for v in sell.values() if v.get("home_at")), default=None), sell=sell, sell_gross=gross, sell_net=net,
+        spare_sold=spare_sold, spare_sale=sum(x["isk"] for x in spare_sold),
         unpriced=[t for t in units if not sell[t]["gross"]],
         unpriced_mats=sorted({t for pl in (p, before) for t, n in pl.buy.items() if n > 0 and not price.get(t)},
                              key=lambda t: names.get(t, str(t))),
@@ -2026,7 +2047,9 @@ def build_or_buy(db: Session, res: Result, data: dict, limit: int = 12) -> list[
         rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "units": units,
                      "build_each": build_all / units, "buy_each": buy_each, "build_all": build_all,
                      "buy_all": buy_each * units, "saves": build_all - buy_each * units,
-                     "source": (detail.get(st.type_id) or {}).get("short") or ""})
+                     "source": (detail.get(st.type_id) or {}).get("short") or "",
+                     # the price it is set to buy at, when it has one of its own (else its kind's rule)
+                     "own": (s.get("item_sources") or {}).get(str(st.type_id))})
     rows.sort(key=lambda r: -r["saves"])
     return rows[:limit]
 

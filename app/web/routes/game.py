@@ -36,8 +36,12 @@ def _me(request: Request) -> int | None:
     return (request.session.get("user") or {}).get("character_id")
 
 
-async def _send(request: Request, db: Session, scope: str, names: list[str], call) -> JSONResponse:
-    pilot = await game_feeds.active_pilot(db, scope, names=names, prefer=_me(request))
+async def _send(request: Request, db: Session, scope: str, names: list[str], call, to: int | None = None) -> JSONResponse:
+    if to:                                               # one character, picked by name: that client and no other
+        key = "waypoint" if scope == game_feeds.SCOPE_WAYPOINT else "window"
+        pilot = next((p for p in game_feeds.pilots(db) if p["id"] == to and p[key]), None)
+    else:
+        pilot = await game_feeds.active_pilot(db, scope, names=names, prefer=_me(request))
     db.commit()                                          # a token renewed while asking who is online
     if pilot is None:
         return JSONResponse({"ok": False, "error": "No character has granted this"}, status_code=409)
@@ -61,8 +65,15 @@ async def waypoint(request: Request, db: Session = Depends(get_db, scope="functi
     if not target:
         raise HTTPException(400, "Unknown destination")
     names = [n for n in str(form.get("pilots", "")).split("|") if n.strip()]
+    to = str(form.get("to", "") or "")
     return await _send(request, db, game_feeds.SCOPE_WAYPOINT, names,
-                       lambda cid: game_feeds.set_destination(db, cid, target))
+                       lambda cid: game_feeds.set_destination(db, cid, target), to=int(to) if to.isdigit() else None)
+
+
+@router.get("/game/pilots")
+def pilots(db: Session = Depends(get_db, scope="function")):
+    """The characters whose autopilot can be set from here, for the map menu's list."""
+    return JSONResponse({"pilots": [{"id": p["id"], "name": p["name"]} for p in game_feeds.pilots(db) if p["waypoint"]]})
 
 
 @router.post("/game/market")

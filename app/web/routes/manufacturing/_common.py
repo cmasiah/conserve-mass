@@ -158,7 +158,7 @@ def _isk_text(v: float) -> str:
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
 BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
-              "tasks", "assign", "no_haul", "make_total", "buy_qty", "began", "build_id")
+              "tasks", "assign", "no_haul", "make_total", "buy_qty", "began", "build_id", "spare_sell")
 
 
 def same_build(a: dict, b: dict) -> bool:

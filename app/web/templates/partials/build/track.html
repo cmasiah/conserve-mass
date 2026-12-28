@@ -2,7 +2,7 @@
 {% macro track(steps, status, todo, next, here='') -%}
 <nav class="bw-track" aria-label="Steps">
   {% for k, label in steps %}
-  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}" href="/industry/build/{{ k }}" {{ 'aria-current="step"' | safe if k == here }}>
+  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}{{ ' is-todo' if todo.get(k) and k in ('blueprints', 'buy', 'haul') }}" href="/industry/build/{{ k }}" {{ 'aria-current="step"' | safe if k == here }}>
     <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s">{{ status[k] }}</i></a>
   {% endfor %}
 </nav>

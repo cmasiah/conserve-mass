@@ -56,7 +56,8 @@
 <div class="bw-todo" aria-label="What to do here">
   {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
 </div>
-{% include "partials/build/tasks.html" %}
+{#- The task list is not drawn on Plan: its tasks are the Buy and Haul steps' own, and the track says how many wait on each. -#}
+{% if step != 'plan' %}{% include "partials/build/tasks.html" %}{% endif %}
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}
@@ -94,7 +95,10 @@
       <tbody>{% for r in cheaper %}
         <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td>
           <td class="num" data-v="{{ r.build_each }}">{{ r.build_each | isk }}</td><td class="num" data-v="{{ r.buy_each }}">{{ r.buy_each | isk }}</td>
-          <td class="dim" data-v="{{ r.source }}">{{ r.source }}</td>
+          <td class="dim" data-v="{{ r.source }}"><form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <select name="price_at" class="bw-at" aria-label="Price {{ r.name }} is bought at" {{ tc('Bought at', [['Now', r.source, 'its own' if r.own else 'the rule for its kind, on Prices'], ['Change it', 'to price this part another way', 'for every build'], ['The saving', 'is worked out again', '']]) }}>
+              <option value="auto" {{ 'selected' if not r.own }}>{{ r.source if not r.own else 'Automatic' }}</option>
+              {% for v, label in [('buy', 'JBV'), ('depth', 'Depth'), ('depth+ship', 'Depth + Ship')] %}<option value="{{ v }}" {{ 'selected' if r.own == v }}>{{ label }}</option>{% endfor %}</select></form></td>
           <td class="num {{ 'pos' if r.saves > 0.5 else 'dim' }}" data-v="{{ r.saves }}" {{ tc(r.name, [['Make ' ~ '{:,}'.format(r.units), r.build_all | isk, 'bought materials, parts made here at their own cost, job fees'], ['Buy ' ~ '{:,}'.format(r.units), r.buy_all | isk, r.source], ['Buying it', ('saves ' if r.saves > 0.5 else 'costs ') ~ (r.saves | abs | isk), 'and the profit moves by the same']]) }}>{{ (r.saves | isk) if r.saves > 0.5 else ('−' ~ (r.saves | abs | isk)) }}</td>
           <td class="num">{% if r.saves > 0.5 %}<form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="buy" value="1"><button class="ore-chip">Buy it</button></form>{% endif %}</td></tr>{% endfor %}
       </tbody></table>

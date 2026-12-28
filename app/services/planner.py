@@ -57,7 +57,7 @@ def ladder(res: mfg.Result, data: dict) -> dict:
     eye learns it. Every amount is for the whole build. The lines and the profit are the
     build's own (Result.cost_lines, sale_lines, profit): nothing is added up again here."""
     units = res.sold_units or {}
-    gross = res.sell_gross
+    gross = res.sell_gross + res.spare_sale          # the products, and the spare parts made to be sold
     steps = [(label, isk) for label, isk, _what in res.cost_lines()] + res.sale_lines()
     cost = sum(v for _l, v in steps)
     profit = res.profit
@@ -141,6 +141,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
                 "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
                 "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
                 "more": int(res.before.more.get(t, 0)),      # made on top of what the build needs ("How many")
+                "spare": next((x for x in res.spare_sold or [] if x["type_id"] == t), None),   # ...and how those are sold
                 "short": left_after.get(t, 0) if kind != "final" else qty,
                 "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
                 "outs": outs.get(t, []) if kind != "final" else [],
@@ -200,7 +201,11 @@ def says(t: dict) -> dict:
     more = t.get("more", 0)
     rows = [["Need", f"{qty:,}", f"{qty - more:,} for the build" if more else "whole build"]]
     if more:
-        rows.append(["Spare", f"{more:,}", "made on top, kept as stock"])
+        sp = t.get("spare") or {}                    # the tree's tile: {how, isk}; the model's: how, with spare_isk beside it
+        how, got = (sp.get("how"), sp.get("isk")) if isinstance(sp, dict) else (sp, t.get("spare_isk"))
+        rows.append(["Spare", f"{more:,}", {"jbv": f"sold at Jita buy · {fmt_isk(got or 0)}",
+                                            "market": f"sold on the market · {fmt_isk(got or 0)}"}
+                     .get(how, "made on top, kept as stock")])
     if covered:
         rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
@@ -212,8 +217,9 @@ def says(t: dict) -> dict:
         rows.append(["Fountain market", fmt_isk(f["top"]),
                      f"saves {fmt_isk(f['saves'])}" if (f.get("saves") or 0) >= 1 else f"{f.get('listed', 0):,} listed"])
     if t.get("at"):
+        # (a fourth entry draws the value as the tile's own badge: amber when it is your choice)
         rows.append(["Reacted in" if t.get("act") == "reaction" else "Built in", t["at"],
-                     "your choice" if t.get("moved") else "automatic"])
+                     "your choice" if t.get("moved") else "automatic", "is-set" if t.get("moved") else "is-at"])
     return {"covered": covered, "state": state, "face": amount(qty), "says": whole, "says_part": part,
             "bar": [round(stock, 2), round(jobs, 2)], "part": bool(coming and short), "card": rows}
 
