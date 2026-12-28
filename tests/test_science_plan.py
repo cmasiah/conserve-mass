@@ -31,6 +31,8 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     seeded.commit()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     hull_bp = res.plan.steps[0].recipe.blueprint_type_id
+    cost_without = res.total_before
+    assert not res.bpc_own and res.bpc_cost == 0
     assert science_plan.plan(seeded, res)["rows"] == []                 # no original: not yours to make (the Orchard or the market)
     assert "Copy and invent first" not in client.get("/industry/build/blueprints").text
     seeded.add(Blueprint(item_id=50, owner_type="character", owner_id=1, type_id=hull_bp, location_id=1, location_flag="Hangar",
@@ -50,8 +52,8 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     assert (row["kind"], row["copies"], row["runs"]) == ("copy", 2, 2)
     assert row["each"] == pytest.approx(one) and row["seconds"] == pytest.approx(2 * one)
     # What the copy jobs cost to install: 2% of the hull's estimated value a run, times the
-    # system's copying index (less the structure's cut) plus tax and surcharge. Shown, not
-    # added to the build's cost.
+    # system's copying index (less the structure's cut) plus tax and surcharge. It is in the
+    # build's cost too, as the hull's copy cost a run.
     from app.services import mfg_calc as calc
     rec = mfg.recipes(seeded)[HULL]
     eiv = calc.eiv(rec.materials, 1, mfg.adjusted_prices(seeded, set(rec.materials)))
@@ -59,7 +61,10 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     index = mfg.cost_index(seeded, fac["system_id"], "copying")[0] if fac["system_id"] else 0.0
     rate = index * (1 - fac["cost"] / 100) + (fac["tax"] + calc.SCC_SURCHARGE) / 100
     assert eiv > 0 and row["fee"] == pytest.approx(eiv * 0.02 * rate * 2) and sp["fees"] == pytest.approx(row["fee"])
-    cost_before = res.total_before
+    assert res.bpc_own == {HULL: pytest.approx(eiv * 0.02 * rate)} and res.bpc_cost == pytest.approx(row["fee"])
+    from app.services import invention_advisor
+    assert invention_advisor.t1_copy_fee(seeded, hull_bp) == pytest.approx(eiv * 0.02 * rate)   # the same fee prices a Tech I copy run in invention
+    assert res.total_before == pytest.approx(cost_without + row["fee"])       # the copies' fee, and nothing else
     slots = max(1, sp["slots"]["free"] or sp["slots"]["total"] or 1)
     assert sp["seconds"] == pytest.approx(max(one, 2 * one / slots))      # spread over the free science slots, never under one job
     bps = client.get("/industry/build/blueprints").text
@@ -67,7 +72,12 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     assert "Copy and invent first" in block and ">Copy</i>" in block and "before the jobs" in block
     assert '<span data-copy="Naglfar">Naglfar</span>' in block
     assert "Job fees</th>" in block and "in job fees" in block
-    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).total_before == pytest.approx(cost_before)   # the build's cost is not touched
+    # A copy cost you typed yourself stands: the fee is not put over it.
+    csrf = client.get("/industry/build/plan").text.split('name="csrf" value="')[1].split('"')[0]
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "bpc", "type_id": HULL, "value": "150m"})
+    seeded.expire_all()
+    typed = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    assert typed.bpc_each[HULL] == 150e6 and not typed.bpc_own
     plan = client.get("/industry/build/plan").text
     kpi = plan.split('<span class="k-l">Finishes in</span>')[1].split("</div>")[0]
     assert "copies first" in kpi and 'href="/industry/build/blueprints#bw-science"' in kpi
@@ -110,6 +120,9 @@ def test_invention_is_planned_for_the_attempts_that_are_enough_and_the_tech_one_
     seeded.add(Blueprint(item_id=61, owner_type="character", owner_id=1, type_id=T1_BP, location_id=1, location_flag="Hangar",
                          quantity=-1, material_efficiency=0, time_efficiency=0, runs=-1))
     seeded.commit()
+    # The advisor prices the Tech I copy run an attempt uses at its copy job's fee (it was free).
+    from app.services import invention_advisor
+    assert invention_advisor.t1_copy_fee(seeded, T1_BP) == 0.0          # this made-up item has no recipe: no value, no fee
     with_orig = science_plan.plan(seeded, res)["rows"][0]
     t1_time = 1_000 * row["attempts"] * (1 - 0.05 * 4) * (1 - 0.03 * 4)
     assert with_orig["t1"]["state"] == "original" and with_orig["t1"]["seconds"] == pytest.approx(t1_time)

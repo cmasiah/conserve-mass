@@ -133,7 +133,7 @@
     <div class="bw-science" id="bw-science">
       <div class="pl-th"><h3>Copy and invent first</h3>
         <i class="hv-pill hv-pill-front" {{ tc('Lead time', [['All jobs added up', S.job_seconds | duration, ''], ['Science slots', S.slots.free ~ ' free of ' ~ S.slots.total, 'the time is spread over the free ones'], ['Longest single job', S.longest | duration, 'no slot count beats it'], ['Skills', 'Science ' ~ S.sci ~ ' · Advanced Industry ' ~ S.adv, 'assumed: none synced' if S.assumed else 'your best science character']]) }}>{{ S.seconds | duration }} before the jobs</i>
-        {% if S.fees >= 1 %}<i class="hv-pill" {{ tc('Job fees', [['To install these', S.fees | isk, ''], ['In the build cost', 'no', 'an invented copy already carries its fee a run']]) }}>{{ S.fees | isk }} in job fees</i>{% endif %}
+        {% if S.fees >= 1 %}<i class="hv-pill" {{ tc('Job fees', [['To install these', S.fees | isk, 'invention at the nine-in-ten attempts'], ['In the build cost', 'yes', 'as the copy cost a run, at the average']]) }}>{{ S.fees | isk }} in job fees</i>{% endif %}
         {% if not S.slots.total %}<i class="hv-pill hv-pill-cap">No science slots tracked</i>{% endif %}</div>
       <table class="ore-t sortable" data-sort-key="build-science">
         <thead><tr><th data-sort="text">Makes</th><th data-sort="text">How</th><th class="num" data-sort="num">Copies</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Attempts</th><th class="num" data-sort="num" data-default="desc">Takes</th><th class="num" data-sort="num">Job fees</th><th data-sort="text">Tech I copy</th></tr></thead>

@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session
 
 from app.models import Blueprint, CharacterSkill, SdeActivity
 from app.services import industry, invention_advisor, mfg, research_cost
-from app.services import mfg_calc as calc
 
 SCIENCE, ADV_INDUSTRY = 3402, 3388
 SURE = 0.9
@@ -62,31 +61,14 @@ def _levels(db: Session, chars: list) -> tuple[int, int, bool]:
     return best[0], best[1], False
 
 
-def _values(db: Session, items: set[int]) -> dict[int, float]:
-    """The estimated value the game charges a science job on: the item's materials for one
-    run at CCP's adjusted prices."""
-    rec = mfg.recipes(db)
-    mats = {m for t in items if t in rec for m in rec[t].materials}
-    adjusted = mfg.adjusted_prices(db, mats) if mats else {}
-    return {t: calc.eiv(rec[t].materials, 1, adjusted) for t in items if t in rec}
-
-
-def _copy_rate(db: Session) -> float:
-    """What a copy job costs to install as a share of 2% of the estimated value a run: the
-    system's copying index, less what the research structure takes off, plus its tax and
-    the SCC surcharge. The same sum as an invention job (invention_advisor.job_fee)."""
-    fac = research_cost.facility(db, None)
-    index = mfg.cost_index(db, fac["system_id"], "copying")[0] if fac["system_id"] else 0.0
-    return index * (1 - fac["cost"] / 100) + (fac["tax"] + calc.SCC_SURCHARGE) / 100
-
-
 def plan(db: Session, res) -> dict:
     """{rows, seconds (lead time), job_seconds (all jobs added up), longest, slots: {free,
     total}, assumed (skills were guessed), sci, adv, fees}. rows: {kind: 'copy' | 'invent',
     name, type_id, blueprint_type_id, copies, runs, seconds, each, fee (what the jobs cost to
     install), and for invention: chance, decryptor, attempts_avg, attempts, t1: {state, runs,
-    seconds}}. The fees are shown, not added to the build's cost: an invented copy's cost a
-    run already carries its invention fee, and a copy of your own original was never priced."""
+    seconds}}. The fees are in the build's cost already, as the copy cost a run: a copy of
+    your own original at its copy fee, an invented one at what inventing it costs on average
+    (here the attempts are the nine-in-ten number, so this figure is the higher one)."""
     need = [d for d in (res.coverage or []) if d.get("activity") == "manufacturing" and not d.get("bpo_planned")
             and d.get("uncovered")]
     chars = industry.character_overview(db)
@@ -110,8 +92,6 @@ def plan(db: Session, res) -> dict:
     for b in db.scalars(select(Blueprint).where(Blueprint.type_id.in_(t1s))) if t1s else ():
         t1_owned.setdefault(b.type_id, []).append(-1 if not b.is_copy else max(b.runs, 0))
     auto = res.bpc_auto or {}
-    value = _values(db, {p for p in products if p is not None})
-    copy_rate = _copy_rate(db)
     adjusted_for: dict = {}
     rows = []
     for d in need:
@@ -122,7 +102,7 @@ def plan(db: Session, res) -> dict:
             base = float(copy_time.get(bp) or 0)
             rows.append({"kind": "copy", "name": name, "type_id": product, "blueprint_type_id": bp, "copies": len(jobs),
                          "runs": sum(jobs), "each": base * max(jobs) * copy_mult, "seconds": base * sum(jobs) * copy_mult,
-                         "timed": bool(base), "fee": value.get(product, 0.0) * 0.02 * copy_rate * sum(jobs)})
+                         "timed": bool(base), "fee": invention_advisor.copy_fee_per_run(db, product) * sum(jobs)})
             continue
         if product not in invented:
             continue                                   # not yours to make: the Orchard or the market

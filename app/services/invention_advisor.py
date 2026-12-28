@@ -234,6 +234,45 @@ def job_fee(db: Session, item_id: int, adjusted: dict[int, float], hub: str | No
             "scc": calc.SCC_SURCHARGE, "bonus": fac["cost"], "structure": fac["structure"], "hub": fac["hub"]}
 
 
+def copy_fee_per_run(db: Session, item_id: int, hub: str | None = None) -> float:
+    """What one run of a copy costs to make from its original: the copy job's fee, charged
+    the way an invention job's is (see job_fee) with the system's copying index: 2% of the
+    item's estimated value, times (the index, less what the structure and its rigs take off,
+    plus the facility tax and the SCC surcharge). 0 when the item's value is not known."""
+    from app.services import research_cost
+    rec = mfg.recipes(db).get(item_id)
+    if rec is None:
+        return 0.0
+    value = calc.eiv(rec.materials, 1, mfg.adjusted_prices(db, set(rec.materials)))
+    fac = research_cost.facility(db, hub)
+    index = mfg.cost_index(db, fac["system_id"], "copying")[0] if fac["system_id"] else 0.0
+    return value * 0.02 * (index * (1 - fac["cost"] / 100) + (fac["tax"] + calc.SCC_SURCHARGE) / 100)
+
+
+def t1_copy_fee(db: Session, t1_bp: int, hub: str | None = None) -> float:
+    """The Tech I copy run an invention attempt uses up, priced at its copy job's fee."""
+    item = db.scalar(select(SdeProduct.type_id).where(SdeProduct.blueprint_type_id == t1_bp,
+                                                      SdeProduct.activity == "manufacturing"))
+    return copy_fee_per_run(db, item, hub) if item else 0.0
+
+
+def own_copy_costs(db: Session, wanted: dict[int, int]) -> dict[int, float]:
+    """{item: ISK a run} for the items in `wanted` ({item: its blueprint}) whose original you
+    hold: a copy made from it costs its copy job's fee a run. Items whose fee cannot be
+    worked out are left out."""
+    if not wanted:
+        return {}
+    held = set(db.scalars(select(Blueprint.type_id).where(Blueprint.type_id.in_(set(wanted.values())),
+                                                          Blueprint.quantity == -1)))
+    out = {}
+    for item, bp in wanted.items():
+        if bp in held:
+            fee = copy_fee_per_run(db, item)
+            if fee > 0:
+                out[item] = fee
+    return out
+
+
 @dataclass
 class Option:
     id: int | None
@@ -295,7 +334,8 @@ def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int
     tgt = next((t for t in rt.targets if t.blueprint_id == target_bp), rt.targets[0])
     sk = skills_for(db, rt, char_id, manual)
     decs = decryptors(db)
-    t1_cost = DEFAULTS["t1_bpc_cost"] if t1_cost is None else t1_cost
+    # The Tech I copy run each attempt uses up: its copy job's fee, unless a cost is given.
+    t1_cost = (t1_copy_fee(db, t1_bp, hub) or DEFAULTS["t1_bpc_cost"]) if t1_cost is None else t1_cost
     rec = mfg.recipes(db).get(tgt.item_id)
     ids = set(rt.datacores) | {d.type_id for d in decs} | set(rec.materials if rec else ())
     price = input_prices(db, ids, basis)
@@ -320,7 +360,7 @@ def evaluate(db: Session, t1_bp: int, target_bp: int | None = None, char_id: int
     names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(set(rt.datacores))))}
     owned = _owned(db, t1_bp)
     steps = [
-        {"n": 1, "label": "T1 BPC", "value": f"{rt.name}", "note": owned},
+        {"n": 1, "label": "T1 BPC", "value": f"{rt.name}", "note": owned, "isk": t1_cost},
         {"n": 2, "label": "Datacores", "value": ", ".join(f"{q}× {names.get(t, t)}" for t, q in rt.datacores.items()),
          "isk": dcost},
         {"n": 3, "label": "Decryptor", "value": chosen.name, "isk": chosen.price},
