@@ -203,9 +203,9 @@ def says(t: dict) -> dict:
     if more:
         sp = t.get("spare") or {}                    # the tree's tile: {how, isk}; the model's: how, with spare_isk beside it
         how, got = (sp.get("how"), sp.get("isk")) if isinstance(sp, dict) else (sp, t.get("spare_isk"))
-        rows.append(["Spare", f"{more:,}", {"jbv": f"sold at JBV · {fmt_isk(got or 0)}", "jsv": f"sold at JSV · {fmt_isk(got or 0)}",
-                                            "fountain": f"sold in Fountain · {fmt_isk(got or 0)}"}
-                     .get(how, "made on top, kept as stock")])
+        sold = {"jbv": f"sold at JBV · {fmt_isk(got or 0)}", "jsv": f"sold at JSV · {fmt_isk(got or 0)}",
+                "fountain": f"sold in Fountain · {fmt_isk(got or 0)}"}.get(how)
+        rows.append(["Spare", f"{more:,}", sold, "note-pos"] if sold else ["Spare", f"{more:,}", "made on top, kept as stock"])
     if covered:
         rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],

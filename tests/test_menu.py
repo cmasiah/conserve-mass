@@ -11,16 +11,24 @@ def _menu(page: str) -> list[tuple[str, str, bool]]:
         r'<a href="([^"]+)" class="nav-item( active)?"[^>]*>.*?<span class="nav-label">([^<]+)</span>', nav, re.S)]
 
 
-def test_the_menu_has_fifteen_entries_and_the_folded_pages_are_tabs(client, seeded):
+def test_the_menu_has_fourteen_entries_and_the_folded_pages_are_tabs(client, seeded):
     """Materials, Ships and Blueprints are tabs of Assets; Logs and Notifications are tabs of
     System; the Industry Overview is part of Home. The four groups keep their names, and every
     folded page still answers at its own address with its menu entry lit."""
     page = client.get("/").text
     menu = _menu(page)
     assert [label for _h, label, _a in menu] == [
-        "Home", "Command Center", "Contracts", "Jump Planner", "Discord", "Cherry Orchard", "Assets",
+        "Home", "Command Center", "Contracts", "Discord", "Cherry Orchard", "Assets",
         "Slots &amp; Jobs", "Build", "Invention", "Market", "Wallet", "Planets", "Characters", "System"]
     assert [m for m in menu if m[2]] == [("/", "Home", True)]
+    # The Jump Planner is a tab of Command Center (its menu entry stays lit there); Route study is inside Setup.
+    jump = client.get("/jump").text
+    assert [m[:2] for m in _menu(jump) if m[2]] == [("/hauling-v2", "Command Center")]
+    strip = jump.split('class="ore-seg hv-modes"')[1].split("</nav>")[0]
+    assert 'href="/jump" aria-pressed="true">Jump Planner' in strip and "Route study" not in strip
+    assert 'href="/hauling-v2/study">Route study' in client.get("/hauling-v2/setup").text
+    study = client.get("/hauling-v2/study").text
+    assert 'href="/hauling-v2/setup" aria-pressed="true">Setup' in study and 'href="/hauling-v2/study" aria-pressed="true">Route study' in study
     for group in ("Services", "Assets", "Industry", "Admin"):
         assert f">{group}<" in page.split('<nav id="side-nav">')[1].split("</nav>")[0], group
 

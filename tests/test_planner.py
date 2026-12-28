@@ -924,7 +924,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.spare_sold == [{"type_id": PART, "units": 10, "how": "jbv", "each": jbv, "isk": 10 * jbv}]
     assert res.profit == pytest.approx(res.sell_net + 10 * jbv - res.total_before)
     assert planner.ladder(res, data)["sale"] == pytest.approx(res.sell_gross + 10 * jbv)
-    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}"] in tile["card"] and tile["spare"] == "jbv"
+    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}", "note-pos"] in tile["card"] and tile["spare"] == "jbv"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
     kept, _ = now()
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
@@ -942,7 +942,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search capable pilots" in js
     assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
     js = Path("app/web/static/plan.js").read_text()
-    assert "How many" in js and "pn-make-q" in js and "{ make: mk.value }" in js
+    assert "Quantity" in js and "Job Requirement: " in js and "pn-make-q" in js and "{ make: mk.value }" in js
     # Under what the build needs: nothing changes. Cleared: back to the need.
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "15"})
     res, _ = now()

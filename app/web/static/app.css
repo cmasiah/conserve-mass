@@ -897,3 +897,11 @@ a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinit
 .ore-login .login-card .btn.primary { background: rgba(245, 158, 11, .12); color: #f59e0b; border: 1px solid #f59e0b; border-radius: 2px;
   font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; padding: .55rem 1.1rem; }
 .ore-login .login-card .btn.primary:hover { background: rgba(245, 158, 11, .22); filter: none; box-shadow: none; }
+
+/* The tabs of a section (Assets, System) in the same segment look as the Build page's tabs. */
+.sec-tabs { display: inline-flex; gap: 0; border: 1px solid #272a30; border-radius: 2px; background: #0b0c0e; overflow: hidden; }
+.sec-tabs a { padding: .32rem .7rem; color: #e4e4e7; font: 600 .8rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  border: 0; border-left: 1px solid #272a30; border-radius: 0; margin: 0; }
+.sec-tabs a:first-child { border-left: 0; }
+.sec-tabs a:hover { color: #f59e0b; }
+.sec-tabs a[aria-current="page"] { background: #f59e0b; color: #0b0c0e; border-bottom-color: transparent; }

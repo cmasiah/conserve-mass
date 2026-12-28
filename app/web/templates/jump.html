@@ -11,6 +11,7 @@
   <header class="ore-head">
     <h1>Jump Planner</h1>
     <span class="ore-sub">Any jump ship the corp can fly</span>
+    {% set page = 'jump' %}{% include "partials/hv2_nav.html" %}
   </header>
 
   {% if not status.systems or status.state == 'running' %}

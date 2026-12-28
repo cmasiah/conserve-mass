@@ -245,7 +245,7 @@
         if (!buying) {
           // How many: make more of this part than the build needs, in the same job; the rest is sold or kept
           const own = t.qty - (t.more || 0);
-          h += '<div class="pn-menu-l">How many</div>' + opt('What the build needs · ' + n(own), !t.more, [step, { make: '' }]);
+          h += '<div class="pn-menu-l">Quantity</div>' + opt('Job Requirement: ' + n(own), !t.more, [step, { make: '' }], 'default');
           h += `<div class="pn-make"><span>Make</span><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="${own + 1}+" aria-label="How many to make in all"><span>in all</span><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
           if (t.more) {
             // The extra units are made to be sold: say at what price, so the profit counts them

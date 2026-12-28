@@ -33,7 +33,7 @@ def test_the_summary_finds_the_spread_and_the_outliers_and_the_page_shows_them(c
     assert sum(n for _b, n in sm["buckets"]) == sm["n"] and sm["losing"] == 0
     page = client.get("/hauling-v2/study").text
     assert "Highest 10%" in page and "Lowest 10%" in page and "Class 4" in page and "Add their quote" in page
-    assert 'href="/hauling-v2/study"' in client.get("/hauling-v2").text
+    assert 'href="/hauling-v2/study"' in client.get("/hauling-v2/setup").text          # Route study is a part of Setup
     csv = client.get("/hauling-v2/study.csv").text.splitlines()
     assert csv[0].startswith("pickup,drop,ly,load class") and len(csv) == len(route_study.result(db)["rows"]) + 1
     form = client.get("/hauling-v2/setup?frm=A&to=C-N4OD&m3=330000").text

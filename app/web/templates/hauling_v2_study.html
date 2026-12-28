@@ -27,8 +27,13 @@
   <header class="ore-head">
     <h1>Route study</h1>
     <span class="ore-sub">every Fountain route · your engine vs the competitor</span>
-    {% include "partials/hv2_nav.html" %}
+    {% set page = 'study' %}{% include "partials/hv2_nav.html" %}
   </header>
+  {#- Route study is a part of Setup: the same strip of sections, with this one lit. -#}
+  <nav class="ore-presets hv-setup-tabs" aria-label="Sections">
+    {% for id, label in (('fleet', 'Fleet'), ('pricing', 'Pricing'), ('map', 'Map')) %}<a class="ore-preset small" href="/hauling-v2/setup#{{ id }}">{{ label }}</a>{% endfor %}
+    <a class="ore-preset small" href="/hauling-v2/study" aria-pressed="true">Route study</a>
+  </nav>
 
   <section class="ore-panel" id="run">
     <div class="hv-row">

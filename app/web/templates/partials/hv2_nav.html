@@ -1,5 +1,7 @@
-<nav class="hv-modes" aria-label="Hauling v2">
-  {% for key, href, label in (('board', '/hauling-v2', 'Board'), ('quote', '/hauling-v2?mode=quote', 'Quote & Simulate'), ('ledger', '/hauling-v2/ledger', 'Ledger'), ('study', '/hauling-v2/study', 'Route study'), ('setup', '/hauling-v2/setup', 'Setup')) %}
-  <a class="ore-preset small" href="{{ href }}" aria-pressed="{{ 'true' if page == key else 'false' }}">{{ label }}</a>
+{#- Command Center's pages as one strip, in the Build page's segment look. The Jump Planner is one of
+    them; Route study lives inside Setup (it lights Setup here). -#}
+<nav class="ore-seg hv-modes" aria-label="Command Center">
+  {% for key, href, label in (('board', '/hauling-v2', 'Board'), ('quote', '/hauling-v2?mode=quote', 'Quote & Simulate'), ('jump', '/jump', 'Jump Planner'), ('ledger', '/hauling-v2/ledger', 'Ledger'), ('setup', '/hauling-v2/setup', 'Setup')) %}
+  <a class="ore-seg-b" href="{{ href }}" aria-pressed="{{ 'true' if page == key or (key == 'setup' and page == 'study') else 'false' }}">{{ label }}</a>
   {% endfor %}
 </nav>

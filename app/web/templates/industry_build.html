@@ -42,7 +42,7 @@
 {% include "partials/build/switcher.html" %}
 {% include "partials/build/plan_verdict.html" %}
 
-{{ track(steps, status, todo, ns.next, step) }}
+{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}) }}
 {#- What to do on this step, in order: a few words each, and only what applies to this build. -#}
 {% set has_fountain = gate.shop | selectattr('key', 'equalto', 'fountain') | list | length %}
 {% set jf_n = (gate.hauls + gate.later) | selectattr('leg') | list | length %}

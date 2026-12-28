@@ -14,6 +14,7 @@
   <nav class="ore-presets hv-setup-tabs" data-tabs aria-label="Sections">
     {% for id, label in (('fleet', 'Fleet'), ('pricing', 'Pricing'), ('map', 'Map')) %}
     <button type="button" class="ore-preset small" data-tab="{{ id }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>{% endfor %}
+    <a class="ore-preset small" href="/hauling-v2/study">Route study</a>
   </nav>
 
 
