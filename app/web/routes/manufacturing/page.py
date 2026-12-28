@@ -19,7 +19,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 import asyncio
-import json
 from fastapi import APIRouter
 from app.web.routes.manufacturing._common import PRICE_MAX_AGE, _fetch_once, _refresh_prices, fetch_home_orders, fetching
 from app.web.routes.manufacturing.money import _money, _money_market, _money_production, _price_ctx, _price_list, _shop_sections, _small_jobs
@@ -100,7 +99,6 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
                                       .order_by(MfgProject.updated_at.desc())))
     ctx["stockpiles"] = supply.stockpiles(db)
     ctx["stock_choice"] = supply.stock_choice(data)
-    from app.models import MfgTask
     if supply.close_arrived_tasks(db):
         db.flush()
     stale: set[int] = set()
@@ -245,7 +243,6 @@ def _page(loop: asyncio.AbstractEventLoop, request: Request, tab: str, db: Sessi
     if data["rows"] and st.get("blueprints") and ctx.get("res") is not None and deep:
         _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
     if data["rows"] and ctx.get("res") is not None:
-        from app.services import market as market_svc
         fetch_home_orders(loop, db, ctx["res"], s)
     lap("fetches")
     return render(request, "manufacturing.html", **ctx)

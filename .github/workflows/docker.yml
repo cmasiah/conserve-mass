@@ -10,6 +10,8 @@
 # "audit" job looks the pinned releases up in the advisory database: a red mark there means
 # a library needs a newer release (raise it in requirements.txt and write the lock again).
 # It stands beside the build and does not stop it.
+# The "lint" job looks for faults a linter can see (a name that does not exist, an import
+# nothing uses). It also stands beside the build.
 #
 # Version numbers: APP_VERSION in app/config.py is set by hand only for a release
 # (e.g. 0.7.0). Every merge into beta after that is the next number automatically:
@@ -54,6 +56,23 @@ jobs:
           pip install --no-index -r requirements.txt      # the lock must cover every line of the list
           pip install pytest pytest-xdist
           pytest -q -n auto      # one worker per CPU; each gets its own database (tests/conftest.py)
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Real faults only: names that do not exist, imports and variables nothing uses, files
+      # that do not parse. Style is not judged. The tests are left out: they import their
+      # fixtures by name, which reads as "imported twice" to a linter.
+      - name: Faults a linter can see
+        run: |
+          pip install ruff==0.17.8
+          ruff check app migrations scripts --select F,E9
 
   audit:
     runs-on: ubuntu-latest

@@ -281,11 +281,11 @@ def _plan_shuttle(planner: Planner, ends: tuple[int, int], payload: tuple[dict, 
     alone_small = planner.bulk([small], small_hub, hulls=hulls, return_home=True)
     total, base = plan.isk, min(plan.isk, alone_big.isk)
     plan.job_fuel = {}
-    for stop, fuel in ((big, base), (small, total - base)):
+    for stop, burnt in ((big, base), (small, total - base)):
         shares = stop.shares()
         whole = sum(shares.values()) or 1.0
         for ref, m3 in shares.items():
-            plan.job_fuel[ref] = plan.job_fuel.get(ref, 0.0) + fuel * m3 / whole
+            plan.job_fuel[ref] = plan.job_fuel.get(ref, 0.0) + burnt * m3 / whole
     plan.separate_isk = alone_big.isk + alone_small.isk
     plan.pair = {"big": [r for r, _m in big.shares().items()], "small": [r for r, _m in small.shares().items()],
                  "big_to": planner.name(big_hub), "small_to": planner.name(small_hub),

@@ -1,7 +1,6 @@
 """Industry › Market (your orders: undercut, days of stock) and Industry › Planets (PI)."""
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from datetime import timedelta
 
@@ -12,10 +11,9 @@ from sqlalchemy.orm import Session
 from app.db import get_db, utcnow
 from app.esi.sso import MORE_SCOPES
 from app.models import (Character, CharacterSkill, Corporation, EntityName, EsiToken, Location,
-                        MapSystem, MarketBest, MarketOrder, PiColony, SdeType, WalletTransaction)
+                        MarketBest, MarketOrder, SdeType, WalletTransaction)
 from app.security import require_user
 from app.services.assets import type_names
-from app.services.charinfo import _dt
 from app.web.templating import render
 
 router = APIRouter(prefix="/industry", dependencies=[Depends(require_user)])

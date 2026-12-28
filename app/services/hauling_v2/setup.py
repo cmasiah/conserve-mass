@@ -355,7 +355,6 @@ def save_served(db: Session, form) -> None:
 
 def _site(db: Session) -> dict:
     """The customer hauling site, for Setup: is it on, how much of a flight its map shows, who signed in."""
-    from sqlalchemy import func
 
     from app.config import get_settings
     from app.models import HaulWebCustomer

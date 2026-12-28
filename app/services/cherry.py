@@ -755,7 +755,6 @@ def save_settings(db: Session, form) -> None:
         _put(db, key, nums)
     if "cat_name" not in form and not form.getlist("cat_name"):
         return
-    old_cats = cats(db)
     item_cat = _get(db, ITEM_CAT_KEY, {})
     new_cats: dict[str, list[str]] = {}
     renamed: dict[str, str] = {}
