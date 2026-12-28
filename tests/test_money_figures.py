@@ -485,6 +485,9 @@ def test_a_plan_is_not_tracked_until_it_is_committed_and_then_stays_on_screen_as
     # the plan says it is a plan, offers Commit on the Plan step, and shows no purchases
     assert "Plan · not tracked" in plan and "Commit build</button>" in plan.split('id="bw-start"')[1].split("</section>")[0]
     assert 'id="bw-bought"' not in buy and "Not committed" in plan.split('id="bw-builds"')[1].split("</div>")[0]
+    # on any step, the "Not committed" chip opens the box that names and commits it
+    assert 'data-open-dialog="bw-commit-dlg"' in buy and 'id="bw-commit-dlg"' in buy
+    assert 'action="/industry/planner/start"' in buy.split('id="bw-commit-dlg"')[1].split("</dialog>")[0]
     seeded.expire_all()
     before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert before.plan.buy[TRIT] == need - 1500

@@ -1413,8 +1413,10 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
         return {p.name: mfg.project_data(p) for p in seeded.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False)))}
     d = drawer()
     assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
-    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "List not saved" in d
-    assert 'data-keep="bw-projects"' in d                       # the drawer stays open across the save
+    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "the list is not saved" in d
+    # Projects is a pop-up now, opened from the builds bar on every step; it comes back open after a save
+    assert 'data-open-dialog="bw-projects-dlg"' in client.get("/industry/build/buy").text
+    assert "bw-pj-open" in Path("app/web/static/build-projects.js").read_text()
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Winter Order"})
     d = drawer()
     assert "Saved as Winter Order" in d and "List not saved" not in d and "List changed" not in d and "1 saved" in d
@@ -1426,7 +1428,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     # The list changes: the drawer says so and offers to put the list into the project.
     client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Winter Order" in d and "List changed" in d and "Update Winter Order</button>" in d
+    assert "Changed since Winter Order" in d and "the list has changed" in d and "Update Winter Order</button>" in d
     assert "On the list · changed" in d and "Open again</button>" in d
     assert [r["type_id"] for r in saved()["Winter Order"]["rows"]] == [HULL]
     page = client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "project_id": str(pid)},

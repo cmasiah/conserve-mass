@@ -23,7 +23,6 @@
   {{ add_form() }}
   {{ build_list() }}
 </div>
-{% include "partials/build/projects.html" %}
 {% include "partials/build/started.html" %}
 {% include "partials/build/past.html" %}
 {% else %}
@@ -61,8 +60,7 @@
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}
-  {% include "partials/build/projects.html" %}
-  {% include "partials/build/plan_stock.html" %}
+    {% include "partials/build/plan_stock.html" %}
   {% include "partials/build/plan_tree.html" %}
   {% include "partials/build/where.html" %}
   {% if buy_list or data.buy %}
