@@ -912,9 +912,9 @@ def project_data(row: MfgProject) -> dict:
     return d
 
 
-# How parts made on top of the need are sold: to a corp mate at Jita buy, on the market like
-# a product (best of Fountain or Jita, after fees), or not at all (kept as stock).
-SPARE_SELL = ("jbv", "market", "keep")
+# How parts made on top of the need are sold: at Jita buy, at Jita sell, in the Fountain market
+# (one tick under its cheapest sell, less your Fountain fees), or not at all (kept as stock).
+SPARE_SELL = ("jbv", "jsv", "fountain", "keep")
 
 # Kept with a list, but no part of what it builds: the committed build it shows (planner.own).
 LIST_MARKS = ("build_id", "began")
@@ -1393,7 +1393,7 @@ def _compute(db: Session, data: dict) -> Result:
         fgroups = supply.groups_for(db, finals)
         target = next(h.system_id for h in hub_systems(db) if h.system_id in super_ids)
         for t in finals:
-            if fgroups.get(t) in SUPER_GROUPS and str(t) not in (data.get("build_in") or {}):
+            if fgroups.get(t) in SUPER_GROUPS:        # always: a super or a titan cannot be built anywhere else
                 build_in[t] = target
     # Window build: the items picked run in the window hub (a planning-only hub included).
     win = window_of(data)
@@ -1602,18 +1602,22 @@ def _compute(db: Session, data: dict) -> Result:
     sell = supply.sell_prices(db, products, s, dict(units))
     gross = sum(n * (sell[t]["gross"] or 0) for t, n in units.items())
     # Parts made on top of what the build needs ("How many"): they are made to be sold, so
-    # they bring something in. How each is sold is your choice on its tile: to a corp mate at
-    # Jita buy (the default), on the market like a product, or kept as stock (counts nothing).
+    # they bring something in. At what price is your choice on the tile: Jita buy (the default),
+    # Jita sell, the Fountain market, or not sold (kept as stock: counts nothing).
     spare_how = {int(t): str(v) for t, v in (data.get("spare_sell") or {}).items()}
     spare_units = {int(t): int(n) for t, n in (before.more or {}).items() if n > 0}
     spare_sold: list[dict] = []
     if spare_units:
-        on_market = {t for t in spare_units if spare_how.get(t) == "market"}
-        mk = supply.sell_prices(db, on_market, s, {t: spare_units[t] for t in on_market}) if on_market else {}
-        jbv = {m.type_id: float(m.jita_buy or 0) for m in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(set(spare_units))))}
+        home = {t for t in spare_units if spare_how.get(t) == "fountain"}
+        mk = (supply.sell_prices(db, home, {**s, "sale_channels": {str(t): "fountain" for t in home}}, {t: spare_units[t] for t in home})
+              if home else {})
+        jita = {m.type_id: m for m in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(set(spare_units))))}
         for t, n in spare_units.items():
             how = spare_how.get(t) if spare_how.get(t) in SPARE_SELL else "jbv"
-            each = jbv.get(t, 0.0) if how == "jbv" else float((mk.get(t) or {}).get("net") or 0) if how == "market" else 0.0
+            each = (float(getattr(jita.get(t), "jita_buy", 0) or 0) if how == "jbv"
+                    else float(getattr(jita.get(t), "jita_sell", 0) or 0) if how == "jsv"
+                    else float((((mk.get(t) or {}).get("options") or {}).get("fountain") or {}).get("net") or 0) if how == "fountain"
+                    else 0.0)
             spare_sold.append({"type_id": t, "units": n, "how": how, "each": each, "isk": n * each})
     net = sum(n * (sell[t]["net"] or 0) for t, n in units.items())
 
@@ -1875,8 +1879,8 @@ def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | No
         per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
         opts = []
         for h in hubs:
-            if h.name in (s.get("super_hubs") or []) and not is_super(db, st.type_id):
-                continue                # the alliance's super hub is only for supers and titans
+            if (h.name in (s.get("super_hubs") or [])) != is_super(db, st.type_id):
+                continue                # the alliance's super hub is only for supers and titans, and they for it
             fac = facility(db, h, st.recipe.activity, st.recipe.family)
             fee = calc.job_fee(st.eiv, fac).total
             mod = calc.material_modifier(st.recipe.activity, st.me, fac)

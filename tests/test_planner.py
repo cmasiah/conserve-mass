@@ -924,16 +924,22 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.spare_sold == [{"type_id": PART, "units": 10, "how": "jbv", "each": jbv, "isk": 10 * jbv}]
     assert res.profit == pytest.approx(res.sell_net + 10 * jbv - res.total_before)
     assert planner.ladder(res, data)["sale"] == pytest.approx(res.sell_gross + 10 * jbv)
-    assert ["Spare", "10", f"sold at Jita buy · {fmt_isk(10 * jbv)}"] in tile["card"] and tile["spare"] == "jbv"
+    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}"] in tile["card"] and tile["spare"] == "jbv"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
     kept, _ = now()
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
     page = client.get("/industry/planner/plan").text
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
     assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["spare"] == "keep"
-    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "market"})
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "jsv"})
     sold, _ = now()
-    assert sold.spare_sold[0]["how"] == "market" and sold.spare_sale > 0
+    jsv = float(seeded.get(MarketPrice, PART).jita_sell)
+    assert sold.spare_sold[0]["how"] == "jsv" and sold.spare_sale == pytest.approx(10 * jsv) and jsv > jbv
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "fountain"})
+    sold, _ = now()
+    assert sold.spare_sold[0]["how"] == "fountain" and 0 < sold.spare_sale < 10 * jsv        # a tick under the cheapest sell, less fees
+    js = Path("app/web/static/plan.js").read_text()
+    assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search capable pilots" in js
     assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
     js = Path("app/web/static/plan.js").read_text()
     assert "How many" in js and "pn-make-q" in js and "{ make: mk.value }" in js
