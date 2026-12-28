@@ -13,12 +13,13 @@ import copy
 import json
 import re
 from collections import defaultdict
+from datetime import timedelta
 
-from sqlalchemy import event, func, or_, select
+from sqlalchemy import delete, event, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import CherryBox, CherryItem, SdeProduct, SdeType, Setting
+from app.models import CherryBox, CherryItem, CherryPaste, SdeProduct, SdeType, Setting
 
 CATS_KEY = "cherry:cats"                # {category: [keywords]}
 ITEM_CAT_KEY = "cherry:itemcat"         # {type_id: category}
@@ -796,3 +797,67 @@ def category_items(db: Session) -> dict[str, list[str]]:
     for t, c in item_cat.items():
         out[c].append(names.get(int(t), f"Type {t}"))
     return {c: sorted(v) for c, v in out.items()}
+
+
+# ------------------------------------------------------------------ what pastes changed
+
+PASTE_LOG_KEEP = 2000          # entries kept; the oldest go first
+
+
+def held(box: CherryBox) -> dict:
+    """{(type, kind): units} a container holds now."""
+    return {(i.type_id, i.kind): int(i.quantity or 0) for i in box.items}
+
+
+def paste_change(db: Session, was: dict, now: dict) -> dict:
+    """What a paste changed in a container: item types that are new, gone, or hold more or
+    fewer units than before, each with its units, for the note on the row and the log.
+    {parts: [[words, tone]], lines: [[change, item, note]], units_in, units_out, text}."""
+    names = type_names(db, {t for t, _k in set(was) | set(now)})
+
+    def name(k):
+        return names.get(k[0], str(k[0])) + (" (original)" if k[1] == "bpo" else "")
+    new = [k for k in now if k not in was]
+    gone = [k for k in was if k not in now]
+    more = [k for k in now if k in was and now[k] > was[k]]
+    fewer = [k for k in now if k in was and now[k] < was[k]]
+    groups = (("new", "up", new, sum(now[k] for k in new)), ("gone", "down", gone, -sum(was[k] for k in gone)),
+              ("more", "up", more, sum(now[k] - was[k] for k in more)), ("fewer", "down", fewer, sum(now[k] - was[k] for k in fewer)))
+    parts = [[f"{len(ks)} {word} {units:+,}".replace("-", "−"), tone] for word, tone, ks, units in groups if ks]
+    lines = sorted(([f"+{now[k]:,}", name(k), "new"] for k in new), key=lambda r: r[1]) \
+        + sorted(([f"−{was[k]:,}", name(k), "gone"] for k in gone), key=lambda r: r[1]) \
+        + sorted(([f"{now[k] - was[k]:+,}".replace("-", "−"), name(k), f"{was[k]:,} → {now[k]:,}"] for k in more + fewer),
+                 key=lambda r: r[1])
+    return {"parts": parts or [["No change", "same"]], "lines": lines, "text": " · ".join(p[0] for p in parts) or "No change",
+            "units_in": sum(u for _w, _t, _k, u in groups if u > 0), "units_out": -sum(u for _w, _t, _k, u in groups if u < 0)}
+
+
+def log_paste(db: Session, box: CherryBox, change: dict, who: str = "") -> None:
+    """Keep a paste that changed something (one that changed nothing isn't news)."""
+    if not change["lines"]:
+        return
+    db.add(CherryPaste(box_name=box.name, who=(who or "")[:100], units_in=change["units_in"], units_out=change["units_out"],
+                       summary=json.dumps(change["parts"]), lines=json.dumps(change["lines"])))
+    db.flush()
+    old = db.scalars(select(CherryPaste.id).order_by(CherryPaste.id.desc()).offset(PASTE_LOG_KEEP).limit(1)).first()
+    if old is not None:
+        db.execute(delete(CherryPaste).where(CherryPaste.id <= old))
+
+
+def paste_log(db: Session, limit: int = 300) -> dict:
+    """The log, newest first, and the bigger picture: units in, out and net over the last
+    day, week, thirty days and everything kept."""
+    now = utcnow()
+    rows = list(db.scalars(select(CherryPaste).order_by(CherryPaste.at.desc(), CherryPaste.id.desc())))
+    spans = []
+    for label, days in (("24 hours", 1), ("7 days", 7), ("30 days", 30), ("All kept", None)):
+        got = [r for r in rows if days is None or r.at >= now - timedelta(days=days)]
+        spans.append({"label": label, "n": len(got), "in": sum(r.units_in for r in got), "out": sum(r.units_out for r in got),
+                      "net": sum(r.units_in - r.units_out for r in got)})
+    out = []
+    for r in rows[:limit]:
+        lines = json.loads(r.lines or "[]")
+        out.append({"at": r.at, "box": r.box_name, "who": r.who, "in": r.units_in, "out": r.units_out, "net": r.units_in - r.units_out,
+                    "parts": json.loads(r.summary or "[]"), "tip": [[ln[1], ln[0], ln[2]] for ln in lines[:14]], "rest": max(0, len(lines) - 14),
+                    "find": " ".join([r.box_name, r.who] + [ln[1] for ln in lines]).lower()})
+    return {"rows": out, "spans": spans, "total": len(rows)}

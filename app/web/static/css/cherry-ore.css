@@ -535,7 +535,19 @@
 /* Empty it: .danger keeps it out of the shared blue hover; it looks like its neighbours until hovered, then red. */
 .ore-hud .ore-preset.ch-empty-it { border-radius: 2px; color: var(--bone); transition: background .16s ease, border-color .16s ease, color .16s ease; }
 .ore-hud .ore-preset.ch-empty-it:hover, .ore-hud .ore-preset.ch-empty-it:focus-visible { border-color: var(--red); color: var(--red); background: rgba(239, 68, 68, .1); }
-/* What the last paste changed in a container: beside its item types for a short while. */
-.ore-hud .ch-pill-diff { margin-right: .4rem; border-color: var(--green, #10b981); color: var(--green, #10b981); font-size: .72rem; white-space: nowrap; cursor: default; transition: opacity .5s; }
+/* What a paste changed in a container: beside its item types for a short while, and in the paste log. */
+.ore-hud .ch-diff { display: inline-flex; gap: .3rem; margin-right: .5rem; vertical-align: middle; cursor: default; transition: opacity .5s; }
+.ore-hud .ch-diff.is-going { opacity: 0; }
+.ore-hud .ch-pill-diff { font-size: .72rem; font-style: normal; white-space: nowrap; padding: .1rem .45rem; }
+.ore-hud .ch-pill-diff.is-up { border-color: var(--green, #10b981); color: var(--green, #10b981); }
+.ore-hud .ch-pill-diff.is-down { border-color: var(--red, #ef4444); color: var(--red, #ef4444); }
 .ore-hud .ch-pill-diff.is-same { border-color: currentColor; color: inherit; opacity: .6; }
-.ore-hud .ch-pill-diff.is-going { opacity: 0; }
+.ore-hud .ch-dlg.ch-dlg-log { max-width: min(1100px, 94vw); width: 1100px; }
+.ore-hud .ch-dlg-log .is-up { color: var(--green, #10b981); font-style: normal; }
+.ore-hud .ch-dlg-log .is-down { color: var(--red, #ef4444); font-style: normal; }
+.ore-hud .ch-log-spans { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin: .2rem 0 .8rem; }
+.ore-hud .ch-log-span { display: grid; gap: .15rem; padding: .55rem .7rem; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 2px; }
+.ore-hud .ch-log-span b { font-size: 1.25rem; }
+.ore-hud .ch-log-span > span.num { font-size: .8rem; }
+.ore-hud .ch-log-scroll { max-height: 56vh; overflow-y: auto; margin-top: .6rem; }
+.ore-hud .ch-log-t .ch-diff { flex-wrap: wrap; margin: 0; }
