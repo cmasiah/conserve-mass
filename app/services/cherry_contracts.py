@@ -372,7 +372,7 @@ async def _from_corp() -> int:
     """Contracts the tracked character made to your corporation (copies handed to yourself,
     say) are also in the corp's own contract list: take them from there, reading their items
     with the corp's login, so they count even without the character's contracts allowed."""
-    from app.models import Contract, ContractItem
+    from app.models import Contract
     from app.services import bulk, corps
     with session_scope() as db:
         char, home = tracked(db), corps.home_corp(db)

@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import session_scope, utcnow
-from app.models import Character, HaulCustomerDM, HaulDiscordUser, HaulGroupMember
+from app.models import Character, HaulCustomerDM, HaulDiscordUser
 
 log = logging.getLogger(__name__)
 

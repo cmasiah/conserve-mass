@@ -11,7 +11,7 @@ import time
 from app.utils import fmt_isk
 
 KEEP_SECONDS = 45                       # a list built this recently is shown again as it is
-_kept: dict[tuple, tuple[float, dict]] = {}
+_kept: dict[tuple, tuple] = {}             # key -> (when, the list, the tables it rests on, their write count)
 
 
 def _s(n: int) -> str:
@@ -135,17 +135,38 @@ def build(db, ctx: dict, jobs: dict, hauling=None) -> dict:
             "started": len(started), "least": min((b["p"]["pct"] for b in started), default=None)}
 
 
+# What the list rests on besides what building it reads: the hauling figures are worked out
+# before the list is (so their tables are not seen being read), and a build's own inputs.
+RESTS_ON = frozenset({"contracts", "contract_items", "contract_events", "bulk_jobs", "bulk_pickups", "bulk_returns",
+                      "bulk_return_items", "bulk_costs", "orchard_orders", "orchard_order_lines", "orchard_marks",
+                      "orchard_members", "game_notifications", "industry_job_history", "cherry_contracts",
+                      "cherry_contract_items", "cherry_items", "cherry_boxes", "jump_pilots", "customers",
+                      "hv2_customer_groups", "hv2_group_members", "locations", "build_sales"})
+
+
+# Read while the list is built, but only for "synced 3 minutes ago" marks: every sync writes
+# it, and the list is rebuilt within KEEP_SECONDS anyway, so it does not count as a change.
+QUIET = frozenset({"sync_state"})
+
+
 def kept(key: tuple, make) -> dict:
-    """make() at most once every KEEP_SECONDS for this key (the account and the database's
-    write count: any saved change builds the list again at once)."""
+    """make() at most once every KEEP_SECONDS for this key (the account). The list remembers
+    the tables it was built from: a saved change to any of those builds it again at once,
+    while a write somewhere else (a sync mark, a token, a wallet line) leaves it standing."""
+    from app.db import reads, write_generation
+    from app.services import mfg
     now = time.monotonic()
     hit = _kept.get(key)
-    if hit is not None and now - hit[0] < KEEP_SECONDS:
+    if hit is not None and now - hit[0] < KEEP_SECONDS and write_generation(hit[2]) == hit[3]:
         return hit[1]
-    value = make()
-    if len(_kept) > 64:
-        _kept.clear()
-    _kept[key] = (now, value)
+    before = write_generation()
+    with reads() as seen:
+        value = make()
+    tables = (frozenset(seen) - QUIET) | RESTS_ON | mfg.RESTS_ON
+    if write_generation() == before:                 # nothing was written while it was built
+        if len(_kept) > 64:
+            _kept.clear()
+        _kept[key] = (now, value, tables, write_generation(tables))
     return value
 
 

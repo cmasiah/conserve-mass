@@ -151,7 +151,10 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
         ctx["advice"] = mfg.build_or_buy(db, res, data)
         ctx["buy_list"] = _buy_list(db, res, data, ctx.get("slots"), ctx["s"])     # nobody can build it, or usually bought
     if step == "blueprints":
-        ctx["orchard_ask"] = orchard_ask(db)                           # who asks, and where the copies go
+        ctx["orchard_ask"] = orchard_ask(db)
+    if step in ("plan", "blueprints"):   # the copies and invention to run first, and how long they take
+        from app.services import science_plan
+        ctx["science"] = science_plan.plan(db, res)                           # who asks, and where the copies go
     if step == "buy":
         ctx["other_hubs"] = mfg.other_hubs(db, res)                    # from what was last asked for: no fetch here
     if step == "build":

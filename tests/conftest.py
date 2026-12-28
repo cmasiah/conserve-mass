@@ -71,5 +71,7 @@ def _no_esi_pause_left_over():
     needs_you.forget()              # Home's list is kept for a moment: never across tests
     from app.web import templating
     templating.forget_ingame()      # "can anyone take the in-game buttons" is kept for half a minute
+    from app.web.routes import assets as assets_routes
+    assets_routes.forget_lines()    # the Assets page keeps its item list for a minute
     yield
     client.clear_pause()

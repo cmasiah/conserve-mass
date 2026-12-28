@@ -171,6 +171,8 @@ def says(t: dict) -> dict:
       one product's part of it ("To build").
     bar: [stock %, jobs %]: what needs nothing more, then what is being built; the gap is
       exactly what is still to buy or make.
+    part: jobs are running but will not cover the need (something is still to buy or make):
+      the bar's building part takes another colour, so blue always means "this finishes it".
     card: the hover card's rows [[label, value, note], ...]."""
     from app.utils import fmt_isk
     final = t["kind"] == "final"
@@ -203,7 +205,7 @@ def says(t: dict) -> dict:
         rows.append(["Reacted in" if t.get("act") == "reaction" else "Built in", t["at"],
                      "your choice" if t.get("moved") else "automatic"])
     return {"covered": covered, "state": state, "face": amount(qty), "says": whole, "says_part": part,
-            "bar": [round(stock, 2), round(jobs, 2)], "card": rows}
+            "bar": [round(stock, 2), round(jobs, 2)], "part": bool(coming and short), "card": rows}
 
 
 def _still_short(res: mfg.Result) -> dict[int, int]:

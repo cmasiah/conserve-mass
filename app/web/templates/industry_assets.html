@@ -3,14 +3,18 @@
 {% from "partials/sync.html" import sync_now %}
 {% from "partials/clip.html" import copy_button, clip_script, watch_btn, type_icon %}
 {% block title %}Assets · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
-<div class="hud flat">
+<div class="hud flat ore">
 {{ section_tabs('assets', 'assets') }}
 {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') -%}
+{#- A place's link: the place, then the filters that are set (worked out once: a tree of 800
+    places repeats it 800 times). -#}
+{%- set lt = namespace(s='') -%}
+{%- for k, v in (('watched', watched), ('who', who), ('kind', kind), ('skip', skip), ('q', q)) if v -%}{%- set lt.s = lt.s ~ '&' ~ k ~ '=' ~ (v | string | urlencode) -%}{%- endfor -%}
 {%- macro link(site=0, owner='', division='', container=0) -%}
-/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ kind }}&skip={{ skip }}&q={{ q | urlencode }}
+/industry/assets?site={{ site }}{% if owner %}&owner={{ owner }}{% endif %}{% if division %}&division={{ division }}{% endif %}{% if container %}&container={{ container }}{% endif %}{{ lt.s }}
 {%- endmacro %}
 <div class="toolbar">
   <h1 style="margin:0">Assets</h1>
@@ -58,26 +62,34 @@
       {% else %}<div class="small muted">Click ☆ on a place to watch it.</div>{% endif %}
       <div class="small muted ws-key"><span class="star on">★</span> watched · <span class="star inherited">★</span> inside a watched place · <span class="star partial">☆</span> something inside is watched</div>
     </details>
+    {#- One form for every star and one for every pin in the tree: a node carries only what
+        differs (assets.js fills the form in and sends it). A form per node made the tree a
+        third of the page's weight. -#}
+    <form id="watch-go" class="watch-form" method="post" action="/industry/assets/watch" hidden>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind"><input type="hidden" name="target">
+      <input type="hidden" name="owner_id"><input type="hidden" name="division"><input type="hidden" name="label"><input type="hidden" name="back" value="{{ here }}"></form>
+    <form id="pin-go" class="pin-form" method="post" action="/industry/assets/pin" hidden>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system"><input type="hidden" name="back" value="{{ here }}"></form>
+    {% macro star(kind, target, label, watched, owner_id=0, division="", covered_by="", partial=False) -%}
+    {%- if covered_by and not watched -%}<span class="star inherited" data-tip="Counted: {{ covered_by }} is watched">★</span>
+    {%- else -%}<button type="button" class="star {{ 'on' if watched else ('partial' if partial) }}" data-w="{{ kind }}|{{ target }}|{{ owner_id }}|{{ division }}" data-l="{{ label }}" data-tip="{{ 'Stop watching' if watched else ('Part of it is watched. Watch all of it' if partial else 'Watch for stockpiles') }}" aria-pressed="{{ 'true' if watched else 'false' }}">{{ '★' if watched else '☆' }}</button>
+    {%- endif -%}{%- endmacro %}
     <div id="places-tree" class="places-tree">
     {% for s in tree %}
       <section class="place-sys {{ 'pinned' if s.pinned }}" data-sys="{{ s.name }}" data-text="{{ s.name | lower }}">
         <div class="sys-head prow {{ 'watched' if s.watched }}">
-          <span class="pstar">{% if s.system_id %}{{ watch_btn(csrf, 'system', s.system_id, s.name ~ ' (whole system)', s.watched, here, partial=s.partial) }}{% endif %}</span>
+          <span class="pstar">{% if s.system_id %}{{ star('system', s.system_id, s.name ~ ' (whole system)', s.watched, partial=s.partial) }}{% endif %}</span>
           <button type="button" class="sys-toggle" aria-expanded="true">
             <svg class="fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
             <span class="fold-title" {{ tc(s.name, [['Stacks', s.count, ''], ['Structures', s.sites | length, ''], ['Watched', 'yes' if s.watched else 'no', ''], ['Pinned', 'yes' if s.pinned else 'no', '']]) }}>{{ s.name }}</span><span class="pill small">{{ s.count }}</span>
           </button>
-          <form class="inline pin-form" method="post" action="/industry/assets/pin">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system" value="{{ s.name }}">
-            <input type="hidden" name="back" value="{{ here }}">
-            <button class="pin {{ 'on' if s.pinned }}" data-tip="{{ 'Unpin' if s.pinned else 'Pin to the top' }}: {{ s.name }}" aria-pressed="{{ 'true' if s.pinned else 'false' }}">📌</button>
-          </form>
+          <button type="button" class="pin {{ 'on' if s.pinned }}" data-pin="{{ s.name }}" data-tip="{{ 'Unpin' if s.pinned else 'Pin to the top' }}" aria-pressed="{{ 'true' if s.pinned else 'false' }}">📌</button>
         </div>
         <div class="sys-body">
         {% for st in s.sites %}{% set st_cov = s.name if s.watched else '' %}
           <details class="place-site" data-site="{{ st.id }}" data-text="{{ st.name | lower }}" {{ 'open' if st.id == site else '' }}>
             <summary class="prow {{ 'watched' if st.watched else ('covered' if st_cov) }}">
-              <span class="pstar">{{ watch_btn(csrf, 'site', st.id, st.name, st.watched, here, covered_by=st_cov, partial=st.partial) }}</span>
+              <span class="pstar">{{ star('site', st.id, st.name, st.watched, covered_by=st_cov, partial=st.partial) }}</span>
               {% if st.owners %}<span class="tl tl-site" aria-hidden="true"></span>{% endif %}
               <span class="pchev" aria-hidden="true"></span>
               <a href="{{ link(site=st.id) }}" class="{{ 'sel' if st.id == site and not owner }}">{{ st.name }}</a>
@@ -89,9 +101,9 @@
                 <span class="tl tl-own {{ 'last' if o_last }} {{ 'kids' if o.containers }}" aria-hidden="true"></span>
                 <span class="pstar">
                 {% if o.type == 'corporation' and o.division %}
-                  {{ watch_btn(csrf, 'division', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, o.division, covered_by=o_cov, partial=o.partial) }}
+                  {{ star('division', st.id, st.name ~ ' › ' ~ o.label, o.watched, o.id, o.division, covered_by=o_cov, partial=o.partial) }}
                 {% elif o.type == 'character' %}
-                  {{ watch_btn(csrf, 'personal', st.id, st.name ~ ' › ' ~ o.label, o.watched, here, o.id, covered_by=o_cov, partial=o.partial) }}
+                  {{ star('personal', st.id, st.name ~ ' › ' ~ o.label, o.watched, o.id, covered_by=o_cov, partial=o.partial) }}
                 {% endif %}</span>
                 {#- the star always sits in the same place; the fold chevron comes after it, next to the name -#}
                 {% if o.containers %}<button type="button" class="own-fold" aria-expanded="true" data-tip="Show or hide what's inside ({{ o.containers | length }})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>{% endif %}
@@ -102,7 +114,7 @@
               {% for c in o.containers %}{% set c_cov = o.label if o.watched else o_cov %}
                 <div class="place-cont prow {{ 'watched' if c.watched else ('covered' if c_cov) }}" data-text="{{ c.label | lower }}">
                   <span class="tl tl-cont {{ 'last' if loop.last }} {{ 'up' if not o_last }}" aria-hidden="true"></span>
-                  <span class="pstar">{{ watch_btn(csrf, 'container', c.id, st.name ~ ' › ' ~ c.label, c.watched, here, covered_by=c_cov) }}</span>
+                  <span class="pstar">{{ star('container', c.id, st.name ~ ' › ' ~ c.label, c.watched, covered_by=c_cov) }}</span>
                   <a href="{{ link(site=st.id, owner=o.type ~ ':' ~ o.id, division=o.division, container=c.id) }}"
                      class="{{ 'sel' if container == c.id }}"><img class="cont-icon" src="/img/types/{{ c.type_id }}/icon?size=32" width="16" height="16" alt="" loading="lazy" data-img-broken="remove"> {{ c.label }}</a>
                   <span class="muted small">{{ c.count }}</span>
@@ -176,22 +188,16 @@
       <thead><tr><th data-sort="text">Item</th><th data-sort="num" class="num">Quantity</th>
         <th data-sort="num" class="num">Stacks</th><th data-sort="text">Where</th></tr></thead>
       <tbody>
+      {#- What every row's pop-up address shares: only the filters that are set, worked out once. -#}
+      {%- set pt = namespace(s='') -%}
+      {%- for k, v in (('site', site), ('owner', owner), ('division', division), ('container', container), ('watched', watched), ('who', who)) if v -%}{%- set pt.s = pt.s ~ '&' ~ k ~ '=' ~ (v | string | urlencode) -%}{%- endfor -%}
+      {%- set pop_tail = pt.s ~ '&ships=' ~ ships -%}
       {% for ln in lines %}
-        {% set places = ln.places | dictsort(by='value', reverse=true) %}
-        {% set holders = ln.holders | dictsort(by='value', reverse=true) %}
-        {%- set pop = '/industry/assets/item/%d/window?bpc=%d&site=%s&owner=%s&division=%s&container=%s&watched=%s&who=%s&ships=%s' | format(ln.type_id, 1 if ln.name.endswith(' (Copy)') else 0, site, owner | urlencode, division | urlencode, container, watched, who | urlencode, ships) %}
-        <tr class="is-pop" data-pop="{{ pop }}">
-          {% set rows = [['Quantity', '{:,}'.format(ln.quantity), ''], ['Stacks', ln.stacks, '']] %}
-          {% for p, n in places[:6] %}{% set _ = rows.append(['In' if loop.first else '', p, '{:,}'.format(n)]) %}{% endfor %}
-          {% for h, n in holders[:4] %}{% set _ = rows.append(['Held by' if loop.first else '', h, '{:,}'.format(n)]) %}{% endfor %}
-          <td data-v="{{ ln.name }}" {{ tc(ln.name, rows, ('+ %d more places' | format(places | length - 6)) if places | length > 6 else '') }}>{{ type_icon(ln.type_id, ln.icon) }} <a href="#" class="txt-link">{{ ln.name }}</a></td>
+        <tr class="is-pop" data-pop="/industry/assets/item/{{ ln.type_id }}/window?bpc={{ 1 if ln.name.endswith(' (Copy)') else 0 }}{{ pop_tail }}">
+          <td data-v="{{ ln.name }}" data-tip-head="{{ ln.name }}" data-tip-rows='{{ ln.card }}'{% if ln.note %} data-tip="{{ ln.note }}"{% endif %}>{{ type_icon(ln.type_id, ln.icon) }} <a href="#" class="txt-link">{{ ln.name }}</a></td>
           <td class="num" data-v="{{ ln.quantity }}">{{ '{:,}'.format(ln.quantity) }}</td>
           <td class="num" data-v="{{ ln.stacks }}">{{ ln.stacks }}</td>
-          <td class="small" data-v="{{ places[0][0] if places else '' }}">
-            {% if places | length > 1 %}<span class="tip" tabindex="0"><span class="wn">{{ places[0][0] }}</span> <span class="pill small">+{{ places | length - 1 }}</span>
-              <span class="tip-body tip-left"><span class="tip-head">{{ places | length }} places</span>
-              {% for p, n in places %}<span class="tip-row"><span>{{ p }}</span><span></span><span class="tip-note">{{ '{:,}'.format(n) }}</span></span>{% endfor %}</span></span>
-            {% elif places %}{{ places[0][0] }}{% endif %}</td>
+          <td class="small" data-v="{{ ln.first }}">{% if ln.n_places > 1 %}<span class="wn-more" tabindex="0" data-tip-head="{{ ln.n_places }} places" data-tip-rows='{{ ln.more_card }}'><span class="wn">{{ ln.first }}</span> <span class="pill small">+{{ ln.n_places - 1 }}</span></span>{% else %}{{ ln.first }}{% endif %}</td>
         </tr>
       {% else %}
         <tr><td colspan="4" class="muted">{{ 'No items match.' if total_stacks else 'No assets synced yet.' }}</td></tr>

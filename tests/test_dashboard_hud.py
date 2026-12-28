@@ -39,3 +39,22 @@ def test_hud_pages_follow_the_text_and_hover_rules(client, seeded):
     page = client.get("/").text
     assert "(s)" not in page
 
+
+
+def test_every_old_look_page_wears_the_new_look():
+    """Assets, Materials, Ships, Blueprints, Doctrines and the "linked" page were the last in
+    the glass look. They keep their markup but wear the same skin as Slots & Jobs (.hud.ore):
+    no page is left in the old look, and the skin has no blue left for buttons and fields."""
+    import re
+    from pathlib import Path
+    root = Path("app/web/templates")
+    for name in ("industry_assets", "industry_materials", "industry_ships", "industry_blueprints", "doctrines", "link_done"):
+        src = (root / f"{name}.html").read_text()
+        assert '<div class="hud flat ore' in src, name
+        head = re.search(r"{% block head %}(.*?){% endblock %}", src, re.S).group(1)
+        assert "css/ore.css" in head and head.rstrip().endswith('css/ore-industry.css?v={{ ASSET_V }}">'), name    # the skin last, so it wins
+    bare = [p.name for p in root.rglob("*.html") if re.search(r'class="hud(?: flat)?(?: [a-z-]+)*"', p.read_text())
+            and not re.search(r'class="hud(?: flat)? ore', p.read_text())]
+    assert bare == [], bare
+    skin = Path("app/web/static/css/ore-industry.css").read_text()
+    assert ".hud.ore button.primary" in skin and ".hud.ore select:focus" in skin

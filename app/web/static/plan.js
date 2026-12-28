@@ -82,7 +82,7 @@
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
       <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s">${esc(text)}</span></span>
-      ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs" style="width:${jobs}%"></i></span>`}
+      ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}" style="width:${jobs}%"></i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     return el;
   }

@@ -3,7 +3,6 @@ and role, (The channel messages are tested in test_discord_page.py.)"""
 import asyncio
 
 import discord
-import pytest
 from sqlalchemy import select
 
 from app.config import get_settings

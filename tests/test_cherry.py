@@ -165,6 +165,75 @@ def test_pages_render_and_forms_work(db, client, sde):
     assert client.get("/cherry?tab=parts").status_code == 200           # old bookmark
 
 
+def test_export_is_a_pop_up_with_needed_all_or_by_container_to_copy_or_download(db, client, sde):
+    """Export no longer leaves the page: the button opens a pop-up with three choices. Needed
+    is everything flagged (out, low, warn, attention) with how many more clear the flag; All is
+    every blueprint and part; By container is the old paste-back backup. Each comes as rows
+    for the pop-up with text to copy, and as a .txt or .csv download."""
+    import csv
+    import io
+    page = client.get("/cherry?tab=containers").text
+    token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    client.post("/cherry/boxes", data={"csrf": token, "names": "Box A\n=Odd Box"})
+    client.post("/cherry/fill", data={"csrf": token, "name": "Box A", "text":
+                                      "Naglfar Blueprint\t2\nR-O Trigger Neurolink Conduit\t5\nLadar-FTL Interlink Communicator\t100"})
+    client.post("/cherry/fill", data={"csrf": token, "name": "=Odd Box", "text": "Ladar-FTL Interlink Communicator\t20"})
+    page = client.get("/cherry").text
+    assert 'id="exp-open">Export</button>' in page and 'href="/cherry/export.txt"' not in page          # a button, not a link away
+    dlg = page.split('<dialog id="exp-dlg"')[1].split("</dialog>")[0]
+    assert 'data-base="/cherry"' in dlg and [m for m in re.findall(r'data-exp="(\w+)"', dlg)] == ["needed", "all", "backup"]
+    assert "data-exp-copy" in dlg and 'data-exp-dl="txt" download' in dlg and 'data-exp-dl="csv" download' in dlg
+    assert "data-exp-out hidden" in dlg                                                                 # nothing shown until a choice is made
+    assert "/static/cherry-export.js" in page
+
+    need = client.get("/cherry/export/needed.json").json()
+    rows = {r["name"]: r for r in need["rows"]}
+    assert [c["label"] for c in need["cols"]] == ["Item", "Have", "Refill", "Level", "Category"]
+    # hulls colour at 3 / 2 / 1 and parts at 40 / 20 / 10: refill is what gets back over the first number
+    assert (rows["Naglfar Blueprint"]["have"], rows["Naglfar Blueprint"]["level"], rows["Naglfar Blueprint"]["refill"]) == (2, "Warn", 2)
+    trig = rows["R-O Trigger Neurolink Conduit"]
+    assert (trig["have"], trig["level"], trig["refill"]) == (5, "Low", 36)
+    assert rows["Phoenix Blueprint"]["level"] == "Out" and rows["Phoenix Blueprint"]["refill"] == 4      # never held counts as out, as on the report
+    assert "Ladar-FTL Interlink Communicator" not in rows                                              # 120 of them: fine
+    assert [r["level"] for r in need["rows"]] == sorted((r["level"] for r in need["rows"]), key=["Out", "Low", "Warn", "Attention"].index)
+    assert need["count"] == len(need["rows"]) and need["text"].splitlines()[0] == "Item\tHave\tRefill\tLevel\tCategory"
+    assert f"R-O Trigger Neurolink Conduit\t5\t36\tLow\t{trig['category']}" in need["text"].splitlines()
+
+    everything = client.get("/cherry/export/all.json").json()
+    allrows = {r["name"]: r for r in everything["rows"]}
+    assert set(rows) < set(allrows) and allrows["Ladar-FTL Interlink Communicator"]["have"] == 120
+    assert allrows["Ladar-FTL Interlink Communicator"]["level"] == "OK" and allrows["Ladar-FTL Interlink Communicator"]["refill"] == 0
+
+    # The files: sent as downloads (the page stays put), named for what and when.
+    txt = client.get("/cherry/export/needed.txt")
+    assert txt.text == need["text"] and txt.headers["content-type"].startswith("text/plain")
+    assert re.fullmatch(r'attachment; filename="cherry-orchard-needed-\d{4}-\d\d-\d\d\.txt"', txt.headers["content-disposition"])
+    got = client.get("/cherry/export/all.csv")
+    assert got.headers["content-type"].startswith("text/csv") and got.headers["content-disposition"].endswith('.csv"')
+    table = list(csv.reader(io.StringIO(got.text)))
+    assert table[0] == ["Item", "Have", "Refill", "Level", "Category"] and len(table) == everything["count"] + 1
+    assert ["Ladar-FTL Interlink Communicator", "120", "0", "OK", allrows["Ladar-FTL Interlink Communicator"]["category"]] in table
+
+    # By container: the same backup as before, to paste back; as a file it is one row per stack,
+    # and a container named like a formula cannot run as one in a spreadsheet.
+    back = client.get("/cherry/export/backup.json").json()
+    assert back["text"] == client.get("/cherry/export.txt").text and "## Box A" in back["text"] and "Naglfar Blueprint\t2" in back["text"]
+    assert [c["label"] for c in back["cols"]] == ["Container", "Item", "Quantity"] and back["count"] == 4
+    table = list(csv.reader(io.StringIO(client.get("/cherry/export/backup.csv").text)))
+    assert ["Box A", "Naglfar Blueprint", "2"] in table and ["'=Odd Box", "Ladar-FTL Interlink Communicator", "20"] in table
+    assert client.get("/cherry/export/nothing.json").status_code == 404 and client.get("/cherry/export/all.xml").status_code == 404
+
+    # Silenced items are not "needed", and say so in All.
+    from app.services import cherry
+    cherry.mute_item(db, TRIG)
+    db.commit()
+    assert "R-O Trigger Neurolink Conduit" not in {r["name"] for r in client.get("/cherry/export/needed.json").json()["rows"]}
+    quiet = next(r for r in client.get("/cherry/export/all.json").json()["rows"] if r["name"] == "R-O Trigger Neurolink Conduit")
+    assert quiet["level"] == "Muted" and quiet["refill"] == 0
+    js = open("app/web/static/cherry-export.js").read()
+    assert "showModal" in js and "cmassCopy" in js and "location" not in js                             # a pop-up; it never navigates
+
+
 def test_own_categories_beat_the_component_group_and_t2_products_get_their_own(db):
     from app.services import cherry
     cm = cherry.cats(db)
@@ -315,7 +384,6 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     _aldois(db)
     bpc = lambda q=1: {"type_id": BP_NAGLFAR, "quantity": q, "is_included": True, "is_blueprint_copy": True}  # noqa: E731
-    state = {"c1": "outstanding"}
     routes = {("GET", f"/characters/{ALDOIS}/contracts"): [
                   {**_contract(1, "outstanding", later), "assignee_id": 555, "availability": "personal"},
                   {**_contract(2, "finished", later), "acceptor_id": 556},

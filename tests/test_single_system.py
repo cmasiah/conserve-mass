@@ -2,7 +2,7 @@
 loans kept out of the bulk flow, and item lines in the bulk DM."""
 from sqlalchemy import select
 
-from tests.test_bulk import ISSUER, _map, _store, bulk_raw
+from tests.test_bulk import _map, _store, bulk_raw
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
 from tests.test_hauls import _jobs, _sync

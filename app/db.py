@@ -20,6 +20,8 @@ The rule: never hold a write transaction across a network wait.
 """
 import asyncio
 import logging
+import contextlib
+import contextvars
 import re
 import sqlite3
 import threading
@@ -211,9 +213,64 @@ _NOT_COUNTED = ("mfg_tasks",)
 _TARGET = re.compile(r'^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`\[]?(\w+)', re.I)
 
 
-def write_generation() -> int:
-    """How many commits have written to the database since the app started."""
-    return _write_gen
+# The same count, table by table: a kept result that knows which tables it was worked out
+# from is good while THOSE stand, whatever else is written (a contract sync, a wallet line, a
+# token refresh). A write whose table cannot be read off the statement counts for every table.
+_table_gen: dict[str, int] = {}
+_unknown_gen = 0
+_TABLES = "cm_tables"
+
+
+def write_generation(tables=None) -> int:
+    """How many commits have written to the database since the app started; with `tables`,
+    how many of them wrote to any of those tables (it only ever goes up, so an unchanged
+    number means none of them changed)."""
+    if tables is None or "*" in tables:            # "*": rests on something unknown, so on everything
+        return _write_gen
+    return _unknown_gen + sum(_table_gen.get(t, 0) for t in tables)
+
+
+# Which tables a piece of work reads: with reads() as tables: ... collects the table names of
+# every statement run inside it (in this thread), for write_generation(tables) later. Rows
+# already loaded in the session are not asked for again, so the caller adds the tables it
+# knows it rests on.
+_reading: "contextvars.ContextVar[set | None]" = contextvars.ContextVar("cm_reading", default=None)
+_FROM = re.compile(r'\b(?:FROM|JOIN)\s+["`\[]?(\w+)', re.I)
+_sql_tables: dict[str, frozenset] = {}
+
+
+@contextlib.contextmanager
+def reads():
+    outer, got = _reading.get(), set()
+    token = _reading.set(got)
+    try:
+        yield got
+    finally:
+        _reading.reset(token)
+        if outer is not None:
+            outer |= got
+
+
+def note_reads(tables) -> None:
+    """Add tables to what the work in progress rests on, without a statement having read them:
+    a kept result handed out instead of being worked out again brings the tables IT was read
+    from, so whatever is built on top of it rests on them too."""
+    got = _reading.get()
+    if got is not None:
+        got |= set(tables)
+
+
+@event.listens_for(Engine, "before_cursor_execute")
+def _note_read(conn, cursor, statement, _params, _context, _many) -> None:
+    got = _reading.get()
+    if got is None:
+        return
+    names = _sql_tables.get(statement)
+    if names is None:
+        names = frozenset(n.lower() for n in _FROM.findall(statement))
+        if len(_sql_tables) < 4000:
+            _sql_tables[statement] = names
+    got |= names
 
 
 def _is_write(statement: str) -> bool:
@@ -237,18 +294,26 @@ def _note_write(conn, cursor, statement, _params, _context, _many) -> None:
     if m and m.group(1).lower() in _NOT_COUNTED:
         return
     conn.info[_WROTE] = True
+    conn.info.setdefault(_TABLES, set()).add(m.group(1).lower() if m else "*")
 
 
 @event.listens_for(Engine, "commit")
 def _count_write(conn) -> None:
-    global _write_gen
+    global _write_gen, _unknown_gen
+    tables = conn.info.pop(_TABLES, ())
     if conn.info.pop(_WROTE, False):
         _write_gen += 1
+        for t in tables:
+            if t == "*":
+                _unknown_gen += 1
+            else:
+                _table_gen[t] = _table_gen.get(t, 0) + 1
 
 
 @event.listens_for(Engine, "rollback")
 def _forget_write(conn) -> None:
     conn.info.pop(_WROTE, None)
+    conn.info.pop(_TABLES, None)
 
 
 def has_unsaved_writes(db: Session) -> bool:

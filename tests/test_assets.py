@@ -235,6 +235,62 @@ def test_assets_page_search_watch_and_export(client, db):
     assert txt.splitlines() == ["Tritanium 100", "Type 21027 90"]
 
 
+def test_the_assets_page_is_light_and_adds_the_hangar_up_once(client, db):
+    """The slowest page: stacks are added up in the database, a row's hover cards are worked
+    out once, the tree's stars and pins share one form each instead of a form per place, and
+    the item list is kept for a minute while nothing is written."""
+    import re
+    from sqlalchemy import event
+    from app.db import engine
+    from app.models import Asset, EntityName, Location
+    from app.web.routes import assets as routes
+    _store(db)
+    db.add(EntityName(entity_id=34, name="Tritanium", category="inventory_type"))
+    db.add(Location(location_id=TATARA, name="AC2E-3 - Tatara", system_id=30002001, system_name="AC2E-3", kind="structure"))
+    db.commit()
+    stacks = db.scalar(select(func.count()).select_from(Asset).where(Asset.type_id == 34))
+    total = db.scalar(select(func.sum(Asset.quantity)).where(Asset.type_id == 34))
+    rows, _names = routes._filtered(db, "trit", 0, "", "", 0, False)
+    assert sum(r.stacks for r in rows) == stacks and sum(r.quantity for r in rows) == total and len(rows) <= stacks
+    html = client.get("/industry/assets?q=trit&ships=show").text
+    row = html.split('class="sortable assets-table"')[1].split("<tr")[2]
+    assert f'data-v="{total}">{total:,}</td>' in row and f'<td class="num" data-v="{stacks}">{stacks}</td>' in row    # every stack still counted
+    assert 'data-pop="/industry/assets/item/34/window?bpc=0&amp;ships=show"' in row         # only the filters that are set
+    card = re.search(r"data-tip-rows='([^']*)'", row).group(1)
+    assert '"In"' in card and '"Held by"' in card and '"Quantity"' not in card              # the card adds; the row already has the amount
+    assert "wn-more" in row and "places" in row                                             # in several places: the list is a hover card
+    tree = html.split('id="places-tree"')[1].split("</aside>")[0]
+    assert tree.count("<form") == 0 and tree.count('class="star') >= 3                      # no form per place
+    assert html.count('id="watch-go"') == 1 and html.count('id="pin-go"') == 1
+    star = re.search(r'<button type="button" class="star[^"]*" data-w="([^"]+)" data-l="([^"]+)"', tree)
+    kind, target, owner_id, division = star.group(1).split("|")
+    assert kind in ("system", "site", "division", "personal", "container") and int(target)
+    assert 'data-pin="AC2E-3"' in tree and "/industry/assets?site=" in tree and "&watched=0" not in tree
+    js = open("app/web/static/assets.js").read()
+    assert "button.star[data-w]" in js and "watch-go" in js and "pin-go" in js
+    # The shared form's fields are what the route takes: a star's data saves a watch.
+    r = client.post("/industry/assets/watch", data={"csrf": "t", "kind": kind, "target": target, "owner_id": owner_id,
+                                                    "division": division, "label": star.group(2)},
+                    headers={"X-Requested-With": "fetch"})
+    assert r.json() == {"ok": True, "on": True}
+
+    # Kept: the same view again reads no asset rows; a write (here: the watch above) made it fresh once.
+    client.get("/industry/assets?q=trit&ships=show")
+    seen = []
+    listen = lambda conn, cur, statement, *a: seen.append(statement)       # noqa: E731
+    event.listen(engine, "before_cursor_execute", listen)
+    try:
+        again = client.get("/industry/assets?q=trit&ships=show")
+    finally:
+        event.remove(engine, "before_cursor_execute", listen)
+    assert not [q for q in seen if "GROUP BY assets.type_id" in q] and 'lines;desc="kept"' in again.headers["server-timing"].replace(" ", "")
+    assert f"{total:,}" in again.text
+    db.add(Asset(item_id=987654321, owner_type="character", owner_id=1, type_id=34, quantity=5, location_id=TATARA,
+                 location_flag="Hangar", site_id=TATARA, division="", container_path=""))
+    db.commit()
+    assert f"{total + 5:,}" in client.get("/industry/assets?q=trit&ships=show").text         # a write: added up afresh
+
+
 def test_materials_page_and_saving_targets_with_k_m_suffixes(client, db):
     from app.models import AssetWatch, MaterialTarget, TypeInfo
     _store(db)
@@ -487,7 +543,7 @@ def test_restock_hauls_from_excess_then_buys(client, db):
 
 
 def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
-    from app.models import Asset, AssetNode, EntityName, TypeInfo
+    from app.models import AssetNode, EntityName, TypeInfo
     from app.services import assets as svc
     VEN, CYNO, OZ, MINER, STRUCT = 32880, 21096, 16273, 32881, 1040333333333
     for tid, name, cat, grp in ((VEN, "Venture", 6, "Frigate"), (CYNO, "Cynosural Field Generator I", 7, "Cyno"),

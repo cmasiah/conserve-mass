@@ -17,7 +17,7 @@ from typing import NamedTuple
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from app.db import has_unsaved_writes, session_scope, utcnow, write_generation
+from app.db import has_unsaved_writes, note_reads, reads, session_scope, utcnow, write_generation
 from app.esi import client as esi
 from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MfgProject,
                         MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
@@ -1138,39 +1138,44 @@ def window_of(data: dict) -> dict | None:
 #   * the clock (how fresh a price or an order book is)            -> RESULT_TTL
 # What is kept is a pickled copy, and every reader gets its own unpickled one, so no page
 # can change what another page is given.
-RESULT_TTL = 60.0                  # seconds
+RESULT_TTL = 60.0                  # seconds: what follows the clock (slot plan, hand-overs)
+COSTING_TTL = 300.0                # seconds: a costed build, while nothing it was worked out from is written
 RESULT_KEEP = 12                   # builds kept (a draft, its unsplit twin, a 2x check…)
 
 
 class _Costed:
-    """Costed builds by key, newest last. Thread-safe: pages render in worker threads."""
+    """Kept results by key, newest last. Thread-safe: pages render in worker threads. Each one
+    remembers the tables it was worked out from and how often those had been written: it is
+    good while that number stands (whatever else is written) and for `ttl` seconds at most."""
 
-    def __init__(self, keep: int = RESULT_KEEP) -> None:
-        self._items: OrderedDict[tuple, tuple[float, bytes]] = OrderedDict()
+    def __init__(self, keep: int = RESULT_KEEP, ttl: str = "RESULT_TTL") -> None:
+        self._items: OrderedDict[tuple, tuple[float, bytes, frozenset, int]] = OrderedDict()
         self._lock = threading.Lock()
-        self._keep = keep
+        self._keep, self._ttl = keep, ttl               # ttl: the name of this module's setting, read each time
         self.hits = self.misses = 0
 
     def get(self, key: tuple) -> "Result | None":
         with self._lock:
             got = self._items.get(key)
-            if got is None or time.monotonic() - got[0] > RESULT_TTL:
+            if got is None or time.monotonic() - got[0] > globals()[self._ttl] or write_generation(got[2]) != got[3]:
                 self._items.pop(key, None)
                 self.misses += 1
                 return None
             self._items.move_to_end(key)
             self.hits += 1
-            blob = got[1]
+            blob, tables = got[1], got[2]
+        note_reads(tables)                  # what is built on this kept result rests on its tables too
         return pickle.loads(blob)
 
-    def put(self, key: tuple, res: "Result") -> None:
+    def put(self, key: tuple, res: "Result", tables=()) -> None:
+        tables = frozenset(tables) | RESTS_ON
         try:
             blob = pickle.dumps(res, protocol=pickle.HIGHEST_PROTOCOL)
         except Exception:                               # never fail a page over the cache
             log.warning("costed build could not be kept", exc_info=True)
             return
         with self._lock:
-            self._items[key] = (time.monotonic(), blob)
+            self._items[key] = (time.monotonic(), blob, tables, write_generation(tables))
             self._items.move_to_end(key)
             while len(self._items) > self._keep:
                 self._items.popitem(last=False)
@@ -1180,9 +1185,16 @@ class _Costed:
             self._items.clear()
 
 
-_costed = _Costed()
+# What a costed build always rests on, read or not this time (a row already loaded in the
+# session is not asked for again, so it would not show among the tables read): the build and
+# its settings, who can build, what is on hand and running, and the prices.
+RESTS_ON = frozenset({"settings", "mfg_projects", "mfg_structures", "mfg_price_notes", "accounts", "characters",
+                      "corporations", "character_skills", "assets", "asset_nodes", "asset_watches", "industry_jobs",
+                      "blueprints", "market_prices", "adjusted_prices", "cost_indices", "material_targets"})
+_costed = _Costed(ttl="COSTING_TTL")
 # What a page works out FROM a costed build (the slot plan, the buy lists and hand-overs, the
-# hub comparison): kept by the same rules, a few parts for each of a few builds.
+# hub comparison): kept by the same rules, a few parts for each of a few builds. These follow
+# the clock more closely (which slot is free now), so they are kept a minute at most.
 _parts = _Costed(keep=60)
 
 
@@ -1199,24 +1211,26 @@ def _costed_once(db: Session, data: dict) -> "Result":
         timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)
     plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
-    key = (write_generation(), owner.current(), _digest(settings(db)), _digest(plain))
+    key = (owner.current(), _digest(settings(db)), _digest(plain))
     res = _costed.get(key)
     timing.note("costing", "kept" if res is not None else "worked out")
     if res is None:
-        res = _compute_alch(db, data)
-        if write_generation() == key[0]:            # nothing was written while it was worked out
-            _costed.put(key, res)
+        before = write_generation()
+        with reads() as tables:
+            res = _compute_alch(db, data)
+        if write_generation() == before:            # nothing was written while it was worked out
+            _costed.put(key, res, tables)
     return res
 
 
 def build_key(db: Session, data: dict) -> tuple | None:
-    """What a costed build rests on, as _costed_once keys it: the database's write count, the
-    account, the settings and the build. None while this session holds changes that are not
-    committed yet (nothing is kept then)."""
+    """What a costed build is told apart by, as _costed_once keys it: the account, the
+    settings and the build. (What it was read from is remembered with each kept result.)
+    None while this session holds changes that are not committed yet (nothing is kept then)."""
     if has_unsaved_writes(db):
         return None
     plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
-    return (write_generation(), owner.current(), _digest(settings(db)), _digest(plain))
+    return (owner.current(), _digest(settings(db)), _digest(plain))
 
 
 def kept_part(key: tuple | None, name: str, make):
@@ -1230,10 +1244,22 @@ def kept_part(key: tuple | None, name: str, make):
     full = (name, *key)
     got = _parts.get(full)
     if got is None:
-        got = make()
-        if write_generation() == key[0]:            # nothing was written while it was worked out
-            _parts.put(full, got)
+        before = write_generation()
+        with reads() as tables:
+            got = make()
+        if write_generation() == before:            # nothing was written while it was worked out
+            # A part is made from the costed build too, so it rests on all a costing reads.
+            _parts.put(full, got, tables | _costing_tables(key))
     return got
+
+
+def _costing_tables(key: tuple) -> frozenset:
+    """The tables the kept costing for this build was read from (none kept: every table a
+    costing can rest on is in RESTS_ON, and the rest it read is unknown, so the part is
+    dropped on any write: see kept_part)."""
+    with _costed._lock:
+        got = _costed._items.get(key)
+    return got[2] if got is not None else frozenset({"*"})
 
 
 def compute(db: Session, data: dict, compare_split: bool = True) -> Result:

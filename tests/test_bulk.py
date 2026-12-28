@@ -70,7 +70,6 @@ def test_many_bulk_contracts_are_not_spam_and_send_no_courier_alerts(db):
 
 def test_grouping_by_issuer_within_two_hours(db):
     from app.models import BulkJob, Contract
-    from app.services import bulk
     _store(db, [bulk_raw(1, 5001, 10), bulk_raw(2, 5002, 90),        # same job (80 min apart)
                 bulk_raw(3, 5001, 400),                              # 5h earlier: its own job
                 bulk_raw(4, 5001, 20, issuer=90000888)])             # someone else
@@ -127,7 +126,6 @@ def test_after_sync_reads_items_values_them_picks_hub_and_notifies(db, monkeypat
 
 def test_materials_leave_out_goods_from_open_bulk_jobs(db):
     from app.models import Asset, Contract, ContractItem, TypeInfo
-    from app.services import bulk
     from app.services.assets import material_lines
     _store(db, [bulk_raw(1, 5001, 30, status="finished")])
     db.add(ContractItem(record_id=1, contract_id=1, type_id=34, quantity=600, is_included=True))
@@ -143,7 +141,6 @@ def test_materials_leave_out_goods_from_open_bulk_jobs(db):
 
 def test_bulk_pages_and_editing(client, seeded):
     from app.models import BulkJob, Contract
-    from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 20, reward=500_000_000.0)])
     assign_jobs(seeded, list(seeded.scalars(select(Contract))))
@@ -182,7 +179,7 @@ def test_fuzzwork_parsing():
 
 def test_exposure_and_hauled_across_couriers_and_bulk(client, seeded):
     from app.models import BulkJob, Contract
-    from app.services import bulk, exposure
+    from app.services import exposure
     from app.db import utcnow
     now = datetime.now(timezone.utc)
     # A courier in transit (3B collateral) and one delivered (2B).
@@ -258,7 +255,6 @@ def test_only_real_haul_requests_become_jobs_and_dead_jobs_close(db, monkeypatch
 
 def test_dashboard_counts_bulk_work_and_new_sticker(client, seeded):
     from app.models import Contract
-    from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5002, 20)])
     assign_jobs(seeded, list(seeded.scalars(select(Contract))))
@@ -473,7 +469,7 @@ def test_job_is_named_after_the_requesters_corporation(client, seeded, monkeypat
 
 def test_finished_job_ticks_its_pickups_and_its_page_shows_the_stage(client, seeded):
     from app.models import Contract
-    from app.services import bulk, hauls
+    from app.services import hauls
     from app.db import utcnow
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30, status="finished", date_completed=_iso(utcnow() - timedelta(hours=3)))])

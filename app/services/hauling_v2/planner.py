@@ -807,7 +807,6 @@ class Planner:
 
     def _shuttle(self, a_id: int, out: Stop, b_id: int, back: Stop, crew: list[Pilot],
                  return_home: bool, *, bare: bool) -> Plan:
-        by = {p.id: p for p in crew}
         at = {p.id: self.where(p) for p in crew}
         cap = {p.id: (p.bare_hold if bare else p.hold) for p in crew}
         left = {"out": out.m3, "back": back.m3}

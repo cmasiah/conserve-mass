@@ -342,6 +342,14 @@ class Line:
     max_qty: int | None = None
     icon: str = "icon"              # image server variant: icon | bp | bpc | skin (none)
     where: list = field(default_factory=list)   # [(place, quantity)], biggest first
+    # Worked out once for the Assets page's rows (see routes.assets._aggregate), so drawing
+    # 1,500 rows is printing strings: the first place, how many places, and the two hover
+    # cards as ready JSON.
+    first: str = ""
+    n_places: int = 0
+    card: str = ""
+    note: str = ""
+    more_card: str = ""
 
     @property
     def short(self) -> int:

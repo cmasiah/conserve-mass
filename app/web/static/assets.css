@@ -38,6 +38,8 @@ button.star:disabled, button.pin:disabled { opacity: .3; cursor: progress; }
 .places a:hover { color: var(--accent-2); }
 .places a.sel { color: var(--accent); font-weight: 600; }
 .watch-form { margin: 0; display: inline; }
+.watch-form[hidden], .pin-form[hidden] { display: none; }   /* the one form the tree's stars and pins share */
+.wn-more { outline: none; cursor: default; }
 button.star { background: none; border: 0; padding: 0 2px; font-size: 15px; line-height: 1; color: var(--muted); cursor: pointer; }
 button.star:hover { color: var(--star,#f2b632); }
 button.star.on { color: var(--star,#f2b632); }

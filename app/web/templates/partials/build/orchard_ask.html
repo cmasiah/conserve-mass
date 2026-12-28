@@ -12,18 +12,20 @@
     {% if not A.chars %}
     <div class="bw-ask-row"><span class="k-l">Ask as</span><span class="ore-empty">{{ ('No character of yours is in ' ~ A.corp) if A.corp else 'No character on this account' }}</span></div>
     {% else %}
-    <div class="bw-ask-row"><span class="k-l" {% if A.corp %}{{ tc('Who can ask', [['Only', A.corp, 'its members can ask the Orchard'], ['Left out', A.left_out, 'of your characters, in other corps'], ['Other corps', 'type one under Contract to', 'to have the copies sent there']]) }}{% endif %}>Ask as{% if A.corp and A.left_out %} <i class="hv-pill">{{ A.corp }} only</i>{% endif %}</span>
-      <span class="bw-ask-who" id="ask-who">{% if A.picked %}<img src="/img/characters/{{ A.picked.id }}/portrait?size=64" width="28" height="28" alt=""><b>{{ A.picked.name }}</b>{% else %}<i class="hv-pill hv-pill-front">Choose a character</i>{% endif %}</span>
+    {#- Who asks: the line shows the choice; hovering it says whose members may ask. The
+        characters are portrait cards: a click picks one (the radio inside is not drawn). -#}
+    <div class="bw-ask-row"><span class="k-l">Ask as</span>
+      <span class="bw-ask-mid"><span class="bw-ask-who" id="ask-who">{% if A.picked %}<img src="/img/characters/{{ A.picked.id }}/portrait?size=128" width="40" height="40" alt=""><b>{{ A.picked.name }}</b>{% else %}<i class="hv-pill hv-pill-front">Choose a character</i>{% endif %}</span>{% if A.corp %}<i class="hv-pill bw-ask-only">{{ A.corp }} only</i>{% endif %}</span>
       {% if A.picked and A.chars | length > 1 %}<button type="button" class="ore-chip" data-ask-change aria-expanded="false" aria-controls="ask-pick">Change</button>{% endif %}</div>
     <div class="bw-ask-pick" id="ask-pick" {{ 'hidden' if A.picked }}>
       {% if A.chars | length > 8 %}<input type="search" class="ore-find" placeholder="Find a character" aria-label="Find a character" data-ask-find>{% endif %}
       <div class="bw-ask-list" role="radiogroup" aria-label="Character to ask as">
         {% for c in A.chars %}<label class="bw-ask-c"><input type="radio" name="character_id" value="{{ c.id }}" data-name="{{ c.name }}" {{ 'checked' if (A.picked and A.picked.id == c.id) or (not A.picked and A.chars | length == 1) }} required>
-          <img src="/img/characters/{{ c.id }}/portrait?size=64" width="24" height="24" alt="" loading="lazy"><span>{{ c.name }}</span>{% if c.main %}<i class="hv-pill">Main</i>{% endif %}</label>{% endfor %}
+          <img src="/img/characters/{{ c.id }}/portrait?size=128" width="64" height="64" alt="" loading="lazy"><span>{{ c.name }}</span>{% if c.main %}<i class="hv-pill">Main</i>{% endif %}</label>{% endfor %}
       </div>
     </div>
     <label class="bw-ask-row"><span class="k-l">Contract to</span>
-      <input class="ore-find" name="contract_to" id="ask-to" value="{{ A.contract_to }}" placeholder="{{ A.picked.name if A.picked else 'the character asking' }}" maxlength="100" autocomplete="off" aria-label="Corporation or character to contract the copies to" {{ tc('Contract to', [['Empty', 'the character asking', ''], ['Or type', 'any corporation', 'its exact name, as on the Orchard page'], ['Kept', 'for the next request', '']]) }} data-tip-side="top"></label>
+      <input class="ore-find" name="contract_to" id="ask-to" value="{{ A.contract_to }}" placeholder="Corporation or different character if desired" maxlength="100" autocomplete="off" aria-label="Corporation or different character to contract the copies to" {{ tc('Contract to', [['Empty', 'the character asking', ''], ['Or type', 'a corporation or character', 'its exact name, as on the Orchard page'], ['Kept', 'for the next request', '']]) }} data-tip-side="top"></label>
     <div class="bw-ask-go"><button class="ore-preset">Ask the Orchard</button></div>
     {% endif %}
   </form>

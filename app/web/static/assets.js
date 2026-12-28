@@ -96,14 +96,31 @@
   q.addEventListener('keydown', e => { if (e.key === 'Escape') { q.value = ''; filter(); } });
 
   // ---- stars and pins: save without leaving the page
-  const onWatch = async e => {
+  const onWatch = e => {
     const form = e.target;
     if (!form.matches('.watch-form, .pin-form')) return;
     e.preventDefault();
-    const btn = form.querySelector('button');
+    send(form, form.querySelector('button'));
+  };
+  // The tree's stars and pins have no form of their own: one hidden form each is filled in
+  // from the button's data and sent the same way.
+  const onTreeClick = e => {
+    const star = e.target.closest('button.star[data-w]'), pin = e.target.closest('button.pin[data-pin]');
+    if (!star && !pin) return;
+    e.preventDefault(); e.stopPropagation();          // a star in a <summary> must not fold the place
+    const form = document.getElementById(star ? 'watch-go' : 'pin-go');
+    if (!form) return;
+    if (star) {
+      const [kind, target, owner, division] = star.dataset.w.split('|');
+      Object.entries({ kind, target, owner_id: owner, division: division || '', label: star.dataset.l || '' })
+        .forEach(([k, v]) => { form.elements[k].value = v; });
+    } else form.elements.system.value = pin.dataset.pin;
+    send(form, star || pin);
+  };
+  const send = async (form, btn) => {
     btn.disabled = true;
     // Show it right away: the bar fills (or empties) while the change is saved.
-    const row = form.closest('.prow');
+    const row = btn.closest('.prow');
     if (row && btn.classList.contains('star')) {
       const on = !btn.classList.contains('on');
       row.classList.toggle('watched', on);
@@ -122,6 +139,7 @@
     }
   };
   tree.addEventListener('submit', onWatch);
+  tree.addEventListener('click', onTreeClick);
   panel.querySelector('.watched-strip')?.addEventListener('submit', onWatch);
 
   // Re-render the tree from the server (stars further down can change: "already

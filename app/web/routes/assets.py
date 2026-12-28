@@ -134,13 +134,15 @@ def _in_scope(db: Session, stmt, site: int, owner: str, division: str, container
 def _filtered(db: Session, q: str, site: int, owner: str, division: str, container: int,
               watched: bool, who: str = "", kind: str = "", ships: set[int] | None = None,
               skip: str = ""):
-    # Plain columns, not full ORM objects: ~3x faster on 100k stacks.
-    stmt = select(Asset.type_id, Asset.quantity, Asset.site_id, Asset.is_bpc,
-                  Asset.owner_type, Asset.owner_id, Asset.division)
+    # Added up in the database: one row per item kind, place and holder, with how many stacks
+    # it stands for (.stacks), instead of one row per stack to add up here.
+    stmt = select(Asset.type_id, func.sum(Asset.quantity).label("quantity"), Asset.site_id, Asset.is_bpc,
+                  Asset.owner_type, Asset.owner_id, Asset.division, func.count().label("stacks"))
     if ships:
         stmt = _without_ships(stmt, ships)
     stmt = _in_scope(db, stmt, site, owner, division, container, watched, who)
-    rows = db.execute(stmt).all()
+    rows = db.execute(stmt.group_by(Asset.type_id, Asset.is_bpc, Asset.site_id, Asset.owner_type,
+                                    Asset.owner_id, Asset.division)).all()
     names = svc.type_names(db, {a.type_id for a in rows})
     want, leave = kind_list(kind), [k for k in kind_list(skip) if k not in kind_list(kind)]
     if want or leave:
@@ -169,23 +171,82 @@ def _aggregate(rows, names, ctx, cats: dict | None = None) -> list[svc.Line]:
     """One line per item type; blueprint copies get their own line, like in game."""
     lines: dict[tuple[int, bool], svc.Line] = {}
     holders: dict[tuple, str] = {}
+    sites: dict[int, str] = {}
     cats = cats or {}
-    for a in rows:
-        key = (a.type_id, bool(a.is_bpc))
+    for type_id, quantity, site_id, is_bpc, owner_type, owner_id, division, stacks in rows:
+        key = (type_id, bool(is_bpc))
         ln = lines.get(key)
         if ln is None:
-            name = names.get(a.type_id, f"Type {a.type_id}")
-            ln = lines[key] = svc.Line(a.type_id, name + (" (Copy)" if a.is_bpc else ""))
-            ln.icon = svc.icon_variant(name, cats.get(a.type_id), bool(a.is_bpc))
-        ln.quantity += a.quantity
-        ln.stacks += 1
-        where = site_label(ctx, a.site_id)[0]
-        ln.places[where] = ln.places.get(where, 0) + a.quantity
-        held = (a.owner_type, a.owner_id, a.division)
-        if held not in holders:
-            holders[held] = owner_label(ctx, *held)
-        ln.holders[holders[held]] = ln.holders.get(holders[held], 0) + a.quantity
+            name = names.get(type_id, f"Type {type_id}")
+            ln = lines[key] = svc.Line(type_id, name + (" (Copy)" if is_bpc else ""))
+            ln.icon = svc.icon_variant(name, cats.get(type_id), bool(is_bpc))
+        ln.quantity += quantity
+        ln.stacks += stacks
+        where = sites.get(site_id)
+        if where is None:
+            where = sites[site_id] = site_label(ctx, site_id)[0]
+        ln.places[where] = ln.places.get(where, 0) + quantity
+        held = (owner_type, owner_id, division)
+        label = holders.get(held)
+        if label is None:
+            label = holders[held] = owner_label(ctx, *held)
+        ln.holders[label] = ln.holders.get(label, 0) + quantity
     return sorted(lines.values(), key=lambda x: x.name.lower())
+
+
+def _cards(lines: list) -> None:
+    """What a row's hover cards say, as ready JSON, for the rows that are drawn: where it is
+    (six biggest places) and who holds it (four biggest). The amount and the stack count are
+    already in the row, so the card does not repeat them."""
+    from jinja2.utils import htmlsafe_json_dumps
+    from markupsafe import Markup
+    for ln in lines:
+        places = sorted(ln.places.items(), key=lambda kv: (-kv[1], kv[0]))
+        held = sorted(ln.holders.items(), key=lambda kv: (-kv[1], kv[0]))
+        ln.first, ln.n_places = (places[0][0] if places else ""), len(places)
+        ln.card = Markup(htmlsafe_json_dumps(
+            [["In" if i == 0 else "", p, f"{n:,}"] for i, (p, n) in enumerate(places[:6])]
+            + [["Held by" if i == 0 else "", h, f"{n:,}"] for i, (h, n) in enumerate(held[:4])]))
+        ln.note = f"+ {len(places) - 6} more places" if len(places) > 6 else ""
+        ln.more_card = Markup(htmlsafe_json_dumps([[p, f"{n:,}", ""] for p, n in places])) if len(places) > 1 else ""
+
+
+# The item list for one set of filters, kept for a minute while nothing is written: clicking
+# around the page (a place, back, the same search) does not add the hangar up again.
+_KEPT: dict[tuple, tuple[float, list, int]] = {}
+_KEEP_S, _KEEP_N = 60.0, 24
+
+
+def _lines_for(db: Session, ctx: dict, q: str, site: int, owner: str, division: str, container: int,
+               watched: bool, who: str, kind: str, hidden: set[int], skip: str) -> tuple[list, int]:
+    """(the page's lines, how many stacks they add up)."""
+    import time
+    from app.db import write_generation
+    from app.services import owner as account
+    from app.web import timing
+    key = (account.current(), write_generation(), q, site, owner, division, container, watched, who, kind,
+           skip, len(hidden), hash(frozenset(hidden)))
+    hit = _KEPT.get(key)
+    now = time.monotonic()
+    if hit is not None and now - hit[0] < _KEEP_S and not (db.new or db.dirty or db.deleted):
+        timing.note("lines", "kept")
+        return hit[1], hit[2]
+    with timing.span("rows"):
+        rows, names = _filtered(db, q, site, owner, division, container, watched, who, kind, hidden, skip)
+    with timing.span("lines"):
+        lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
+        _cards(lines[:MAX_LINES])
+    stacks = sum(a.stacks for a in rows)
+    for k in [k for k, v in _KEPT.items() if now - v[0] >= _KEEP_S or k[1] != key[1]]:
+        _KEPT.pop(k, None)
+    while len(_KEPT) >= _KEEP_N:
+        _KEPT.pop(min(_KEPT, key=lambda k: _KEPT[k][0]), None)
+    _KEPT[key] = (now, lines, stacks)
+    return lines, stacks
+
+
+def forget_lines() -> None:
+    _KEPT.clear()
 
 
 PINS_KEY = "assets:pinned_systems"
@@ -288,10 +349,9 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     hidden = fitted_ships(db) if ships == "hide" else set()
     if container and container in hidden:
         hidden = set()          # you opened a ship: show what's in it
-    with timing.span("rows"):
-        rows, names = _filtered(db, q, site, owner, division, container, bool(watched), who, kind, hidden, skip)
-    with timing.span("lines"):
-        lines = _aggregate(rows, names, ctx, svc.categories(db, {a.type_id for a in rows}))
+    lines, shown_stacks = _lines_for(db, ctx, q, site, owner, division, container, bool(watched), who, kind, hidden, skip)
+    with timing.span("tree"):
+        tree = places_tree(db, ctx, who, hidden)
     total_stacks = db.scalar(select(func.count()).select_from(Asset)) or 0
     scope = []
     if who:
@@ -329,8 +389,8 @@ def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
     resp = render(request, "industry_assets.html", lines=lines[:MAX_LINES], ships=ships,
                   ship_hits=ship_hits, fit=fit, cyno_label=CYNO_LABEL,
                   hidden_ships=len(hidden),
-                  more=max(0, len(lines) - MAX_LINES), shown_stacks=len(rows),
-                  total_stacks=total_stacks, tree=places_tree(db, ctx, who, hidden), q=q, site=site,
+                  more=max(0, len(lines) - MAX_LINES), shown_stacks=shown_stacks,
+                  total_stacks=total_stacks, tree=tree, q=q, site=site,
                   owner=owner, division=division, container=container, watched=watched,
                   who=who, kind=kind, skip=skip, kinds=KINDS, owners=_owners(db, ctx),
                   scope=scope, clip=svc.clipboard_text([(ln.name, ln.quantity) for ln in lines]),

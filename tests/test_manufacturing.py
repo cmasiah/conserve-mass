@@ -408,7 +408,7 @@ def test_a_bought_part_still_shows_what_it_would_need(client, seeded, monkeypatc
 
 
 def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded, monkeypatch):
-    from sqlalchemy import select, update
+    from sqlalchemy import update
     from tests.test_db_locking import CHARS
     from app.models import Asset, AssetWatch, Character, Location, MfgStructure
     from app.services import mfg, mfg_slots
@@ -688,7 +688,6 @@ def test_blueprint_coverage_and_copy_costs(client, seeded, monkeypatch):
 
 def test_missing_prices_are_fetched_in_the_background(client, seeded, monkeypatch):
     from app.models import MarketPrice
-    from app.services import mfg
     _naglfar_x2(client, seeded, monkeypatch)
     seeded.delete(seeded.get(MarketPrice, GAS))
     seeded.commit()
@@ -903,7 +902,6 @@ def test_compressed_gas_compared_and_swapped(client, seeded, monkeypatch):
     client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "1"})
     # With auto off, nothing is swapped until you pick it.
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "auto_compressed_gas": "0"})
-    from app.models import MfgProject
     seeded.expire_all()
     d = mfg.project_data(mfg.draft(seeded)); d["compressed"] = []; d["compressed_off"] = []
     mfg.save_project_data(mfg.draft(seeded), d); seeded.commit()
@@ -929,7 +927,6 @@ def test_compressed_gas_compared_and_swapped(client, seeded, monkeypatch):
 
 def test_market_depth_walks_the_sell_orders(client, seeded, monkeypatch):
     from app.esi import client as esi
-    from app.models import SdeType
     from app.services import mfg, mfg_supply
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     assert mfg_supply.walk([[10, 100], [12, 100], [20, 1000]], 150) == (pytest.approx((1000 + 600) / 150), 2, 12)
@@ -1115,7 +1112,7 @@ def test_tree_marks_lines_stock_covers_as_no_action(client, seeded, monkeypatch)
     from app.models import Asset, AssetWatch
     from app.services import mfg
     from app.web.routes.manufacturing import _money, _tree
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    _naglfar_x2(client, seeded, monkeypatch)
     S = 1_035_000_000_001
     seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
     seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=500, location_id=S, site_id=S))
@@ -2309,7 +2306,7 @@ def test_ccp_average_never_passes_for_a_fresh_jita_price(client, seeded, monkeyp
     from app.models import MarketPrice
     from app.services import mfg, prices
     real_ensure = prices.ensure                           # the setup swaps it for one that never fetches
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    _naglfar_x2(client, seeded, monkeypatch)
     NEW = 777001
     old = utcnow() - timedelta(hours=3)
     seeded.get(MarketPrice, TRIT).updated_at = old
@@ -2406,7 +2403,7 @@ def test_highsec_reactions_are_flagged_and_the_buy_order_fee_is_optional(client,
     res = now()
     assert res.price[TRIT] == pytest.approx(4.5) and not res.price_detail[TRIT]["broker"]
     cost = res.material_cost_before
-    r = client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "1"})
+    client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "buy_order_fee": "1"})
     assert mfg.settings(seeded)["buy_order_fee"] is True
     res = now()
     assert res.price[TRIT] == pytest.approx(4.5 * 1.015) and res.price_detail[TRIT]["broker"] == pytest.approx(4.5 * 0.015)
@@ -2499,12 +2496,32 @@ def test_a_kept_costing_is_private_fresh_and_never_holds_unsaved_changes(client,
     assert mfg.compute(seeded, data).sell[HULL]["gross"] is None
     # it is not kept past its time: a price or an order book can go stale with no write at all
     k = len(n)
-    monkeypatch.setattr(mfg, "RESULT_TTL", -1.0)
+    monkeypatch.setattr(mfg, "COSTING_TTL", -1.0)
     mfg.compute(seeded, data)
     assert len(n) == k + 1
-    monkeypatch.setattr(mfg, "RESULT_TTL", 60.0)
+    monkeypatch.setattr(mfg, "COSTING_TTL", 300.0)
     mfg.compute(seeded, data); mfg.compute(seeded, data)
     assert len(n) == k + 1                                       # kept again from that costing on
+    # It rests on the tables it read, not on the whole database: a write somewhere else (a
+    # contract, a wallet line, a sync mark) leaves it standing; a price or a stack does not.
+    from app.db import utcnow, write_generation
+    from app.models import Asset, MarketPrice, SyncState
+    before = write_generation()
+    seeded.add(SyncState(key="scratch:mark", etag="x"))
+    seeded.commit()
+    assert write_generation() == before + 1 and write_generation({"sync_state"}) >= 1
+    mfg.compute(seeded, data)
+    assert len(n) == k + 1                                       # an unrelated write: still the kept costing
+    seeded.merge(MarketPrice(type_id=TRIT, jita_buy=9.0, jita_sell=9.9, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    fresh = mfg.compute(seeded, data)
+    assert len(n) == k + 2 and fresh.price[TRIT] == 9.0          # a price it read: costed afresh
+    seeded.add(Asset(item_id=77700001, owner_type="character", owner_id=1, type_id=TRIT, quantity=5, location_id=1,
+                     location_flag="Hangar", site_id=1, division="", container_path=""))
+    seeded.commit()
+    mfg.compute(seeded, data)
+    assert len(n) == k + 3                                       # stock: costed afresh
+    k = len(n)
     # splitting jobs: the build and its unsplit twin are each costed once, the box worked out from both
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "mfg_split_days": "1"})
     seeded.expire_all()

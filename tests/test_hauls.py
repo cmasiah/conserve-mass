@@ -119,7 +119,6 @@ def test_split_move_merge_and_not_a_haul(client, seeded, monkeypatch):
 def test_regroup_rebuilds_open_jobs_with_the_20_minute_rule(client, seeded, monkeypatch):
     """Old jobs were grouped over 2 hours: regroup splits them, keeping the first code."""
     from app.models import Contract
-    from app.services import bulk
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 100), bulk_raw(2, 5001, 99), bulk_raw(3, 5002, 40)])
     assign_jobs(seeded, list(seeded.scalars(select(Contract))))    # the old 2-hour rule
@@ -368,7 +367,7 @@ def test_extra_items_in_a_return_warn_at_once(client, seeded, monkeypatch):
 
 
 def test_a_return_made_away_from_the_drop_off_is_flagged(seeded, monkeypatch):
-    from app.models import BulkJob, BulkReturn
+    from app.models import BulkJob
     from app.services import hauls
     job, items = _job_with_goods(seeded, monkeypatch)
     _issued(seeded, [_ret(930, job.code)])
@@ -508,8 +507,7 @@ def test_deleted_return_is_not_counted_and_full_returns_await_acceptance(client,
 
 
 def test_unlisted_requester_pings_once_and_can_be_trusted_in_one_click(client, seeded, monkeypatch):
-    from app.models import Contract, Notification
-    from app.services import bulk
+    from app.models import Notification
     _map(seeded)
     _store(seeded, [bulk_raw(1, 5001, 30), bulk_raw(2, 5001, 25), bulk_raw(3, 5002, 20)], authorize=False)
     _flush_inbox(seeded, monkeypatch, {})
@@ -551,7 +549,7 @@ def test_undoing_a_station_sticks_automatic_ticks_happen_once(client, seeded, mo
 def test_a_return_at_any_of_the_jobs_drop_offs_counts_as_hauled(client, seeded, monkeypatch):
     """A job can deliver to several systems: a return contracted at a contract's own
     drop-off counts as hauled, not just one at the job's main destination."""
-    from app.models import BulkJob, Contract, Location
+    from app.models import BulkJob, Location
     from app.services import hauls
     job, items = _job_with_goods(seeded, monkeypatch)
     seeded.add(Location(location_id=6000, kind="structure", name="C-N4OD - Fort", system_id=2, system_name="C-N4OD"))
@@ -712,7 +710,6 @@ def test_the_customer_is_told_once_everything_is_contracted_back_not_when_they_a
     accept it."""
     from sqlalchemy import select
     from app.models import BulkJob, HaulCustomerDM, HaulDiscordUser
-    from app.services import hauls
     job, items = _job_with_goods(seeded, monkeypatch)
     seeded.add(HaulDiscordUser(discord_user_id=555, character_id=job.issuer_id, character_name="Requester"))
     seeded.commit()

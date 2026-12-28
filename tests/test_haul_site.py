@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.services.hauling_v2 import alt_links, board, customers, portal, pricing
 from tests.test_hauling_v2_center import _contract, center  # noqa: F401 (fixture)

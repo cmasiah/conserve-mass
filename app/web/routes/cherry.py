@@ -251,6 +251,26 @@ def export(db: Session = Depends(get_db, scope="function")):
     return svc.export_text(db)
 
 
+def export_answer(db: Session, what: str, fmt: str):
+    """One export for the pop-up (.json) or as a file to keep (.txt, .csv: sent as a download,
+    so the page you are on stays as it is). Also the Orchard's officer view."""
+    from fastapi import HTTPException
+    if what not in svc.EXPORTS or fmt not in ("json", "txt", "csv"):
+        raise HTTPException(404)
+    table = svc.export_table(db, what)
+    if fmt == "json":
+        return JSONResponse(table, headers={"Cache-Control": "no-store"})
+    body = table["text"] if fmt == "txt" else svc.export_csv(table)
+    return PlainTextResponse(body, media_type="text/plain; charset=utf-8" if fmt == "txt" else "text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="{table["file"]}.{fmt}"',
+                                      "Cache-Control": "no-store"})
+
+
+@router.get("/export/{what}.{fmt}")
+def export_as(what: str, fmt: str, db: Session = Depends(get_db, scope="function")):
+    return export_answer(db, what, fmt)
+
+
 _tasks: set = set()
 
 

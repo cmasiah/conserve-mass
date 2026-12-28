@@ -353,6 +353,84 @@ def export_text(db: Session) -> str:
     return "\n".join(out)
 
 
+# ------------------------------------------------------------------ export
+# The Export pop-up: what needs refilling, everything in stock, or the containers as they were
+# pasted. Each comes as a table for the pop-up, as text to copy, and as a .txt or .csv file.
+
+EXPORTS = {"needed": "Needed", "all": "All", "backup": "By container"}
+_LEVEL = {"out": "Out", 3: "Low", 2: "Warn", 1: "Attention", 0: "OK"}       # the page's own words
+_LEVEL_ORDER = {"Out": 0, "Low": 1, "Warn": 2, "Attention": 3}
+
+
+def stock_lines(db: Session) -> list[dict]:
+    """Every hull blueprint and part on the page, one line each: {name, category, have,
+    level (Out / Low / Warn / Attention / OK / Muted), lvl, refill}. `refill` is how many more
+    bring it back over the first colour number, so nothing flags it; 0 when it is fine or
+    silenced. Advanced hulls never held are left out, as on the report."""
+    th = thresholds(db)
+    groups = hull_groups(db)
+    bp_names = type_names(db, {h["bp_id"] for g in groups for h in g["hulls"]})
+    out = []
+
+    def line(name: str, category: str, have: int, band_: int, quiet: bool, first: int) -> dict:
+        lvl = 0 if quiet else ("out" if have == 0 else band_)
+        return {"name": name, "category": category, "have": have, "lvl": lvl,
+                "level": "Muted" if quiet else _LEVEL[lvl], "refill": max(0, first + 1 - have) if lvl else 0}
+    for g in groups:
+        for h in g["hulls"]:
+            if h["state"] == "never" and h["advanced"]:
+                continue
+            out.append(line(bp_names.get(h["bp_id"]) or f"{h['name']} Blueprint", g["label"], h["count"],
+                            band(h["count"], th["hulls"]), h["muted"], th["hulls"][0]))
+    for p in parts(db):
+        out.append(line(p["name"], p["category"], p["have"], band(p["have"], th["parts"]), p["muted"], th["parts"][0]))
+    return out
+
+
+def export_table(db: Session, what: str) -> dict:
+    """One export, ready for the pop-up and the files: {what, label, cols: [{key, label,
+    num}], rows: [{...}], count, text (to copy: a header line and tab-separated lines; the
+    containers' own paste-back blocks for "backup"), stamp, file (a name without extension)}."""
+    now = utcnow()
+    if what == "backup":
+        names = type_names(db, set(db.scalars(select(CherryItem.type_id))))
+        rows = [{"container": box.name, "name": f"{names.get(i.type_id, i.type_id)}{' (Original)' if i.kind == 'bpo' else ''}",
+                 "have": i.quantity}
+                for box in db.scalars(select(CherryBox).order_by(CherryBox.name))
+                for i in sorted(box.items, key=lambda i: names.get(i.type_id, ""))]
+        cols = [{"key": "container", "label": "Container"}, {"key": "name", "label": "Item"},
+                {"key": "have", "label": "Quantity", "num": True}]
+        text = export_text(db)
+    else:
+        rows = stock_lines(db)
+        if what == "needed":
+            rows = sorted((r for r in rows if r["level"] in _LEVEL_ORDER),
+                          key=lambda r: (_LEVEL_ORDER[r["level"]], r["category"], r["name"].lower()))
+        cols = [{"key": "name", "label": "Item"}, {"key": "have", "label": "Have", "num": True},
+                {"key": "refill", "label": "Refill", "num": True}, {"key": "level", "label": "Level"},
+                {"key": "category", "label": "Category"}]
+        text = "\n".join(["\t".join(c["label"] for c in cols)]
+                         + ["\t".join(str(r[c["key"]]) for c in cols) for r in rows]) + "\n"
+    return {"what": what, "label": EXPORTS[what], "cols": cols, "rows": rows, "count": len(rows), "text": text,
+            "stamp": f"{now:%Y-%m-%d %H:%M} EVE", "file": f"cherry-orchard-{what}-{now:%Y-%m-%d}"}
+
+
+def export_csv(table: dict) -> str:
+    """The same rows as a .csv file. A text cell that a spreadsheet would run as a formula
+    (it starts with = + - or @: a container can be named anything) gets a leading quote."""
+    import csv
+    import io
+
+    def cell(v):
+        return "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow([c["label"] for c in table["cols"]])
+    for r in table["rows"]:
+        w.writerow([cell(r[c["key"]]) for c in table["cols"]])
+    return buf.getvalue()
+
+
 # ------------------------------------------------------------------ reading stock
 
 def boxes(db: Session) -> list[dict]:
@@ -677,7 +755,6 @@ def save_settings(db: Session, form) -> None:
         _put(db, key, nums)
     if "cat_name" not in form and not form.getlist("cat_name"):
         return
-    old_cats = cats(db)
     item_cat = _get(db, ITEM_CAT_KEY, {})
     new_cats: dict[str, list[str]] = {}
     renamed: dict[str, str] = {}
