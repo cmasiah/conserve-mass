@@ -261,9 +261,16 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     from app.services import cherry
     _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
     text = cherry.report(db)
-    assert "OUTAGE" in text and "CRITICAL LOW" in text and "WARNING" in text and "HEADS UP" in text
-    assert "Phoenix hull" in text.split("CRITICAL")[0]          # a hull never held is an outage
-    assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
+    head = text.split("\n")
+    assert head[0].startswith("## Cherry Orchard stock report") and head[1].startswith("### ") and " out · " in head[1] and " attention" in head[1]
+    assert "⚫ **OUT** (" in text and "🔴 **LOW** — parts ≤" in text and "🟡 **ATTENTION** — parts ≤" in text
+    assert "WARN" not in text and "0 warn" in head[1]             # a level with nothing in it is left out
+    for old in ("OUTAGE", "CRITICAL", "WARNING", "HEADS UP", "🩷", " hull\n", " hull (", "none left", "Dreadnoughts", "Force Auxiliaries", "MARKED"):
+        assert old not in text, old
+    out = text.split("🔴")[0]
+    assert "__**Carriers:**__\n* Phoenix\n" in out and "__**Dreads:**__\n* Naglfar (1)\n" in text   # a hull never held is out; one item per bullet
+    assert "* Naglfar (1)\n" in text and "* R-O Trigger Neurolink Conduit (5)\n" in text and "* Ladar-FTL Interlink Communicator (35)\n" in text
+    assert "None" not in text
 
 
 def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):

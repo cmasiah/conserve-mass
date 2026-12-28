@@ -313,9 +313,9 @@ def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = D
 
 
 @app.get("/stock/report.txt", response_class=PlainTextResponse)
-def stock_report(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
+def stock_report(marked: int = 0, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     from app.services import cherry
-    return cherry.report(db)
+    return cherry.report(db, marked=bool(marked))
 
 
 @app.get("/stock/export.txt", response_class=PlainTextResponse)

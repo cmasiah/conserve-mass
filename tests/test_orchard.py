@@ -291,7 +291,8 @@ def test_officers_get_the_stock_page_and_mark_a_blueprint_unavailable(portal, cl
     assert 'marked by Mate One' in shop
     r = portal.post("/order", json={"csrf": csrf, "lines": [{"id": 9001, "runs": 400}]})
     assert r.status_code == 400 and "Not available" in r.json()["error"]
-    assert "MARKED UNAVAILABLE" in portal.get("/stock/report.txt").text and "Mate One" in cherry.report(db)
+    assert "MARKED UNAVAILABLE" not in portal.get("/stock/report.txt").text and "Mate One" not in cherry.report(db)   # only when asked for
+    assert "MARKED UNAVAILABLE" in portal.get("/stock/report.txt?marked=1").text and "Mate One" in cherry.report(db, marked=True)
     assert re.search(r'<b>Genetic Lock Preserver</b> <i class="ch-neg">unavailable', portal.get("/stock").text)   # History › Admin
     # you, on the Cherry page: the same mark, and you can lift it
     admin = client.get("/cherry").text

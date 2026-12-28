@@ -541,7 +541,8 @@
 <dialog id="rep-dlg" class="ch-dlg ch-rep"><div class="ch-dlg-body">
   <div class="ch-dlg-head"><span>Stock report</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
   <textarea id="rep-text" rows="18" readonly aria-label="Report" style="width:100%"></textarea>
-  <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button><span class="small muted" id="rep-note"></span></div>
+  <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button>
+    <label class="ch-rep-opt"><input type="checkbox" id="rep-marked"> Marked unavailable</label><span class="small muted" id="rep-note"></span></div>
 </div></dialog>
 {#- Export: a pop-up, never another page. Pick what to export; it is shown here, copied with a
     click, or saved as a file. Nothing on the page behind it changes. -#}
@@ -565,12 +566,15 @@
 (function () {
   var d = document.getElementById('rep-dlg'), t = document.getElementById('rep-text'), note = document.getElementById('rep-note');
   d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
-  document.getElementById('rep-open').addEventListener('click', function () {
-    t.value = 'Building the report…'; note.textContent = ''; d.showModal();
-    fetch('{{ R }}/report.txt').then(function (r) { return r.text(); }).then(function (x) {
-      t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord messages stop at 2,000, so paste it in pieces' : '');
+  var marked = document.getElementById('rep-marked');
+  function build() {
+    t.value = 'Building the report…'; note.textContent = '';
+    fetch('{{ R }}/report.txt' + (marked.checked ? '?marked=1' : '')).then(function (r) { return r.text(); }).then(function (x) {
+      t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord stops at 2,000' : '');
     });
-  });
+  }
+  marked.addEventListener('change', build);                    // off each time the report opens
+  document.getElementById('rep-open').addEventListener('click', function () { marked.checked = false; d.showModal(); build(); });
   document.getElementById('rep-copy').addEventListener('click', function () {
     t.focus(); t.select();
     var ok = false;
