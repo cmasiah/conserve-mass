@@ -312,6 +312,12 @@ def stock(request: Request, m: OrchardMember = Depends(officer), db: Session = D
                  me=m, role=svc.role_of(db, m), requests=[], tour=not svc.toured(db, m.character_id, "stock"))
 
 
+@app.get("/stock/report.json")
+def stock_report_parts(_m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
+    from app.services import cherry
+    return JSONResponse(cherry.report_parts(db))
+
+
 @app.get("/stock/report.txt", response_class=PlainTextResponse)
 def stock_report(marked: int = 0, _m: OrchardMember = Depends(officer), db: Session = Depends(get_db, scope="function")):
     from app.services import cherry

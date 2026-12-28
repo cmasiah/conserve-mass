@@ -254,6 +254,12 @@ async def alerts_category(request: Request, db: Session = Depends(get_db, scope=
     return JSONResponse({"ok": True, "muted": now})
 
 
+@router.get("/report.json")
+def report_parts(db: Session = Depends(get_db, scope="function")):
+    """The report in pieces: the pop-up builds the text from them as its buttons are clicked."""
+    return JSONResponse(svc.report_parts(db))
+
+
 @router.get("/report.txt", response_class=PlainTextResponse)
 def report(marked: int = 0, db: Session = Depends(get_db, scope="function")):
     return svc.report(db, marked=bool(marked))

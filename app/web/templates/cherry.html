@@ -540,9 +540,11 @@
 <dialog id="ch-dlg" class="ch-dlg"></dialog>
 <dialog id="rep-dlg" class="ch-dlg ch-rep"><div class="ch-dlg-body">
   <div class="ch-dlg-head"><span>Stock report</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  {#- What goes in the report: the four levels (on), then muted items and what was marked unavailable (off). -#}
+  <div class="ch-rep-pick" id="rep-pick" role="group" aria-label="In the report"></div>
   <textarea id="rep-text" rows="18" readonly aria-label="Report" style="width:100%"></textarea>
   <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button>
-    <label class="ch-rep-opt"><input type="checkbox" id="rep-marked"> Marked unavailable</label><span class="small muted" id="rep-note"></span></div>
+    <span class="small muted" id="rep-note"></span></div>
 </div></dialog>
 {#- Export: a pop-up, never another page. Pick what to export; it is shown here, copied with a
     click, or saved as a file. Nothing on the page behind it changes. -#}
@@ -566,15 +568,45 @@
 (function () {
   var d = document.getElementById('rep-dlg'), t = document.getElementById('rep-text'), note = document.getElementById('rep-note');
   d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
-  var marked = document.getElementById('rep-marked');
-  function build() {
-    t.value = 'Building the report…'; note.textContent = '';
-    fetch('{{ R }}/report.txt' + (marked.checked ? '?marked=1' : '')).then(function (r) { return r.text(); }).then(function (x) {
-      t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord stops at 2,000' : '');
-    });
+  // The report is built here from pieces the server sends once: a click on a level, Muted or
+  // Marked unavailable rewrites the text at once. The levels you leave off are remembered in this
+  // browser; Muted and Marked unavailable start off every time.
+  var pick = document.getElementById('rep-pick'), data = null, KEY = 'cherry.rep.off', off = {}, extra = {muted: false, marked: false};
+  try { (JSON.parse(localStorage.getItem(KEY)) || []).forEach(function (k) { off[k] = true; }); } catch (e) {}
+  function btn(key, label, n, on, dead) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'ore-preset small' + (on ? ' active' : '');
+    b.dataset.rep = key; b.setAttribute('aria-pressed', on); b.disabled = !!dead;
+    b.appendChild(document.createTextNode(label + ' ')); var c = document.createElement('span'); c.className = 'ch-n'; c.textContent = n; b.appendChild(c);
+    return b;
   }
-  marked.addEventListener('change', build);                    // off each time the report opens
-  document.getElementById('rep-open').addEventListener('click', function () { marked.checked = false; d.showModal(); build(); });
+  function build() {
+    if (!data) return;
+    pick.textContent = '';
+    var on = data.levels.filter(function (l) { return !off[l.key]; });
+    var count = function (l) { return l.n + (extra.muted ? l.n_muted : 0); };
+    data.levels.forEach(function (l) { pick.appendChild(btn(l.key, l.label, count(l), !off[l.key], !count(l))); });
+    var sep = document.createElement('i'); sep.className = 'ch-rep-sep'; pick.appendChild(sep);
+    var nm = data.levels.reduce(function (a, l) { return a + l.n_muted; }, 0);
+    pick.appendChild(btn('muted', 'Muted', nm, extra.muted, !nm));
+    pick.appendChild(btn('marked', 'Marked unavailable', data.marked.n, extra.marked, !data.marked.n));
+    var lines = [data.title, '### ' + on.map(function (l) { return count(l) + ' ' + l.word; }).join(' · '), data.rule];
+    on.forEach(function (l) { var x = extra.muted ? l.text_muted : l.text; if (x) lines.push(x); });
+    if (extra.marked && data.marked.text) lines.push(data.marked.text);
+    var x = lines.join('\n') + '\n';
+    t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord stops at 2,000' : '');
+  }
+  pick.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rep]'); if (!b) return;
+    var k = b.dataset.rep;
+    if (k in extra) extra[k] = !extra[k];
+    else { off[k] = !off[k]; try { localStorage.setItem(KEY, JSON.stringify(Object.keys(off).filter(function (x) { return off[x]; }))); } catch (e2) {} }
+    build();
+  });
+  document.getElementById('rep-open').addEventListener('click', function () {
+    extra.muted = extra.marked = false; data = null; pick.textContent = '';
+    t.value = 'Building the report…'; note.textContent = ''; d.showModal();
+    fetch('{{ R }}/report.json').then(function (r) { return r.json(); }).then(function (j) { data = j; build(); });
+  });
   document.getElementById('rep-copy').addEventListener('click', function () {
     t.focus(); t.select();
     var ok = false;

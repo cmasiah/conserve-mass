@@ -677,54 +677,70 @@ def part_groups(db: Session) -> list[dict]:
 REPORT_SHORT = {"Force Auxiliaries": "FAX", "Dreadnoughts": "Dreads", COMPONENTS: "Components"}      # class names as the corp says them
 
 
-def report(db: Session, marked: bool = False) -> str:
-    """A leadership-ready stock report (Discord markdown), kept short: what is out, low, at
-    the warning number and worth attention, each with its threshold, by category with one item
-    per bullet. Levels with nothing in them are left out. `marked` adds what was marked
-    unavailable by hand."""
+REPORT_LEVELS = (("out", "out", "🔴 OUT"), ("crit", "low", "🟠 LOW"), ("warn", "warn", "🟡 WARN"), ("head", "attention", "🔵 ATTENTION"))
+
+
+def report_parts(db: Session) -> dict:
+    """The stock report in pieces, so the page can build it live from what is switched on:
+    {title, rule, levels: [{key, word, label, n, n_muted, text, text_muted}], marked: {n, text}}.
+    Each level's text comes twice: as alerted on, and with the muted items added (tagged).
+    Advanced hulls never held are in neither: nobody expects them."""
     th = thresholds(db)
-    levels = {"out": [], "crit": [], "warn": [], "head": []}
+    found: dict[str, list] = {k: [] for k, _w, _l in REPORT_LEVELS}
     for g in hull_groups(db):
         for h in g["hulls"]:
-            if h["muted"] or (h["state"] == "never" and h["advanced"]):     # hulls never held count as out, except the advanced ones
+            if h["state"] == "never" and h["advanced"]:
                 continue
-            lvl = "out" if h["count"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(h["band"])
+            lvl = "out" if h["count"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(band(h["count"], th["hulls"]) if h["muted"] else h["band"])
             if lvl:
-                levels[lvl].append((h["name"], REPORT_SHORT.get(g["label"], g["label"]), h["count"]))
+                found[lvl].append((h["name"], REPORT_SHORT.get(g["label"], g["label"]), h["count"], bool(h["muted"])))
     for p in parts(db):
-        if p["muted"]:
-            continue
-        lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(p["band"])
+        lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(band(p["have"], th["parts"]) if p["muted"] else p["band"])
         if lvl:
-            levels[lvl].append((p["name"].replace(" Blueprint", ""), REPORT_SHORT.get(p["category"], p["category"]), p["have"]))
-    # Each level is a small header: Discord then spaces the levels evenly by itself, where a blank
-    # line after a bullet list leaves a wide gap. (A black circle can't be seen on Discord's dark page.)
-    heads = {"out": "### 🔴 OUT", "crit": f"### 🟠 LOW — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
-             "warn": f"### 🟡 WARN — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
-             "head": f"### 🔵 ATTENTION — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
-    words = {"out": "out", "crit": "low", "warn": "warn", "head": "attention"}
-    lines = [f"## Cherry Orchard stock report — {utcnow():%Y-%m-%d %H:%M} UTC",
-             "### " + " · ".join(f"{len(levels[k])} {words[k]}" for k in words),
-             "─" * 24]                          # a rule under the headline, before the levels
-    for key in ("out", "crit", "warn", "head"):
-        items = sorted(levels[key], key=lambda x: (x[1], x[2], x[0].lower()))
+            found[lvl].append((p["name"].replace(" Blueprint", ""), REPORT_SHORT.get(p["category"], p["category"]), p["have"], bool(p["muted"])))
+    limit = {"crit": 2, "warn": 1, "head": 0}
+
+    def block(key: str, label: str, with_muted: bool) -> tuple[int, str]:
+        items = sorted((x for x in found[key] if with_muted or not x[3]), key=lambda x: (x[1], x[2], x[0].lower()))
         if not items:
-            continue
-        lines.append(f"{heads[key]} ({len(items)})")
+            return 0, ""
+        # Each level is a small header: Discord then spaces the levels evenly by itself, where a blank
+        # line after a bullet list leaves a wide gap. (A black circle can't be seen on Discord's dark page.)
+        head = f"### {label}" + (f" — parts ≤ {th['parts'][limit[key]]}, hulls ≤ {th['hulls'][limit[key]]}" if key in limit else "")
+        lines = [f"{head} ({len(items)})"]
         by: dict[str, list[str]] = {}
-        for name, cat, n in items:
-            by.setdefault(cat, []).append(name if key == "out" else f"{name} ({n:,})")
+        for name, cat, n, quiet in items:
+            by.setdefault(cat, []).append((name if key == "out" else f"{name} ({n:,})") + (" (muted)" if quiet else ""))
         for cat, names in by.items():
             lines.append(f"__**{cat}:**__")
             lines.extend(f"* {n}" for n in names)
-    if marked:
-        from app.services import orchard
-        off = orchard.marked(db)
-        mark_names = {m["type_id"]: m for m in orchard.mark_log(db) if m["unavailable"]}
-        if off:
-            lines.append(f"### ⛔ MARKED UNAVAILABLE ({len(off)})")
-            for tid, m in sorted(off.items(), key=lambda kv: kv[1].at):
-                lines.append(f"* {mark_names.get(tid, {}).get('name') or tid} — {m.by_name or '?'}, {m.at:%Y-%m-%d}")
+        return len(items), "\n".join(lines)
+    levels = []
+    for key, word, label in REPORT_LEVELS:
+        n, text = block(key, label, False)
+        n_all, text_all = block(key, label, True)
+        levels.append({"key": key, "word": word, "label": label.split(" ", 1)[1], "n": n, "n_muted": n_all - n, "text": text, "text_muted": text_all})
+    from app.services import orchard
+    off = orchard.marked(db)
+    mark_names = {m["type_id"]: m for m in orchard.mark_log(db) if m["unavailable"]}
+    marked = [f"### ⛔ MARKED UNAVAILABLE ({len(off)})"] + [
+        f"* {mark_names.get(tid, {}).get('name') or tid} — {m.by_name or '?'}, {m.at:%Y-%m-%d}" for tid, m in sorted(off.items(), key=lambda kv: kv[1].at)]
+    return {"title": f"## Cherry Orchard stock report — {utcnow():%Y-%m-%d %H:%M} UTC", "rule": "─" * 24, "levels": levels,
+            "marked": {"n": len(off), "text": "\n".join(marked) if off else ""}}
+
+
+def report(db: Session, marked: bool = False, levels=None, muted: bool = False) -> str:
+    """A leadership-ready stock report (Discord markdown), kept short: what is out, low, at
+    the warning number and worth attention, each with its threshold, by category with one item
+    per bullet. Levels with nothing in them are left out. `levels` keeps only those level keys,
+    `muted` adds the muted items, `marked` what was marked unavailable by hand. The page builds
+    the same text from report_parts() as its buttons are clicked."""
+    parts_ = report_parts(db)
+    on = [lv for lv in parts_["levels"] if levels is None or lv["key"] in levels]
+    lines = [parts_["title"], "### " + " · ".join(f"{lv['n'] + (lv['n_muted'] if muted else 0)} {lv['word']}" for lv in on), parts_["rule"]]
+    lines += [t for t in ((lv["text_muted"] if muted else lv["text"]) for lv in on) if t]
+    if marked and parts_["marked"]["text"]:
+        lines.append(parts_["marked"]["text"])
     return "\n".join(lines).rstrip() + "\n"
 
 
