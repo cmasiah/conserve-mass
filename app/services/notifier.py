@@ -52,8 +52,9 @@ DIGEST_TITLES = {
 }
 
 # Contract news you made yourself: the other side (who accepted, or who put it up) is one of
-# your own linked characters. Reminders and problems (expiring, delivery due, failed,
-# mismatched returns) still come, since they still need doing.
+# your own linked characters, or a corporation you run from this app (a contract accepted for
+# your own corporation names the corporation, not the character). Reminders and problems
+# (expiring, delivery due, failed, mismatched returns) still come, since they still need doing.
 OWN_NEWS = {"char_accepted": "author", "new_contract": "subject", "inbox_contract": "subject",
             "status_accepted": "subject", "status_cancelled": "subject", "status_deleted": "subject",
             "status_rejected": "subject"}
@@ -64,9 +65,14 @@ def _is_own(db: Session, kind: str, subject_id: int | None, author_id: int | Non
     party = author_id if who == "author" else subject_id if who == "subject" else None
     if not party:
         return False
-    from app.models import Character
+    from app.models import Character, Corporation
     from app.services import prefs
-    return prefs.skip_own(db) and db.get(Character, party) is not None
+    if not prefs.skip_own(db):
+        return False
+    if db.get(Character, party) is not None:
+        return True
+    corp = db.get(Corporation, party)             # your home corporation, or one whose data the app syncs
+    return corp is not None and bool(corp.is_home or corp.is_tracked)
 
 
 _sent_times: deque[float] = deque()  # monotonic timestamps of messages sent (last hour)

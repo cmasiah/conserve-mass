@@ -70,6 +70,8 @@ def load_project(request: Request, pid: int, csrf: str = Form(""), db: Session =
     kept = keep_unsaved(db, d)                 # a list with changes no project holds is saved first
     data = mfg.project_data(p)
     data["project_id"] = p.id
+    for k in mfg.LIST_MARKS:                    # a saved project is a plain list: it opens as a plan
+        data.pop(k, None)
     mfg.save_project_data(d, data)
     db.commit()
     flash(request, f"Opened “{p.name}”." + (f" The list you had is kept as “{kept}”." if kept else "")

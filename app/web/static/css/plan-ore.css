@@ -55,11 +55,18 @@
 
 /* A tile: one fixed size, long names cut (the whole name is on hover) */
 .ore-hud .pn-tile { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: .5rem; align-items: center;
-  width: 12.5rem; height: 3.6rem; padding: .4rem 1.5rem .55rem .5rem; overflow: hidden; cursor: pointer; user-select: none;
+  width: 13.75rem; height: 3.6rem; padding: .4rem 1.5rem .55rem .5rem; overflow: hidden; cursor: pointer; user-select: none;
   background: var(--panel); border: 1px solid var(--line); border-radius: 2px; transition: border-color .12s, background-color .12s; }
 .ore-hud .pn-tile:hover, .ore-hud .pn-tile:focus-visible { border-color: #4b5160; outline: none; }
 .ore-hud .pn-tile.is-open { border-color: var(--amber); background: #17191e; }
-.ore-hud .pn-tile.k-final { width: 15rem; height: 4rem; border-color: #4b5160; }
+/* What the build is for: larger, lit along the top, the name in the display face. */
+.ore-hud .pn-tile.k-final { width: 18rem; height: 4.9rem; grid-template-columns: 46px minmax(0, 1fr); column-gap: .7rem; padding: .55rem 1.6rem .6rem .7rem;
+  border-color: #5b6272; border-top: 2px solid var(--amber); background: linear-gradient(180deg, rgba(245, 158, 11, .10), rgba(245, 158, 11, 0) 60%), var(--panel);
+  box-shadow: 0 6px 18px -12px rgba(245, 158, 11, .8); }
+.ore-hud .pn-tile.k-final img { width: 46px; height: 46px; }
+.ore-hud .pn-tile.k-final .pn-n { font-family: "Rajdhani", sans-serif; font-size: 1.2rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.ore-hud .pn-tile.k-final .pn-l { font-size: .88rem; }
+.ore-hud .pn-tile.k-final .pn-l b { color: var(--amber); font-size: 1rem; }
 .ore-hud .pn-tile.is-whole { cursor: default; }
 .ore-hud .pn-tile img { grid-row: 1 / 3; width: 32px; height: 32px; }
 .ore-hud .pn-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86rem; color: var(--bone); }
@@ -102,7 +109,7 @@
 .ore-hud .pn-sub-x { grid-column: 2; grid-row: 1; }
 
 /* The change menu */
-.ore-hud .pn-menu { position: absolute; z-index: 60; width: 17.5rem; max-height: 70vh; overflow: auto; padding: .35rem 0;
+.ore-hud .pn-menu { position: absolute; z-index: 60; width: 16rem; padding: .35rem 0;
   background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 12px 32px rgba(0, 0, 0, .6); }
 .ore-hud .pn-menu-h { padding: .35rem .8rem .5rem; border-bottom: 1px solid var(--line); }
 .ore-hud .pn-menu-h b { display: block; overflow-wrap: anywhere; color: var(--bone); font-size: .9rem; }
@@ -120,6 +127,16 @@
 /* pilots: a box to type in and five names at a time */
 .ore-hud .pn-who { padding: .3rem .8rem .2rem; }
 .ore-hud .pn-who-q { width: 100%; padding: .3rem .5rem; }
+.ore-hud .pn-who-q::placeholder { font-size: .76rem; font-style: italic; color: #5b606b; }
+/* An entry with more behind it: its second menu opens beside it on hover, focus or a click. */
+.ore-hud .pn-fly { position: relative; }
+.ore-hud .pn-chev { margin-left: .5rem; color: var(--steel); font-style: normal; font-size: 1.1em; line-height: 1; }
+.ore-hud .pn-chev:only-child { margin-left: auto; }
+.ore-hud .pn-sub { display: none; position: absolute; z-index: 61; left: calc(100% - 3px); top: -.4rem; width: 15rem; padding: .35rem 0;
+  background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 12px 32px rgba(0, 0, 0, .6); }
+.ore-hud .pn-menu.to-left .pn-sub { left: auto; right: calc(100% - 3px); }
+.ore-hud .pn-fly:hover > .pn-sub, .ore-hud .pn-fly:focus-within > .pn-sub, .ore-hud .pn-fly.is-open > .pn-sub { display: block; }
+.ore-hud .pn-fly:hover > .pn-more, .ore-hud .pn-fly.is-open > .pn-more { background: rgba(245, 158, 11, .12) !important; color: var(--amber); }
 .ore-hud .pn-who-l { max-height: 9.4rem; margin: .25rem -.8rem 0; overflow-y: auto; }      /* five rows */
 
 @media (prefers-reduced-motion: reduce) {
@@ -127,8 +144,9 @@
 }
 
 /* How many: a number and Set, in the menu. */
-.ore-hud .pn-make { display: flex; gap: .3rem; padding: .2rem .5rem .4rem; }
-.ore-hud .pn-make-q { flex: 1 1 auto; width: 100%; min-width: 0; background: #0f1114; border: 1px solid var(--line); color: var(--bone); padding: .3rem .5rem; font: inherit; font-size: .82rem; }
+.ore-hud .pn-make { display: flex; align-items: center; gap: .4rem; padding: .2rem .8rem .4rem 1.9rem; color: var(--steel); font-size: .82rem; }
+.ore-hud .pn-make-q { flex: 0 0 auto; width: 4.6rem; background: #0f1114; border: 1px solid var(--line); color: var(--bone); padding: .25rem .4rem; font: inherit; font-size: .82rem; text-align: right; }   /* a number of a few digits */
+.ore-hud .pn-make .pn-make-b { margin-left: auto; }
 .ore-hud .pn-make-q:focus { outline: none; border-color: var(--amber); }
 .ore-hud .pn-menu button.pn-opt.pn-make-b { flex: 0 0 auto; width: auto; padding: .3rem .7rem; border: 1px solid var(--amber); color: var(--amber); }
 

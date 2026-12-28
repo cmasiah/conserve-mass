@@ -42,9 +42,20 @@ def step_of(referer: str) -> str | None:
     return None
 
 
+def _on_screen(db: Session) -> str:
+    """What the steps show: a committed build (its id) or the plan."""
+    from app.services import mfg, planner
+    mine = planner.own(db, mfg.project_data(mfg.draft(db)))
+    return mine["id"] if mine else "plan"
+
+
 @router.get("")
-def first_step():
-    return RedirectResponse(BASE + "/plan", status_code=307)
+def first_step(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Build, from the menu: back to the step you were last on for what is on screen (so a
+    build in progress carries on where you left it), else the Plan step."""
+    to = planner_routes._step_for(request, _on_screen(db))
+    db.commit()
+    return RedirectResponse(to, status_code=307)
 
 
 def settings_context(db: Session) -> dict:
@@ -92,6 +103,10 @@ async def page(step: str, request: Request, db: Session = Depends(get_db, scope=
     if step not in KEYS:
         raise HTTPException(404)
     i = KEYS.index(step)
+    seen = dict(request.session.get("build_steps") or {})       # where each build was last looked at (this browser)
+    here = _on_screen(db)
+    if seen.get(here) != step:
+        request.session["build_steps"] = {**{k: v for k, v in list(seen.items())[-11:] if k != here}, here: step}
     extra = {"tab": "workspace", "step": step, "steps": STEPS,
              "prev_step": STEPS[i - 1] if i else None, "next_step": STEPS[i + 1] if i + 1 < len(STEPS) else None}
     extra["whatif"] = request.query_params.get("whatif") == "1"
@@ -129,14 +144,9 @@ def projects_view(db: Session, data: dict, projects: list) -> dict:
     src = next(((p, d) for p, d in saved if p.id == data.get("project_id")), None)
     now = holds(data.get("rows"))
     changed = bool(src) and not same_build(data, src[1])
-    from app.services import planner
-    live = {b["id"]: b for b in planner.started(db)}          # a project that is a started build says so
     rows = [{"id": p.id, "name": p.name, "saved": p.updated_at, "lines": holds(d.get("rows")),
              "holds": words(holds(d.get("rows"))) or "Empty", "current": bool(src) and p.id == src[0].id,
-             "same": same_build(data, d),
-             "started": ({"name": live[d["build_id"]]["name"], "at": live[d["build_id"]]["at"][:10],
-                          "pct": planner.progress(live[d["build_id"]])["pct"]} if d.get("build_id") in live else None)}
-            for p, d in saved]
+             "same": same_build(data, d)} for p, d in saved]
     return {"current": {"lines": now, "empty": not now, "source": {"id": src[0].id, "name": src[0].name} if src else None,
                         "changed": changed, "unsaved": bool(now) and (src is None or changed)},
             "rows": rows}

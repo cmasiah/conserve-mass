@@ -158,63 +158,38 @@ def _isk_text(v: float) -> str:
 # What a new build starts without; everything else (stock choice, hubs, hauling,
 # capital ME/TE...) carries over.
 BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
-              "tasks", "assign", "no_haul", "make_total", "buy_qty", "began", "build_id")
+              "tasks", "assign", "no_haul", "make_total", "buy_qty", "began", "build_id", "spare_sell")
 
 
 def same_build(a: dict, b: dict) -> bool:
-    """Whether two builds hold the same thing: the list and every choice made on it. Which
-    saved project a list came from, when it was put together, the started build it belongs
-    to, and what a page adds for its own use (keys starting with an underscore), do not count."""
-    import json
-    skip = ("project_id",) + mfg.LIST_MARKS
-
-    def plain(d: dict) -> str:
-        return json.dumps({k: v for k, v in (d or {}).items() if k not in skip and not str(k).startswith("_")},
-                          sort_keys=True, default=str)
-    return plain(a) == plain(b)
+    """Whether two builds hold the same thing: the list and every choice made on it
+    (mfg.same_list)."""
+    return mfg.same_list(a, b)
 
 
 def keep_unsaved(db: Session, draft: MfgProject) -> str | None:
     """Before the list is replaced or emptied: when it holds something no saved project has
     (never saved, or changed since), save it as a project of its own, so opening another
-    project or starting a new build cannot lose work. Returns the kept project's name."""
+    project or starting a new build cannot lose work. Returns the kept project's name. The
+    list of a committed build goes back to that build instead (with any changes waiting for
+    Update), so nothing is kept beside it."""
     from app.db import utcnow
     data = mfg.project_data(draft)
     if not data.get("rows"):
+        return None
+    from app.services import planner
+    if planner.stash(db, data):               # a committed build keeps its own list: nothing to save beside it
         return None
     src = _mine(db, data.get("project_id"))
     if src is not None and src.is_draft:
         src = None
     if src is not None and same_build(data, mfg.project_data(src)):
-        mark_source(db, draft)                # the project remembers the build it was started as
         return None
     now = utcnow()
-    from app.services import planner
-    mine = planner.own(db, data)              # a started build keeps its own name
-    name = f"{mine['name'] if mine else (src.name if src is not None else 'Unsaved list')} (kept {now:%d %b %H:%M})"[:120]
+    name = f"{src.name if src is not None else 'Unsaved list'} (kept {now:%d %b %H:%M})"[:120]
     db.add(MfgProject(name=name, owner_id=owner.current(), data=draft.data, created_at=now, updated_at=now))
     db.flush()
     return name
-
-
-def mark_source(db: Session, draft: MfgProject) -> None:
-    """Copy the list's marks (when it began, the started build it belongs to) into the saved
-    project it came from, when that project still holds the same list: opening the project
-    again then opens that build, with its own stock counted for it."""
-    data = mfg.project_data(draft)
-    src = _mine(db, data.get("project_id"))
-    if src is None or src.is_draft:
-        return
-    kept = mfg.project_data(src)
-    if not same_build(data, kept) or all(kept.get(k) == data.get(k) for k in mfg.LIST_MARKS):
-        return
-    for k in mfg.LIST_MARKS:
-        if data.get(k):
-            kept[k] = data[k]
-        else:
-            kept.pop(k, None)
-    import json
-    src.data = json.dumps(kept)               # its saved time stays: the list did not change
 
 
 def typed_amounts(data: dict, buffered: dict[int, int]) -> dict[int, int]:

@@ -31,3 +31,8 @@ html.ftips .wb:hover .wb-tip, html.ftips .pi-ready:hover .wb-tip { display: none
 .tip-layer .tip-body { overflow-wrap: anywhere; }
 .tip-layer .tip-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 130px); white-space: normal; }
 .tip-layer .tip-body .tip-head { color: var(--amber, #e8a33c); }
+
+/* A value drawn as the badge it is on the page (a tile's "built in" hub): amber when it is your choice. */
+.ftip .ftip-pill { display: inline-block; padding: 0 .35rem; border: 1px solid #71717a; border-radius: 2px; color: #a1a1aa;
+  font: 600 .72rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .06em; text-transform: uppercase; line-height: 1.4; }
+.ftip .ftip-pill.is-set { border-color: #f59e0b; color: #f59e0b; }

@@ -281,7 +281,8 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
     assert adv[GEL]["units"] == step[GEL].units_needed == 35                   # what would be bought: the need, not what a run makes
     page = client.get("/industry/build/plan").text
     advice = page.split('id="bw-advice"')[1].split("</section>")[0]
-    assert "Building is cheaper" in advice and "Buy it</button>" not in advice and "parts made here at their own cost" in advice
+    # nothing is cheaper bought: the panel says so and lists no part (only what buying saves on is an option)
+    assert "Building is cheaper" in advice and "Buy it</button>" not in advice and "<table" not in advice
 
     # Every row: switch it to Buy and the cost moves by exactly what the row said.
     for r in list(adv.values()):
@@ -452,13 +453,18 @@ def test_the_buy_step_lists_what_was_bought_by_contract_against_jita_buy(client,
     assert act["bought_contract_units"] == want and act["bought_contract"] == pytest.approx(want * jbv * 0.98)
 
 
-# ------------------------------------------------------------------ the natural order: buy first, start on Build
+# ------------------------------------------------------------------ plan, commit, switch, update
 
-def test_buying_before_start_counts_and_the_list_stays_on_screen_as_its_build(client, seeded, monkeypatch):
-    """Plan, buy, haul, then Start on the Build step. What was bought since the list was put
-    together (market or contract) shows on the Buy step before Start and joins the build at
-    Start. The list stays on screen as that build: its own stock is not held against it (it
-    used to ask to buy everything again), and it cannot be started twice by accident."""
+def _since(client):
+    return client.get("/industry/build/buy").text.split('id="bw-bought"')[1].split("</section>")[0]
+
+
+def test_a_plan_is_not_tracked_until_it_is_committed_and_then_stays_on_screen_as_its_build(client, seeded, monkeypatch):
+    """A list is a plan: nothing is tracked for it, however much is bought meanwhile. Commit
+    (on the Plan step, or on Build) sends it into the system: from then its purchases count,
+    the list stays on screen as that build, and its own stock is not held against it (it used
+    to ask to buy everything again). It cannot be committed twice by accident."""
+    from datetime import timedelta
     from app.db import utcnow
     from app.models import Asset, AssetWatch, BuildBuy, WalletTransaction
     from app.services import mfg, planner
@@ -466,126 +472,230 @@ def test_buying_before_start_counts_and_the_list_stays_on_screen_as_its_build(cl
     from tests.test_manufacturing import TRIT, _naglfar_x2
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     data = mfg.project_data(mfg.draft(seeded))
-    began = planner._when(data["began"])                        # set when the first item went on the list
+    assert "began" not in data and "build_id" not in data
     need = int(mfg.compute(seeded, dict(data)).before.buy[TRIT])
-    # 1,000 bought on the market and 500 by contract while working the Buy step; both arrived
-    seeded.add(WalletTransaction(transaction_id=1, owner_type="character", owner_id=CHARS[0], division=0, type_id=TRIT,
-                                 quantity=1000, unit_price=4.0, is_buy=True, date=utcnow()))
-    seeded.add(BuildBuy(contract_id=77001, buyer_id=CHARS[0], seller_id=2112999001, date=utcnow(), type_id=TRIT,
-                        quantity=500, price=2500.0))
     S = 1_035_000_000_001
     seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
     seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=TRIT, quantity=1500, location_id=S, site_id=S))
+    seeded.add(WalletTransaction(transaction_id=1, owner_type="character", owner_id=CHARS[0], division=0, type_id=TRIT,
+                                 quantity=1000, unit_price=4.0, is_buy=True, date=utcnow() - timedelta(minutes=5)))
     seeded.commit()
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
-    panel = client.get("/industry/build/buy").text.split('id="bw-bought"')[1].split("</section>")[0]
-    assert "This list" in panel and f'value="{began:%Y-%m-%d}"' in panel and "Market 4.00K" in panel
+    plan, buy = client.get("/industry/build/plan").text, client.get("/industry/build/buy").text
+    # the plan says it is a plan, offers Commit on the Plan step, and shows no purchases
+    assert "Plan · not tracked" in plan and "Commit build</button>" in plan.split('id="bw-start"')[1].split("</section>")[0]
+    assert 'id="bw-bought"' not in buy and "Not committed" in plan.split('id="bw-builds"')[1].split("</div>")[0]
     seeded.expire_all()
-    data = mfg.project_data(mfg.draft(seeded))
-    before = mfg.compute(seeded, dict(data))
+    before = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert before.plan.buy[TRIT] == need - 1500
 
-    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})          # Clear list is off by default
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two Naglfars"})
     seeded.expire_all()
     b = planner.started(seeded)[0]
     data = mfg.project_data(mfg.draft(seeded))
-    assert data["rows"] and data["build_id"] == b["id"] and b["began"] == data["began"]
-    # what is still to buy, and what was bought before Start: the whole of what the list buys
-    assert int(b["plan"]["buy_units"][str(TRIT)]) == need
-    assert b["plan"]["buy"] == pytest.approx(before.material_cost + 1500 * before.price[TRIT])
+    assert data["rows"] and data["build_id"] == b["id"] and "began" not in b
+    assert mfg.same_list(b["list"], data) and "build_id" not in b["list"]              # the build keeps its own list
+    assert int(b["plan"]["buy_units"][str(TRIT)]) == need - 1500                        # what is still to buy
+    assert planner.actuals(seeded, [b])[b["id"]]["bought_units"] == 0                   # bought before Commit: not counted
+    # bought after Commit, on the market and by contract: counted
+    seeded.add(WalletTransaction(transaction_id=2, owner_type="character", owner_id=CHARS[0], division=0, type_id=TRIT,
+                                 quantity=200, unit_price=4.0, is_buy=True, date=utcnow()))
+    seeded.add(BuildBuy(contract_id=77001, buyer_id=CHARS[0], seller_id=2112999001, date=utcnow(), type_id=TRIT,
+                        quantity=300, price=1500.0))
+    seeded.commit()
     a = planner.actuals(seeded, [b])[b["id"]]
-    assert (a["bought_units"], a["bought_contract_units"]) == (1500, 500)
-    assert a["bought"] == pytest.approx(1000 * 4.0 + 2500.0)
-    # its own stock is its own: the Buy step still asks for the rest only
+    assert (a["bought_units"], a["bought_contract_units"]) == (500, 300) and a["bought"] == pytest.approx(800.0 + 1500.0)
+    panel = _since(client)
+    assert "Two Naglfars" in panel and f'value="{b["at"][:10]}"' in panel and "Market 800" in panel
+    # its own stock is its own: the Buy step still asks for the rest only; another list sees none of it
     mine = dict(data, _reserved=planner.held_for(seeded, data))
     assert planner.own(seeded, data)["id"] == b["id"] and mfg.compute(seeded, mine).plan.buy[TRIT] == need - 1500
-    # another list sees none of that stock: it is held for this build
     other = {k: v for k, v in data.items() if k != "build_id"}
     other["_reserved"] = planner.held_for(seeded, other)
     assert mfg.compute(seeded, other).plan.buy[TRIT] == need
-    page = client.get("/industry/build/build").text
-    start = page.split('id="bw-start"')[1].split("</section>")[0]
-    assert "Started " in start and "Start another" in start and 'placeholder="Name this build"' not in start
-    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Again"})                 # a second click: nothing
+    for step in ("plan", "build"):
+        start = client.get(f"/industry/build/{step}").text.split('id="bw-start"')[1].split("</section>")[0]
+        assert "Committed " in start and "Tracked" in start and "Commit build</button>" not in start
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Again"})       # a second click: nothing
     seeded.expire_all()
     assert [x["name"] for x in planner.started(seeded)] == ["Two Naglfars"]
-    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Repeat order", "again": "1"})
+
+    # The job was taken a week ago: move the Since day back and what was bought before Commit counts too.
+    client.post("/industry/planner/began", data={"csrf": csrf, "date": (utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")})
+    client.post("/industry/planner/began", data={"csrf": csrf, "date": "soon"})        # not a day: left alone
     seeded.expire_all()
-    assert [x["name"] for x in planner.started(seeded)] == ["Two Naglfars", "Repeat order"]
-    assert mfg.project_data(mfg.draft(seeded))["build_id"] == planner.started(seeded)[1]["id"]
+    b = planner.started(seeded)[0]
+    assert b["began"][:10] == (utcnow() - timedelta(days=7)).strftime("%Y-%m-%d")
+    assert int(b["plan"]["buy_units"][str(TRIT)]) == need                               # 1,000 bought before + 252 still + 500 after
+    assert b["plan"]["buy"] == pytest.approx(before.material_cost + 1500 * before.price[TRIT])
+    a = planner.actuals(seeded, [b])[b["id"]]
+    assert a["bought_units"] == 1500 and "Market 4.80K" in _since(client)
 
 
-def test_two_builds_run_side_by_side_and_projects_switches_between_them(client, seeded, monkeypatch):
-    """A second order comes in while the first is running: New build keeps the first list as a
-    project that remembers its build, the second is started on its own, and opening either
-    project puts that build back on the steps. Nothing is lost when Start clears the list."""
+def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_between_them(client, seeded, monkeypatch):
+    """A new order comes in while a build is 70% through: "+ New build" in the builds bar
+    opens an empty plan, the running build keeps its own list, and the bar puts either back
+    on the steps. A plan that is set aside is not lost, and each build is found again on the
+    step it was last looked at. Build, from the menu, carries on where you were."""
+    from app.services import mfg, planner
+    from tests.test_manufacturing import HULL, PART, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    seeded.expire_all()
+    first = planner.started(seeded)[0]
+    client.get("/industry/build/build")                                    # where the first build is being worked
+    bar = client.get("/industry/build/build").text.split('id="bw-builds"')[1].split("</div>")[0]
+    assert 'aria-current="true"' in bar and "Hulls" in bar and "+ New build" in bar
+
+    r = client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"}, follow_redirects=False)
+    assert r.headers["location"].endswith("/industry/build/plan")
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert not data["rows"] and "build_id" not in data and planner.parked(seeded) is None
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
+    bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
+    assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and 'name="to" value="%s"' % first["id"] in bar
+
+    # back to the running build: the plan is set aside, and the build opens on the step it was left on
+    r = client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]}, follow_redirects=False)
+    assert r.headers["location"].endswith("/industry/build/build")
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert planner.own(seeded, data)["id"] == first["id"] and [r["type_id"] for r in data["rows"]] == [HULL]
+    assert [r["type_id"] for r in planner.parked(seeded)["rows"]] == [PART]
+    assert client.get("/industry/build", follow_redirects=False).headers["location"].endswith("/industry/build/build")
+    bar = client.get("/industry/build/build").text.split('id="bw-builds"')[1].split("</div>")[0]
+    assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and "+ New build" not in bar
+
+    # and to the plan again: it is committed as a second build; both are in the bar
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    seeded.expire_all()
+    assert [r["type_id"] for r in mfg.project_data(mfg.draft(seeded))["rows"]] == [PART] and planner.parked(seeded) is None
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
+    seeded.expire_all()
+    second = planner.started(seeded)[1]
+    assert planner.own(seeded, mfg.project_data(mfg.draft(seeded)))["id"] == second["id"]
+    bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
+    assert bar.count("bw-chip") >= 3 and "Hulls" in bar and "Plates" in bar and "+ New build" in bar
+    # New build from Projects leaves both builds whole
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})
+    seeded.expire_all()
+    assert not mfg.project_data(mfg.draft(seeded))["rows"] and len(planner.started(seeded)) == 2
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": second["id"]})
+    seeded.expire_all()
+    assert [r["type_id"] for r in mfg.project_data(mfg.draft(seeded))["rows"]] == [PART]
+
+    # A plan set aside is never lost: not when Projects empties the list while it waits...
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]})            # 7 hulls set aside
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})                          # New build, from the drawer
+    seeded.expire_all()
+    assert not mfg.project_data(mfg.draft(seeded))["rows"] and planner.parked(seeded)["rows"][0]["units"] == 7
+    bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
+    assert "7 × Naglfar" in bar and 'name="to" value="plan"' in bar                             # still one click away
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": second["id"]})            # an empty list sets nothing aside
+    seeded.expire_all()
+    assert planner.parked(seeded)["rows"][0]["units"] == 7
+    # ...and not when another plan is set aside on top of it: the older one is kept as a project
+    client.post("/industry/manufacturing/clear", data={"csrf": csrf})
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "9", "me": "0", "te": "0"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]})
+    seeded.expire_all()
+    from sqlalchemy import select
+    from app.models import MfgProject
+    kept = seeded.scalar(select(MfgProject).where(MfgProject.name.like("Plan (kept%")))
+    assert mfg.project_data(kept)["rows"][0]["units"] == 7 and planner.parked(seeded)["rows"][0]["units"] == 9
+    assert len(planner.started(seeded)) == 2 and all(b.get("list") for b in planner.started(seeded))
+
+
+def test_a_build_committed_before_builds_kept_their_list_adopts_the_one_on_screen(client, seeded, monkeypatch):
+    """A build from 0.12.9 has no list of its own, and its list may carry that version's
+    marks. The list on screen, which is its own, becomes the list it keeps, with no false
+    "not tracked" notice; a saved project opens as a plain plan."""
+    import json
     from sqlalchemy import select
     from app.models import MfgProject
     from app.services import mfg, planner
-    from tests.test_manufacturing import PART, _naglfar_x2
+    from app.services.jump import change_json
+    from tests.test_manufacturing import _naglfar_x2
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Hulls"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
     seeded.expire_all()
-    first = planner.started(seeded)[0]
-    hulls = seeded.scalar(select(MfgProject).where(MfgProject.name == "Hulls"))
-    assert mfg.project_data(hulls)["build_id"] == first["id"]           # the project remembers its build
+    bid = planner.started(seeded)[0]["id"]
 
-    client.post("/industry/manufacturing/clear", data={"csrf": csrf})   # New build
+    def old(everything):
+        for b in everything["test-account"]:
+            b.pop("list")
+        return everything
+    change_json(seeded, planner.STARTED_KEY, {}, old)
+    hulls = seeded.scalar(select(MfgProject).where(MfgProject.name == "Hulls"))
+    hulls.data = json.dumps({**mfg.project_data(hulls), "build_id": bid, "began": "2026-12-27T00:00:00+00:00"})
+    seeded.commit()
+    page = client.get("/industry/build/plan").text
+    assert 'id="bw-untracked"' not in page and "Not updated" not in page
+    seeded.expire_all()
+    assert planner.started(seeded)[0]["list"]["rows"]
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post(f"/industry/manufacturing/projects/{hulls.id}/load", data={"csrf": csrf})
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
-    assert not data["rows"] and "build_id" not in data and "began" not in data
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
-    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates", "clear": "1"})     # Clear list ticked
-    seeded.expire_all()
-    second = planner.started(seeded)[1]
-    assert not mfg.project_data(mfg.draft(seeded))["rows"]
-    kept = seeded.scalar(select(MfgProject).where(MfgProject.name.like("Plates (kept%")))
-    assert mfg.project_data(kept)["build_id"] == second["id"]           # cleared, not lost
-
-    drawer = client.get("/industry/build/plan").text.split('id="bw-projects"')[1]
-    assert drawer.count("Started ·") == 2
-    for proj, build in ((hulls, first), (kept, second)):
-        client.post(f"/industry/manufacturing/projects/{proj.id}/load", data={"csrf": csrf})
-        seeded.expire_all()
-        data = mfg.project_data(mfg.draft(seeded))
-        assert planner.own(seeded, data)["id"] == build["id"]
-        start = client.get("/industry/build/build").text.split('id="bw-start"')[1].split("</section>")[0]
-        assert build["name"] in start and "Start another" in start
-    seeded.expire_all()
-    assert len(planner.started(seeded)) == 2 and seeded.scalar(select(MfgProject).where(MfgProject.name.like("%(kept%(kept%"))) is None
+    assert data["rows"] and "build_id" not in data and "began" not in data and planner.own(seeded, data) is None
 
 
-def test_the_day_purchases_count_from_can_be_moved_back_to_when_the_job_was_taken(client, seeded, monkeypatch):
-    """A list put together before this was kept has no beginning, and a job may have been
-    taken before the list was typed in: the Buy step's Since date moves it, for the list and
-    for its started build alike."""
-    from datetime import timedelta
-    from app.db import utcnow
-    from app.models import WalletTransaction
+def test_items_added_to_a_committed_build_are_not_tracked_until_update(client, seeded, monkeypatch):
+    """Five more are wanted after the build is committed: the list on screen grows, and every
+    step says in so many words that the added items are not tracked yet. Update takes them
+    into the build (its jobs, what it holds and its plan follow; what was counted stays);
+    Discard changes puts the list back. The changes survive switching to another build."""
     from app.services import mfg, planner
-    from tests.test_db_locking import CHARS
-    from tests.test_manufacturing import TRIT, _naglfar_x2
+    from tests.test_manufacturing import HULL, PART, _naglfar_x2
+    from tests.test_planner import _job
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    week = utcnow() - timedelta(days=7)
-    seeded.add(WalletTransaction(transaction_id=1, owner_type="character", owner_id=CHARS[0], division=0, type_id=TRIT,
-                                 quantity=300, unit_price=4.0, is_buy=True, date=week + timedelta(days=1)))
-    seeded.commit()
-
-    def market():
-        html = client.get("/industry/build/buy").text
-        return html.split('id="bw-bought"')[1].split("</section>")[0]
-    assert "Market 0" in market()                                # bought before the list began: not counted
-    client.post("/industry/planner/began", data={"csrf": csrf, "date": week.strftime("%Y-%m-%d")})
-    assert "Market 1.20K" in market() and f'value="{week:%Y-%m-%d}"' in market()
-    client.post("/industry/planner/began", data={"csrf": csrf, "date": "soon"})                  # not a day: left alone
-    assert f'value="{week:%Y-%m-%d}"' in market()
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
     seeded.expire_all()
     b = planner.started(seeded)[0]
-    assert planner.actuals(seeded, [b])[b["id"]]["bought_units"] == 300
-    client.post("/industry/planner/began", data={"csrf": csrf, "date": utcnow().strftime("%Y-%m-%d")})   # moved forward again
+    was = b["plan"]
+    _job(seeded, 501, PART, 20)                                             # the plates go in: 20 runs counted
+    assert planner.observe(seeded)
+    seeded.commit()
+    assert 'id="bw-untracked"' not in client.get("/industry/build/plan").text
+
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    for step in ("plan", "buy", "build"):
+        page = client.get(f"/industry/build/{step}").text
+        note = page.split('id="bw-untracked"')[1].split("</div>")[0]
+        assert "Not tracked yet" in note and "+3 × Naglfar" in note and "Update build</button>" in note
+    assert "Not updated" in page.split('id="bw-builds"')[1].split("</div>")[0]
     seeded.expire_all()
     b = planner.started(seeded)[0]
-    assert b["began"][:10] == utcnow().strftime("%Y-%m-%d") == mfg.project_data(mfg.draft(seeded))["began"][:10]
-    assert planner.actuals(seeded, [b])[b["id"]]["bought_units"] == 0
+    assert [i["units"] for i in b["items"]] == [2] and b["plan"] == was     # the build itself: untouched
+
+    # the changes wait with the build while another plan is looked at
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    seeded.expire_all()
+    assert sum(r["units"] for r in planner.started(seeded)[0]["work"]["rows"]) == 5
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": b["id"]})
+    assert "+3 × Naglfar" in client.get("/industry/build/plan").text
+
+    client.post("/industry/planner/update", data={"csrf": csrf})
+    seeded.expire_all()
+    b = planner.started(seeded)[0]
+    assert sum(i["units"] for i in b["items"]) == 5 and "work" not in b and not b["done"]
+    assert b["plan"]["sell_units"] == {str(HULL): 5} and b["plan"]["sale"] == pytest.approx(was["sale"] * 2.5)
+    assert planner.installed(b) == {str(PART): 20}                          # what was counted stays
+    assert b["steps"][str(PART)]["runs"] > 20 and b["steps"][str(HULL)]["runs"] == 5
+    assert planner.progress(b)["installed"] == 20
+    assert b["updates"][-1]["profit"] == was["profit"] and [i["units"] for i in b["updates"][-1]["items"]] == [2]
+    page = client.get("/industry/build/plan").text
+    assert 'id="bw-untracked"' not in page and "Not updated" not in page
+
+    # a change that is dropped: the list goes back to what was committed
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    assert "+1 × Naglfar" in client.get("/industry/build/plan").text
+    client.post("/industry/planner/revert", data={"csrf": csrf})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert sum(r["units"] for r in data["rows"]) == 5 and data["build_id"] == b["id"]
+    assert 'id="bw-untracked"' not in client.get("/industry/build/plan").text

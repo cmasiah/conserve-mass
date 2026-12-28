@@ -1,0 +1,44 @@
+{% from "partials/tipcard.html" import tc %}
+{#- Which build the steps are showing: every committed build still running, and the plan (a
+    list that is not committed: nothing is tracked for it). One click puts another on the
+    steps; what was on screen is kept. Under it, when the committed build on screen has
+    changes it has not taken: what they are, and Update. -#}
+{% set B = bar %}
+{% if B and (B.builds or not B.plan.empty) %}
+<div class="bw-builds" id="bw-builds" role="navigation" aria-label="Builds">
+  <span class="bw-builds-l">Builds</span>
+  {% for b in B.builds %}
+  {% set card = tc(b.name, [['Committed', 'tracked', 'jobs, fees, purchases, sales'], ['Jobs installed', b.pct ~ '%', ''], ['List', b.holds or '—', '']] + ([['Changes', 'waiting for Update', 'not tracked yet']] if b.waiting else [])) %}
+  {% if b.here %}
+  <span class="bw-chip is-here" aria-current="true" {{ card }}><b>{{ b.name }}</b><i class="hv-pill hv-pill-ok">{{ 'Done' if b.done else b.pct ~ '%' }}</i>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}</span>
+  {% else %}
+  <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="{{ b.id }}">
+    <button class="bw-chip" {{ card }}><b>{{ b.name }}</b><i class="hv-pill {{ 'hv-pill-ok' if b.done }}">{{ 'Done' if b.done else b.pct ~ '%' }}</i>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}</button></form>
+  {% endif %}
+  {% endfor %}
+  {% if B.plan.here %}
+  <span class="bw-chip is-here is-plan" aria-current="true" {{ tc('Plan', [['Not committed', 'nothing is tracked', ''], ['Commit', 'on the Plan step', 'when you take the job'], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></span>
+  {% elif B.plan.blank and B.plan.empty %}
+  {#- an empty list on screen, and no plan set aside: nothing to offer -#}
+  {% else %}
+  <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="plan">
+    {% if B.plan.empty %}<button class="bw-chip is-new" {{ tc('New build', [['Opens', 'an empty plan', 'your settings stay'], ['The build on screen', 'keeps running', 'it stays in this bar']]) }}>+ New build</button>
+    {% else %}<button class="bw-chip is-plan" {{ tc('Plan', [['Set aside', 'while a build is on screen', ''], ['Not committed', 'nothing is tracked', ''], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
+  {% endif %}
+</div>
+{% endif %}
+{% if mine and mine_diff %}
+{% set D = mine_diff %}
+<div class="bw-untracked" id="bw-untracked" role="status">
+  <b>Not tracked yet</b>
+  {% for a in D.added %}<i class="hv-pill hv-pill-front">+{{ '{:,}'.format(a.units) }} × {{ a.name }}</i>{% endfor %}
+  {% for a in D.removed %}<i class="hv-pill hv-pill-cap">−{{ '{:,}'.format(a.units) }} × {{ a.name }}</i>{% endfor %}
+  {% if D.choices %}<i class="hv-pill hv-pill-front">Choices changed</i>{% endif %}
+  <span class="bw-untracked-r">
+    <form method="post" action="/industry/planner/update" class="pl-inline" data-confirm="Update {{ mine.name }}?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="ore-preset small bw-update" {{ tc('Update build', [['Takes', 'the list as it is now', 'into ' ~ mine.name], ['Jobs', 'installed so far + still needed', ''], ['Plan', 'the whole list, priced today', 'the plan it had is kept in its history'], ['Keeps', 'everything counted so far', 'jobs, fees, purchases, sales']]) }}>Update build</button></form>
+    <form method="post" action="/industry/planner/revert" class="pl-inline" data-confirm="Drop the changes?"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="ore-chip dim" {{ tc('Discard changes', [['The list', 'goes back', 'to what ' ~ mine.name ~ ' was committed with']]) }}>Discard changes</button></form>
+  </span>
+</div>
+{% endif %}

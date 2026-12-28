@@ -55,6 +55,7 @@
     return i === a.length ? 2 : 0;
   };
   const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
+  const SPARES = [['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain'], ['keep', 'Not sold']];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
 
   const st = { view: mem.get('pn-view', 'all'), which: mem.get('pn-which', finals[0]), open: new Set(mem.get('pn-open', [])) };
@@ -87,6 +88,14 @@
     return el;
   }
 
+  // A name that does not fit its tile is drawn a little smaller, down to a floor, before it is cut.
+  function fitName(el) {
+    const nm = el.querySelector('.pn-n');
+    if (!nm || !nm.clientWidth) return;
+    let size = parseFloat(getComputedStyle(nm).fontSize);
+    const floor = size * 0.8;
+    while (nm.scrollWidth > nm.clientWidth && size > floor) { size -= 0.5; nm.style.fontSize = size + 'px'; }
+  }
   const fact = (l, v) => `<span>${l} <b>${esc(v)}</b></span>`;
   function facts(t) {
     const out = [fact('Need', n(t.qty))];
@@ -107,6 +116,7 @@
   function row(host, items, base, f, animate) {
     host.classList.add('pn-row');
     const els = items.map(([key, qty]) => host.appendChild(tile(key, base + '/' + key, qty)));
+    requestAnimationFrame(() => els.forEach(fitName));
     for (const el of els) if (st.open.has(el.dataset.path)) sub(host, el, f, animate === el.dataset.path);
   }
   function sub(host, el, f, animate) {
@@ -221,23 +231,35 @@
       `<button type="button" class="pn-opt" role="menuitemradio" aria-checked="${on ? 'true' : 'false'}" data-post='${esc(JSON.stringify(post))}'>${esc(label)}${note ? `<small class="${cls}">${esc(note)}</small>` : ''}</button>`;
     const step = '/industry/manufacturing/step/' + t.id;
     let h = `<div class="pn-menu-h"><b>${esc(t.name)}</b><span>Need ${n(t.qty)}${covered(t) ? ` · covered ${n(covered(t))}` : ''} · have ${n(t.have)} · short ${n(t.short)}</span></div>`;
+    // An entry that opens a second menu beside it (hover, or a click): the choices behind it stay out of the way.
+    const fly = (label, on, note, inner, cls = '') =>
+      `<div class="pn-fly"><button type="button" class="pn-opt pn-more" role="menuitem" aria-haspopup="true" aria-checked="${on ? 'true' : 'false'}">${esc(label)}${note ? `<small class="${cls}">${esc(note)}</small>` : ''}<i class="pn-chev" aria-hidden="true">›</i></button><div class="pn-sub" role="menu">${inner}</div></div>`;
+    const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
     if (t.kind !== 'final') {
       const buying = t.kind === 'buy';
+      const src = (SOURCES.find(x => x[0] === t.source) || [])[1] || t.src;
+      const prices = on => SOURCES.map(([v, label]) => opt(label, on && t.source === v && !t.fixed, [step, { source: v }])).join('');
       if (t.made && !t.never) {
-        h += '<div class="pn-menu-l">Build or buy</div>' + opt(t.act === 'reaction' ? 'React it' : 'Build it', !buying, [step, { buy: '0' }]);
-        for (const [v, label] of SOURCES) h += opt('Buy at ' + label, buying && t.source === v && !t.fixed, [step, { source: v }]);
+        h += opt(t.act === 'reaction' ? 'React' : 'Build', !buying, [step, { buy: '0' }]);
+        h += fly('Buy', buying, buying ? (t.fixed ? 'fixed price' : src) : '', prices(buying));
         if (!buying) {
-          // How many: make more of this part than the build needs, in the same job; the rest is kept
+          // How many: make more of this part than the build needs, in the same job; the rest is sold or kept
           const own = t.qty - (t.more || 0);
           h += '<div class="pn-menu-l">How many</div>' + opt('What the build needs · ' + n(own), !t.more, [step, { make: '' }]);
-          h += `<div class="pn-make"><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="Make more: total" aria-label="How many to make in all"><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
+          h += `<div class="pn-make"><span>Make</span><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="${own + 1}+" aria-label="How many to make in all"><span>in all</span><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
+          if (t.more) {
+            // The extra units are made to be sold: say at what price, so the profit counts them
+            const how = t.spare || 'jbv';
+            h += fly(`Sell the ${n(t.more)} spare`, false, (SPARES.find(x => x[0] === how) || [])[1] || '',
+              SPARES.map(([v, label]) => opt(label, how === v, [step, { spare: v }])).join(''));
+          }
         }
       } else {
         h += '<div class="pn-menu-l">Priced at</div>';
         // Automatic: its category's price, and the Fountain market by itself when that
         // covers all of it for less. The rest pin the item to one price.
         h += opt('Automatic', !t.own && !t.fixed, [step, { source: 'auto' }], t.own ? '' : t.src, t.home_auto ? 'pos' : '');
-        for (const [v, label] of SOURCES) h += opt(label, t.own && t.source === v && !t.fixed, [step, { source: v }]);
+        h += fly('Other', t.own && !t.fixed, t.own ? src : '', prices(t.own));
       }
       if (t.fixed) h += `<div class="pn-menu-n">Fixed buy price ${isk(t.price)} is used. Change it under Prices.</div>`;
       else if (t.never) h += '<div class="pn-menu-n">On your Never build list.</div>';
@@ -247,30 +269,32 @@
       for (const [v, label] of CHANNELS) h += opt(label, t.chan === v, ['/industry/manufacturing/sale-channel', { type_id: t.id, channel: v }]);
     }
     if (t.hubs.length) {
+      // Where it is built now, ticked; every other hub is one step away, with its index and
+      // what it changes once the jump fuel to carry things there and back is paid (the jobs,
+      // fuel and trips behind that are the Haul step's to show, not this menu's).
       h += `<div class="pn-menu-l">${t.act === 'reaction' ? 'React in' : 'Build in'}</div>`;
-      for (const o of t.hubs) {
+      const line = o => {
         const idx = o.no_idx ? 'no index' : (o.idx * 100).toFixed(2) + '%';
-        // what it changes once the jump fuel to carry its inputs there and the result back is paid
-        const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
-        const note = idx + ' · ' + (o.cur ? 'now' : !o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net));
-        h += opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
-        if (!o.cur && o.ok && o.haul !== null && Math.abs(o.haul) > 0.5)
-          h += `<div class="pn-menu-n pn-menu-f">jobs ${sign(o.delta)} · fuel ${sign(o.haul)}${o.trips > 0 ? ` · ${o.trips} more trip${o.trips === 1 ? '' : 's'}` : ''}</div>`;
-        else if (!o.cur && o.ok && o.haul === null && o.m3 > 9000)
-          h += `<div class="pn-menu-n pn-menu-f">${n(Math.round(o.m3))} m³ to haul · fuel not priced</div>`;
-      }
+        const note = idx + (o.cur ? '' : ' · ' + (!o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net)));
+        return opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
+      };
+      const rest = t.hubs.filter(o => !o.cur), best = rest.filter(o => o.ok && o.net < -0.5).sort((a, b) => a.net - b.net)[0];
+      h += t.hubs.filter(o => o.cur).map(line).join('');
+      if (rest.length) h += fly('Other', false, best ? sign(best.net) : '', rest.map(line).join(''), best ? 'pos' : '');
     }
     if (t.who_opts.length) {
       // Automatic, or one pilot from a short list you narrow by typing (never a wall of names)
       const mine = t.who_opts.find(o => o.id === t.picked);
       h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }], t.picked ? '' : t.who.slice(0, 2).join(', '));
       if (mine) h += opt(mine.name, true, ['/industry/manufacturing/assign', { type_id: t.id, character_id: mine.id }]);
-      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Pick a pilot who can ${t.act === 'reaction' ? 'react' : 'build'} it" aria-label="Pick a pilot" autocomplete="off"><div class="pn-who-l" role="group" hidden></div></div>`;
+      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Search capable pilots…" aria-label="Search the pilots who can ${t.act === 'reaction' ? 'react' : 'build'} it" autocomplete="off"><div class="pn-who-l" role="group" hidden></div></div>`;
     }
     menu = document.createElement('div');
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;
     menu.dataset.path = el.dataset.path;
     root.append(menu);
+    // the second menus open to the right, or to the left when the edge of the window is near
+    requestAnimationFrame(() => { if (menu && menu.getBoundingClientRect().right + 250 > innerWidth) menu.classList.add('to-left'); });
     const mk = menu.querySelector('.pn-make-q');
     if (mk) {
       const b = menu.querySelector('.pn-make-b');
@@ -345,6 +369,12 @@
   });
   root.addEventListener('click', e => {
     const b = e.target.closest('.pn-menu .pn-opt');
+    if (b && b.classList.contains('pn-more')) {      // a touch or a click: open its second menu, and close the others
+      const f = b.parentElement, was = f.classList.contains('is-open');
+      menu.querySelectorAll('.pn-fly.is-open').forEach(x => x.classList.remove('is-open'));
+      f.classList.toggle('is-open', !was);
+      return;
+    }
     if (b) { send(b); return; }
     const v = e.target.closest('#pn-view [data-view]');
     if (v) { st.view = v.dataset.view; save(); draw(false); }

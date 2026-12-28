@@ -157,6 +157,17 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
             _count_buys(db, [type_id])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
         data["buy"] = sorted(buy)
+    if str(form.get("price_at", "")) in supply.ITEM_CYCLE + ("auto",):
+        # The price a part would be bought at, without switching it to Buy (Build or buy's own list).
+        srcs = dict(mfg.settings(db).get("item_sources") or {})
+        if form.get("price_at") == "auto":
+            srcs.pop(str(type_id), None)
+        else:
+            srcs[str(type_id)] = str(form.get("price_at"))
+        mfg.save_settings(db, {"item_sources": srcs})
+    if str(form.get("spare", "")) in mfg.SPARE_SELL:
+        # How the units made on top of the need are sold: at Jita buy, on the market, or kept.
+        data["spare_sell"] = {**(data.get("spare_sell") or {}), str(type_id): str(form.get("spare"))}
     if "make" in form:
         # "How many": make this part up to a number, more than the build needs; empty goes back.
         n = min(_int(form.get("make")) or 0, MAKE_MORE_MAX)

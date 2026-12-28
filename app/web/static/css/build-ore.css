@@ -15,13 +15,29 @@
 .ore-hud .bw-step-s { font-style: normal; font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .bw-step.is-here { border-bottom-color: var(--amber); background: #15171c; color: var(--bone); }
 .ore-hud .bw-step.is-here > b { background: var(--amber); border-color: var(--amber); color: #0b0c0f; }
-.ore-hud .bw-step.is-next .bw-step-s { color: var(--amber); }
+.ore-hud .bw-step.is-next .bw-step-s, .ore-hud .bw-step.is-todo .bw-step-s { color: var(--amber); }      /* every step with something waiting is lit */
+.ore-hud .bw-step.is-todo > b { border-color: rgba(245, 158, 11, .55); }
 .ore-hud .bw-step.is-next > b { border-color: var(--amber); color: var(--amber); }
 .ore-hud .bw-step.is-clear .bw-step-s { color: var(--green); }
 .ore-hud .bw-todo { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: 0 0 .9rem; padding: .45rem .7rem; border-left: 2px solid var(--amber); color: var(--steel); font-size: .88rem; }
 .ore-hud .bw-todo span { display: inline-flex; align-items: center; gap: .45rem; }
 .ore-hud .bw-todo b { font-family: "JetBrains Mono", monospace; font-size: .74rem; color: var(--amber); }
 .ore-hud .bw-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
+/* Back and Next are one size. Next is the one filled button on the page: it is where the eye should land. */
+.ore-hud .bw-nav .bw-go { display: inline-flex; align-items: center; justify-content: center; gap: .7rem; min-width: 15rem; padding: .75rem 1.5rem;
+  font-size: 1.05rem; letter-spacing: .08em; text-transform: uppercase; text-decoration: none; transition: background .15s, box-shadow .15s, border-color .15s; }
+.ore-hud .bw-nav .bw-back { color: var(--steel); }
+.ore-hud .bw-nav .bw-back::before { content: "\2039"; font-size: 1.5em; line-height: .6; transition: transform .15s; }
+.ore-hud .bw-nav .bw-back:hover { color: var(--bone); border-color: var(--steel); }
+.ore-hud .bw-nav .bw-back:hover::before { transform: translateX(-4px); }
+.ore-hud .bw-nav .bw-next { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, .35), 0 8px 26px -10px rgba(245, 158, 11, .9); }
+.ore-hud .bw-nav .bw-next::after { content: "\203A"; font-size: 1.5em; line-height: .6; transition: transform .15s; }
+.ore-hud .bw-nav .bw-next:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, .6), 0 10px 30px -8px rgba(245, 158, 11, 1); }
+.ore-hud .bw-nav .bw-next:hover::after { transform: translateX(5px); }
+.ore-hud .bw-nav .bw-next-s { padding-left: .7rem; border-left: 1px solid rgba(11, 12, 14, .35); font-weight: 600; opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .ore-hud .bw-nav .bw-go, .ore-hud .bw-nav .bw-go::before, .ore-hud .bw-nav .bw-go::after { transition: none; } }
 .ore-hud .bw-empty { display: grid; gap: .7rem; }
 @media (max-width: 1100px) {
   .ore-hud .bw-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -184,3 +200,25 @@
 .ore-hud .bw-ask-row .ore-find { width: 100%; grid-column: 2 / 4; }
 .ore-hud .bw-ask-row .ore-find::placeholder { font-size: .76rem; color: #5b5f69; }
 .ore-hud .bw-ask-go { display: flex; justify-content: flex-end; padding-top: .9rem; }
+
+/* The builds bar: which build the steps are showing. The one on screen is lit; the rest are one click away. */
+.ore-hud .bw-builds { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .9rem; padding: .45rem .6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .bw-builds-l { font-family: "Rajdhani", sans-serif; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--steel); padding-right: .3rem; }
+.ore-hud .bw-chip { display: inline-flex; align-items: center; gap: .5rem; padding: .34rem .7rem; background: transparent; border: 1px solid var(--line); border-radius: 2px;
+  color: var(--bone); font: inherit; font-size: .9rem; cursor: pointer; transition: border-color .15s, background .15s; }
+.ore-hud .bw-chip b { font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.ore-hud button.bw-chip:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); }
+.ore-hud .bw-chip.is-here { border-color: var(--amber); background: rgba(245, 158, 11, .12); cursor: default; box-shadow: inset 0 -2px 0 var(--amber); }
+.ore-hud .bw-chip.is-new { border-style: dashed; color: var(--steel); }
+.ore-hud .bw-chip.is-new:hover { color: var(--amber); }
+.ore-hud .bw-chip-h { color: var(--steel); font-size: .82rem; }
+/* Changes a committed build has not taken: loud until Update. */
+.ore-hud .bw-untracked { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .9rem; padding: .55rem .8rem; border: 1px solid var(--amber); border-left-width: 4px;
+  background: rgba(245, 158, 11, .09); border-radius: 2px; }
+.ore-hud .bw-untracked > b { font-family: "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--amber); padding-right: .3rem; }
+.ore-hud .bw-untracked-r { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; }
+.ore-hud .bw-update, .ore-hud .bw-commit { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700; }
+.ore-hud .bw-update:hover, .ore-hud .bw-commit:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e; }
+
+.ore-hud #bw-advice .bw-at { background: transparent; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); font: inherit; font-size: .82rem; padding: .1rem .3rem; }
+.ore-hud #bw-advice .bw-at:hover, .ore-hud #bw-advice .bw-at:focus { border-color: var(--amber); color: var(--bone); outline: none; }

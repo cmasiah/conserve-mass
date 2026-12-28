@@ -18,7 +18,8 @@
 {% if not sde.blueprints %}
 <div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>
 {% elif not (res is defined and res) %}
-<div class="ore-panel bw-empty"><h2>Start a build</h2>
+{% include "partials/build/switcher.html" %}
+<div class="ore-panel bw-empty"><h2>Plan a build</h2>
   {{ add_form() }}
   {{ build_list() }}
 </div>
@@ -38,6 +39,7 @@
 {% set todo = {'plan': 0, 'blueprints': gate.bps | length, 'buy': gate.buy_n, 'haul': moves_n, 'build': 1, 'sell': 0} %}
 {% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
 
+{% include "partials/build/switcher.html" %}
 {% include "partials/build/plan_verdict.html" %}
 
 {{ track(steps, status, todo, ns.next, step) }}
@@ -45,16 +47,17 @@
 {% set has_fountain = gate.shop | selectattr('key', 'equalto', 'fountain') | list | length %}
 {% set jf_n = (gate.hauls + gate.later) | selectattr('leg') | list | length %}
 {% set TODO = {
-  'plan': ['Check the tree', 'Right-click a tile to change it', 'Pick where it is built'],
+  'plan': ['Check the tree', 'Right-click a tile to change it', 'Pick where it is built'] + ([] if mine else ['Commit the build when you take the job']),
   'blueprints': (['Ask the Orchard for the copies short', 'Or copy the list and get them yourself'] if gate.bps else ['Nothing to do: every blueprint is covered']),
   'buy': ((['Open a list to see its items', 'Copy it and paste it into multibuy'] + (['The Fountain list is bought in the Keepstar, the rest in Jita'] if has_fountain else [])) if gate.buy_n else ['Nothing to buy: stock covers it']),
   'haul': ((['Open a haul to see its load', 'Fly it in the ship on its badge, or buy instead'] + (['Trades are item exchanges between hangars'] if gate.moves else [])) if moves_n or gate.later else ['Nothing to move']),
-  'build': ['Name it and start the build', 'Install wave 1', 'Come back when a wave ends'],
+  'build': ([] if mine else ['Commit the build so it is tracked']) + ['Install wave 1', 'Come back when a wave ends'],
   'sell': ['Set a price for each product', 'Check the profit', 'Release the build when sold']} %}
 <div class="bw-todo" aria-label="What to do here">
   {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
 </div>
-{% include "partials/build/tasks.html" %}
+{#- The task list is not drawn on Plan: its tasks are the Buy and Haul steps' own, and the track says how many wait on each. -#}
+{% if step != 'plan' %}{% include "partials/build/tasks.html" %}{% endif %}
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}
@@ -82,18 +85,31 @@
   {% if advice %}
   <section class="ore-panel" id="bw-advice">
     <div class="pl-th"><h2>Build or buy{% if cheaper %} <span class="ore-tag">{{ cheaper | sum(attribute='saves') | isk }} cheaper bought</span>{% endif %}</h2>
-      {% if not cheaper %}<i class="hv-pill hv-pill-ok">Building is cheaper</i>{% endif %}</div>
+      {% set rest = (advice | length) - (cheaper | length) %}
+      {% if not cheaper %}<i class="hv-pill hv-pill-ok">Building is cheaper</i>
+      {% elif rest %}<i class="hv-pill" {{ tc('The other parts', [['Checked', rest, 'more parts'], ['Each', 'is cheaper to build', 'so it is not listed']]) }}>{{ rest }} cheaper built</i>{% endif %}</div>
+    {#- Only what buying would save on: a part that is cheaper to build is not an option to weigh. -#}
+    {% if cheaper %}
     <table class="ore-t sortable" data-sort-key="build-advice">
       <thead><tr><th data-sort="text">Part</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Build each</th><th class="num" data-sort="num">Buy each</th><th data-sort="text">Bought at</th><th class="num" data-sort="num" data-default="desc">Buying saves</th><th data-nosort></th></tr></thead>
-      <tbody>{% for r in advice %}
-        <tr class="{{ '' if r.saves > 0.5 else 'is-eaten' }}"><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td>
+      <tbody>{% for r in cheaper %}
+        <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td>
           <td class="num" data-v="{{ r.build_each }}">{{ r.build_each | isk }}</td><td class="num" data-v="{{ r.buy_each }}">{{ r.buy_each | isk }}</td>
-          <td class="dim" data-v="{{ r.source }}">{{ r.source }}</td>
+          <td class="dim" data-v="{{ r.source }}"><form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <select name="price_at" class="bw-at" aria-label="Price {{ r.name }} is bought at" {{ tc('Bought at', [['Now', r.source, 'its own' if r.own else 'the rule for its kind, on Prices'], ['Change it', 'to price this part another way', 'for every build'], ['The saving', 'is worked out again', '']]) }}>
+              <option value="auto" {{ 'selected' if not r.own }}>{{ r.source if not r.own else 'Automatic' }}</option>
+              {% for v, label in [('buy', 'JBV'), ('depth', 'Depth'), ('depth+ship', 'Depth + Ship')] %}<option value="{{ v }}" {{ 'selected' if r.own == v }}>{{ label }}</option>{% endfor %}</select></form></td>
           <td class="num {{ 'pos' if r.saves > 0.5 else 'dim' }}" data-v="{{ r.saves }}" {{ tc(r.name, [['Make ' ~ '{:,}'.format(r.units), r.build_all | isk, 'bought materials, parts made here at their own cost, job fees'], ['Buy ' ~ '{:,}'.format(r.units), r.buy_all | isk, r.source], ['Buying it', ('saves ' if r.saves > 0.5 else 'costs ') ~ (r.saves | abs | isk), 'and the profit moves by the same']]) }}>{{ (r.saves | isk) if r.saves > 0.5 else ('−' ~ (r.saves | abs | isk)) }}</td>
           <td class="num">{% if r.saves > 0.5 %}<form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="buy" value="1"><button class="ore-chip">Buy it</button></form>{% endif %}</td></tr>{% endfor %}
       </tbody></table>
+    {% endif %}
   </section>
   {% endif %}
+  {#- The plan is done when you take the job: Commit sends it into the system (tracked from then). -#}
+  <section class="ore-panel" id="bw-start">
+    <div class="pl-th"><h2>Commit</h2>{% if mine %}<i class="hv-pill hv-pill-ok">Tracked</i>{% else %}<i class="hv-pill hv-pill-front">Plan · not tracked</i>{% endif %}</div>
+    {% include "partials/build/start_form.html" %}
+  </section>
 {% elif step == 'blueprints' %}
   {% set miss = res.coverage | selectattr('short_runs') | list %}
   {% set have = res.coverage | rejectattr('short_runs') | list %}
@@ -244,7 +260,7 @@
 {% elif step == 'build' %}
   {% include "partials/build/started.html" %}
   <section class="ore-panel" id="bw-start">
-    <div class="pl-th"><h2>Start</h2>{% if gate.ready %}<i class="hv-pill hv-pill-ok">Ready</i>{% else %}<i class="hv-pill hv-pill-front">{{ ns.next | capitalize }} first</i>{% endif %}</div>
+    <div class="pl-th"><h2>Commit</h2>{% if mine %}<i class="hv-pill hv-pill-ok">Tracked</i>{% else %}<i class="hv-pill hv-pill-front">Plan · not tracked</i>{% endif %}</div>
     {% include "partials/build/start_form.html" %}
   </section>
   {% include "partials/build/waves.html" %}
@@ -338,9 +354,17 @@
 {% endif %}
 
 {#- Back and Next: the build is walked through in order, but any step is one click away above. -#}
+{#- Next goes to the next step that has something to do: a step that is covered or has nothing
+    is passed over (it is still one click away on the track). With none left, the step after. -#}
+{% set nx = namespace(here=false, to=none, over=[]) %}
+{% for k, n in steps %}
+  {% if nx.here and nx.to is none %}{% if todo[k] %}{% set nx.to = (k, n) %}{% else %}{% set nx.over = nx.over + [[n, status[k], '']] %}{% endif %}{% endif %}
+  {% if k == step %}{% set nx.here = true %}{% endif %}
+{% endfor %}
+{% if nx.to is none %}{% set nx.to = next_step %}{% set nx.over = [] %}{% endif %}
 <div class="bw-nav">
-  {% if prev_step %}<a class="ore-chip" href="/industry/build/{{ prev_step[0] }}">Back: {{ prev_step[1] }}</a>{% else %}<i></i>{% endif %}
-  {% if next_step %}<a class="ore-preset" href="/industry/build/{{ next_step[0] }}">Next: {{ next_step[1] }} · {{ status[next_step[0]] }}</a>{% endif %}
+  {% if prev_step %}<a class="ore-preset bw-go bw-back" href="/industry/build/{{ prev_step[0] }}">Back: {{ prev_step[1] }}</a>{% else %}<i></i>{% endif %}
+  {% if nx.to %}<a class="ore-preset bw-go bw-next" href="/industry/build/{{ nx.to[0] }}" {% if nx.over %}{{ tc('Passed over', nx.over) }}{% endif %}>Next: {{ nx.to[1] }}<span class="bw-next-s">{{ status[nx.to[0]] }}</span></a>{% endif %}
 </div>
 {% endif %}
 </div>
