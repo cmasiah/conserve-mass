@@ -17,7 +17,7 @@ from typing import NamedTuple
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from app.db import has_unsaved_writes, reads, session_scope, utcnow, write_generation
+from app.db import has_unsaved_writes, note_reads, reads, session_scope, utcnow, write_generation
 from app.esi import client as esi
 from app.models import (AdjustedPrice, CostIndex, IndustryJob, Location, MapSystem, MfgProject,
                         MfgStructure, SdeActivity, SdeBlueprint, SdeCategory,
@@ -1163,7 +1163,8 @@ class _Costed:
                 return None
             self._items.move_to_end(key)
             self.hits += 1
-            blob = got[1]
+            blob, tables = got[1], got[2]
+        note_reads(tables)                  # what is built on this kept result rests on its tables too
         return pickle.loads(blob)
 
     def put(self, key: tuple, res: "Result", tables=()) -> None:

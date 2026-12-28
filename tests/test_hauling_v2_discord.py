@@ -854,7 +854,6 @@ def _ticket_world(served, monkeypatch):
 
 
 def test_a_member_opens_one_ticket_a_private_thread_that_pings_dispatch(served, monkeypatch):
-    import asyncio
     import app.discord_bot as bot_mod
     tickets, bot, calls, threads, _m = _ticket_world(served, monkeypatch)
     tid, new = _go(lambda: tickets.open_for(bot, MEMBER, "discord name", bot_mod.TicketCloseView()))
@@ -877,7 +876,6 @@ def test_a_member_opens_one_ticket_a_private_thread_that_pings_dispatch(served, 
 
 
 def test_the_button_and_slash_command_answer_privately_with_a_link_to_the_ticket(served, monkeypatch):
-    import asyncio
     import app.discord_bot as bot_mod
     tickets, bot, _c, _t, _m = _ticket_world(served, monkeypatch)
     said = []

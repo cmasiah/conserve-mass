@@ -209,7 +209,7 @@ def test_a_card_opens_as_a_drawer_with_the_three_prices(client, center):
     assert "TRUSTED" in d and "Open record" in d and f'/contracts/bulk/{job.id}' in d and "Re-price" in d
     # the job's code to paste into the return contract, and how much has come back
     assert f'data-clip="{job.code}"' in d and 'class="k-v" data-clip="' in d and "Return contract title" in d
-    from app.models import BulkReturn, BulkReturnItem, Contract
+    from app.models import BulkReturn, BulkReturnItem
     for c in job.live:
         c.status = "finished"
     db.add_all([BulkReturn(contract_id=900, job_id=job.id, how="code", status="outstanding", items_loaded=True),

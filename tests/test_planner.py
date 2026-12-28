@@ -537,7 +537,6 @@ def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
 
 
 def test_plan_tiles_say_where_an_item_is_built_and_what_each_hub_costs(client, seeded, monkeypatch):
-    from app.services import mfg
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     T = _model(client.get("/industry/planner/plan").text)["tiles"]
     part = T[str(PART)]
@@ -863,7 +862,7 @@ def test_homes_list_is_built_again_as_soon_as_something_is_saved(client, seeded,
     client.get("/")
     client.get("/")
     assert len(made) == 1                                             # nothing written in between: shown as it was
-    csrf = _naglfar_x2(client, seeded, monkeypatch)                   # a build goes on the list
+    _naglfar_x2(client, seeded, monkeypatch)                   # a build goes on the list
     page = client.get("/").text
     assert len(made) == 2 and 'class="bw-track"' in page
 
@@ -925,8 +924,8 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     what applies; Blueprints shows what is short (in copies), folds the covered ones away and
     can ask the Orchard for the copies as your main."""
     from types import SimpleNamespace
-    from app.models import Account, Character, OrchardMember
-    from app.services import mfg, orchard, owner
+    from app.models import Character, OrchardMember
+    from app.services import mfg, orchard
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     buy = client.get("/industry/build/buy").text
     assert 'data-sort-key="build-buy-items"' in buy and '<span data-copy="Tritanium">Tritanium</span></td>' in buy          # the items, one click away
@@ -1050,7 +1049,6 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     """What the Build page gained after its first version: the finish time beside profit, an
     extra % you can set and an exact list on Buy, prices on Sell, what-ifs on request, a
     build-or-buy advisor, projects and a pasted fit, and restocking into the build."""
-    from datetime import timedelta
     from app.db import utcnow
     from app.models import MarketPrice
     from app.services import mfg
@@ -1489,3 +1487,32 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})
     build = client.get("/industry/build/build").text
     assert re.search(r'<span data-copy="Capital Armor Plates"[^>]*>Capital Armor Plates</span></td>\s*<td[^>]*>.*?</td>\s*<td class="num" data-v="20">20</td>', build, re.S)
+
+
+def test_homes_list_is_rebuilt_by_a_change_it_rests_on_and_not_by_a_write_elsewhere(client, seeded, monkeypatch):
+    """Home keeps its "Needs you" list for a moment. It used to be rebuilt after any write
+    anywhere; now it rests on the tables it was built from, so a sync mark or a token refresh
+    leaves it standing while a job, a contract or a change to the build rebuilds it at once."""
+    from app.db import utcnow
+    from app.models import MarketPrice, SyncState
+    from app.services import needs_you
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    built = []
+    real = needs_you.build
+    monkeypatch.setattr(needs_you, "build", lambda *a, **k: built.append(1) or real(*a, **k))
+    assert client.get("/").status_code == 200 and len(built) == 1
+    client.get("/")
+    assert len(built) == 1                                        # kept
+    seeded.add(SyncState(key="scratch:home", etag="x"))
+    seeded.commit()
+    client.get("/")
+    assert len(built) == 1                                        # a write somewhere else: still kept
+    seeded.merge(MarketPrice(type_id=TRIT, jita_buy=9.0, jita_sell=9.9, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    client.get("/")
+    assert len(built) == 2                                        # a price the build rests on
+    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "3", "me": "0", "te": "0"})
+    client.get("/")
+    assert len(built) == 3                                        # the build itself
+    kept = next(iter(needs_you._kept.values()))
+    assert {"contracts", "industry_jobs", "settings", "mfg_projects"} <= kept[2] and "sync_state" not in kept[2]

@@ -543,7 +543,7 @@ def test_restock_hauls_from_excess_then_buys(client, db):
 
 
 def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):
-    from app.models import Asset, AssetNode, EntityName, TypeInfo
+    from app.models import AssetNode, EntityName, TypeInfo
     from app.services import assets as svc
     VEN, CYNO, OZ, MINER, STRUCT = 32880, 21096, 16273, 32881, 1040333333333
     for tid, name, cat, grp in ((VEN, "Venture", 6, "Frigate"), (CYNO, "Cynosural Field Generator I", 7, "Cyno"),

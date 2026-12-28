@@ -4,7 +4,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 
 from app.db import utcnow
 from app.services.hauling_v2 import competitors, customers, ledger, pricing, setup

@@ -51,8 +51,8 @@ def _home_page(loop, request: Request, db: Session):
 
 def _needs_you(loop, request: Request, db: Session, hauling) -> dict:
     """Home's "Needs you" list and the build's step track, from the figures the Build page
-    draws. Kept for a moment (needs_you.kept): any saved change builds it again at once."""
-    from app.db import write_generation
+    draws. Kept for a moment (needs_you.kept): a saved change to anything it rests on builds
+    it again at once."""
     from app.services import needs_you, owner
     from app.web import timing
 
@@ -61,7 +61,7 @@ def _needs_you(loop, request: Request, db: Session, hauling) -> dict:
         with timing.span("needs"):
             ctx = planner_routes.build_ctx(loop, request, db, {"tab": "home"}, None, True, fetch=False)
             return needs_you.build(db, ctx, needs_you.jobs(db), hauling)
-    return needs_you.kept((owner.current(), write_generation()), make)
+    return needs_you.kept((owner.current(),), make)
 
 
 def _game_ok(db: Session) -> bool:

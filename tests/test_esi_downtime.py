@@ -1,6 +1,5 @@
 """Daily downtime: ESI isn't asked, and the errors around it are folded away on System."""
 import asyncio
-import time
 from datetime import datetime, timezone
 
 import pytest

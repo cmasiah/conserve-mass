@@ -384,7 +384,6 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     later = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     _aldois(db)
     bpc = lambda q=1: {"type_id": BP_NAGLFAR, "quantity": q, "is_included": True, "is_blueprint_copy": True}  # noqa: E731
-    state = {"c1": "outstanding"}
     routes = {("GET", f"/characters/{ALDOIS}/contracts"): [
                   {**_contract(1, "outstanding", later), "assignee_id": 555, "availability": "personal"},
                   {**_contract(2, "finished", later), "acceptor_id": 556},

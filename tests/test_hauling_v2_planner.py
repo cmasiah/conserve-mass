@@ -475,7 +475,6 @@ def test_an_old_bulk_job_is_repriced_from_its_own_pickups(seeded, monkeypatch): 
 
 
 def test_a_job_that_cannot_be_planned_says_why(seeded, monkeypatch):  # noqa: F811
-    from app.services import bulk as bulk_svc
     from tests.test_haul_plan import _planner_world
     job = _planner_world(seeded, monkeypatch)
 

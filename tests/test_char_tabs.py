@@ -95,7 +95,6 @@ def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(cli
 
 
 def test_linked_page_offers_another_or_finish(client, seeded):
-    import re
     assert client.get("/characters/linked", follow_redirects=False).status_code in (302, 303, 307)
     assert client.get("/characters/link-next", follow_redirects=False).status_code in (302, 303, 307)
 

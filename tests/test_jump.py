@@ -409,7 +409,7 @@ def test_the_finder_counts_fatigue_and_gates_into_high_sec(world, monkeypatch):
 
 def test_the_catalog_is_loaded_from_esi_groups(world, monkeypatch):
     from app.esi import client as esi
-    from app.services import jump, jump_finder
+    from app.services import jump_finder
 
     async def get(path, **kw):
         if path.startswith("/universe/groups/"):

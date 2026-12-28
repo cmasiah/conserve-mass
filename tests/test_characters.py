@@ -261,7 +261,7 @@ def test_sync_now_goes_red_when_the_page_data_is_over_an_hour_old(client, seeded
 # ------------------------------------------------------------------ corps + roles
 
 def test_corp_switch_off_clears_corp_data_but_not_personal(seeded):
-    from app.models import Blueprint, Corporation, IndustryJob, SyncState
+    from app.models import Corporation, IndustryJob, SyncState
     from app.services.corps import set_tracked
     _job(seeded, 31, "corporation", CORP)
     _job(seeded, 32, "character", CHARS[0])
@@ -400,7 +400,6 @@ def test_skills_off_characters_are_hidden_and_queue_alerts_switch(client, seeded
     seeded.add(SkillQueue(character_id=CHARS[0], length=2, queue_end=None, updated_at=utcnow()))
     seeded.commit()
     html = client.get("/characters?tab=queues").text
-    name1 = seeded.get(Character, CHARS[1]).name
     assert "1 hidden · Skills tracking off" in html
     assert [r["state"] for r in home.skill_queues(seeded, utcnow())] == ["Paused"]
     r = client.post(f"/characters/{CHARS[0]}/queue-alerts", data={"csrf": _csrf(client), "on": "0"},
@@ -428,10 +427,8 @@ def test_missing_optional_scopes_light_up_the_scope_count(client, seeded):
 
 
 def test_remove_purges_everything_synced_for_the_character(client, seeded):
-    from datetime import datetime, timezone
     from app.models import Asset, MarketOrder, PiColony, SyncState, WalletJournal
     cid = CHARS[1]
-    now = datetime.now(timezone.utc)
     seeded.add(Asset(item_id=1, owner_type="character", owner_id=cid, type_id=34, quantity=5, location_id=1, site_id=1))
     seeded.add(Asset(item_id=2, owner_type="corporation", owner_id=cid, type_id=34, quantity=5, location_id=1, site_id=1))
     seeded.add(SyncState(key=f"assets:char:{cid}"))

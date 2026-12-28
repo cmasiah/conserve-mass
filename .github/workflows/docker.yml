@@ -67,12 +67,14 @@ jobs:
           python-version: "3.12"
 
       # Real faults only: names that do not exist, imports and variables nothing uses, files
-      # that do not parse. Style is not judged. The tests are left out: they import their
-      # fixtures by name, which reads as "imported twice" to a linter.
+      # that do not parse. Style is not judged. The tests import their fixtures by name and
+      # take them as arguments, which reads as "defined twice" (F811) to a linter: that one
+      # rule is left out for them.
       - name: Faults a linter can see
         run: |
           pip install ruff==0.17.8
           ruff check app migrations scripts --select F,E9
+          ruff check tests --select F,E9 --ignore F811
 
   audit:
     runs-on: ubuntu-latest

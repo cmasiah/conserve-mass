@@ -251,6 +251,15 @@ def reads():
             outer |= got
 
 
+def note_reads(tables) -> None:
+    """Add tables to what the work in progress rests on, without a statement having read them:
+    a kept result handed out instead of being worked out again brings the tables IT was read
+    from, so whatever is built on top of it rests on them too."""
+    got = _reading.get()
+    if got is not None:
+        got |= set(tables)
+
+
 @event.listens_for(Engine, "before_cursor_execute")
 def _note_read(conn, cursor, statement, _params, _context, _many) -> None:
     got = _reading.get()
