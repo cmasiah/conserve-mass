@@ -129,9 +129,14 @@ def projects_view(db: Session, data: dict, projects: list) -> dict:
     src = next(((p, d) for p, d in saved if p.id == data.get("project_id")), None)
     now = holds(data.get("rows"))
     changed = bool(src) and not same_build(data, src[1])
+    from app.services import planner
+    live = {b["id"]: b for b in planner.started(db)}          # a project that is a started build says so
     rows = [{"id": p.id, "name": p.name, "saved": p.updated_at, "lines": holds(d.get("rows")),
              "holds": words(holds(d.get("rows"))) or "Empty", "current": bool(src) and p.id == src[0].id,
-             "same": same_build(data, d)} for p, d in saved]
+             "same": same_build(data, d),
+             "started": ({"name": live[d["build_id"]]["name"], "at": live[d["build_id"]]["at"][:10],
+                          "pct": planner.progress(live[d["build_id"]])["pct"]} if d.get("build_id") in live else None)}
+            for p, d in saved]
     return {"current": {"lines": now, "empty": not now, "source": {"id": src[0].id, "name": src[0].name} if src else None,
                         "changed": changed, "unsaved": bool(now) and (src is None or changed)},
             "rows": rows}
@@ -233,7 +238,7 @@ async def hubs_check(request: Request, db: Session = Depends(get_db, scope="func
         _row, data = planner_routes._draft(db)
         if not data["rows"]:
             return set()
-        data["_reserved"] = planner.reserved(db)
+        data["_reserved"] = planner.held_for(db, data)
         return {t for t, n in mfg.compute(db, data, compare_split=False).plan.buy.items() if n > 0}
     want = await run_in_threadpool(ids)
     db.commit()

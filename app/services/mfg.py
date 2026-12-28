@@ -912,7 +912,19 @@ def project_data(row: MfgProject) -> dict:
     return d
 
 
+# Kept with a list, but no part of what it builds: when it was put together (purchases count
+# for it from then on) and the started build it belongs to (see planner.own).
+LIST_MARKS = ("began", "build_id")
+
+
 def save_project_data(row: MfgProject, data: dict) -> None:
+    if getattr(row, "is_draft", False):
+        if data.get("rows"):
+            if not data.get("began"):                 # the first item: the build begins here
+                data["began"] = utcnow().isoformat()
+        else:                                         # emptied: the next list is a new build
+            for k in LIST_MARKS:
+                data.pop(k, None)
     row.data = json.dumps(data)
     row.updated_at = utcnow()
 

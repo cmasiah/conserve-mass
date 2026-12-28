@@ -34,7 +34,7 @@
         <tbody>{% for p in P.rows %}
           {% set tip = namespace(r=[]) %}{% for name, n in p.lines[:12] %}{% set tip.r = tip.r + [[name, '{:,}'.format(n), '']] %}{% endfor %}
           <tr class="{{ 'is-now' if p.current }}">
-            <td data-v="{{ p.name }}"><span class="bw-pj-n">{{ p.name }}</span>{% if p.current %} <i class="hv-pill {{ 'hv-pill-front' if C.changed else 'hv-pill-ok' }}">{{ 'On the list · changed' if C.changed else 'On the list' }}</i>{% endif %}</td>
+            <td data-v="{{ p.name }}"><span class="bw-pj-n">{{ p.name }}</span>{% if p.current %} <i class="hv-pill {{ 'hv-pill-front' if C.changed else 'hv-pill-ok' }}">{{ 'On the list · changed' if C.changed else 'On the list' }}</i>{% endif %}{% if p.started %} <i class="hv-pill hv-pill-ok" {{ tc('Started build', [['Build', p.started.name, ''], ['Started', p.started.at, ''], ['Jobs installed', p.started.pct ~ '%', ''], ['Open', 'shows its steps', 'with its own stock counted']]) }}>Started · {{ p.started.pct }}%</i>{% endif %}</td>
             <td class="dim bw-pj-h" data-v="{{ p.holds }}" {% if tip.r %}{{ tc(p.name, tip.r) }}{% endif %}>{{ p.holds }}</td>
             <td class="dim" data-v="{{ p.saved.isoformat() }}">{{ p.saved | dt }}</td>
             <td class="num bw-pj-row">

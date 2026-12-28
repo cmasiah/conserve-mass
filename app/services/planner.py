@@ -19,6 +19,13 @@ Started builds
     it has yet to build hold nothing. A build is done when every job has been installed.
     A job cancelled in game stops counting (its runs are owed again); it is kept apart under
     "cancelled", because its fee was still paid.
+
+The list and its build
+    The buying and hauling are done before Start, so a list keeps the day it was put together
+    ("began"): purchases count for it from then on, and join its build at Start. After Start
+    the list stays on screen as that build ("build_id"): what the build holds is held from
+    other lists only, never from its own (held_for). A saved project keeps both marks, so
+    opening it again opens that build.
 """
 from __future__ import annotations
 
@@ -228,8 +235,12 @@ def started(db: Session) -> list[dict]:
     return list(_all(db).get(owner.current()) or [])
 
 
-def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | None = None) -> dict:
-    """Mark the build on screen as started: its jobs (after stock and running jobs) are stored."""
+def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | None = None,
+          bought: dict[int, int] | None = None) -> dict:
+    """Mark the build on screen as started: its jobs (after stock and running jobs) are stored.
+    bought: units of each material already bought for this list since it was put together
+    (see draft_build): they join what is still to buy, so the build's purchases are whole
+    even though the buying was done before Start."""
     steps: dict[str, dict] = {}
     for st in res.plan.steps:
         d = steps.setdefault(str(st.type_id), {"runs": 0, "per_run": st.recipe.units_per_run, "takes": {}})
@@ -239,14 +250,24 @@ def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | N
     items = [{"type_id": r["type_id"], "units": r["units"]} for r in data["rows"]]
     # What the plan said on the day, to hold the actual figures against later: fees for the
     # jobs still to install, what is still to buy, and the sale and profit of the whole build.
-    plan = {"fees": res.job_cost, "buy": res.material_cost, "sale": res.sell_net, "profit": res.profit,
+    still = {int(t): int(n) for t, n in res.plan.buy.items() if n > 0}
+    # Bought before Start, of what the whole list needs: never more than the list needs in all.
+    early = {int(t): max(0, min(int(n), int(res.before.buy.get(t, 0)) - still.get(int(t), 0)))
+             for t, n in (bought or {}).items()}
+    buy_units = {t: still.get(t, 0) + early.get(t, 0) for t in set(still) | set(early) if still.get(t, 0) + early.get(t, 0) > 0}
+    plan = {"fees": res.job_cost,
+            # what the plan priced those units at: still to buy, and bought since the list began
+            "buy": res.material_cost + sum(n * res.price.get(t, 0) for t, n in early.items()),
+            "sale": res.sell_net, "profit": res.profit,
             # the share of a sale left after market fees and shipping out (1 for a contract sale)
             "keep": (res.sell_net / res.sell_gross) if res.sell_gross else 1.0,
-            "buy_units": {str(t): int(n) for t, n in res.plan.buy.items() if n > 0},
+            "buy_units": {str(t): n for t, n in buy_units.items()},
             "sell_units": {str(t): int(n) for t, n in (res.sold_units or {}).items() if n > 0}}
     b = {"id": uuid.uuid4().hex[:10], "name": (name or "").strip()[:80] or _auto_name(res, items),
          "at": (now or utcnow()).isoformat(), "items": items, "steps": steps, "seen": {}, "done": False,
          "plan": plan}
+    if data.get("began"):                       # when the list was put together: purchases count from then
+        b["began"] = str(data["began"])
     me = owner.current()
     # one step under the write lock: a jobs sync counting jobs at this moment keeps its change, and so does this
     change_json(db, STARTED_KEY, {}, lambda everything: {**everything, me: list(everything.get(me) or []) + [b]})
@@ -319,7 +340,8 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
     fees / jobs / cancelled: what the game charged for the jobs counted towards it (a job
       only partly for the build counts by its share of the runs), how many jobs, and how many
       more were cancelled in game (their fees are in, their runs are not).
-    bought / bought_units: market buys since it started, of what it planned to buy, up to
+    bought / bought_units: market buys since its list was put together (b["began"]; since it
+      started for a build without one), of what it planned to buy, up to
       the planned amount of each (the oldest build takes a purchase first).
     sold / sold_units: what it builds, sold since it started, up to the units built: market
       sales, plus sales by contract or typed in by hand (build_sales).
@@ -335,7 +357,7 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
     A purchase that is not all seen, on the market or in a contract, stays at its planned
     figure."""
     out = {b["id"]: {"fees": 0.0, "jobs": 0, "cancelled": 0, "bought": 0.0, "bought_units": 0,
-                     "bought_contract": 0.0, "bought_contract_units": 0, "buys": [], "sold": 0.0,
+                     "bought_contract": 0.0, "bought_contract_units": 0, "buys": [], "bought_by": {}, "sold": 0.0,
                      "sold_units": 0, "sold_contract": 0.0, "sold_contract_units": 0, "sales": [],
                      "sell_units": 0, "sold_all": False, "profit": None, "profit_actual": []}
            for b in builds}
@@ -357,18 +379,20 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
     types = {int(t) for b in order for k in ("buy_units", "sell_units") for t in (b.get("plan") or {}).get(k, {})}
     if not types:
         return out
-    since = _when(order[0]["at"])
+    buyers = sorted(order, key=_opened)             # purchases: the build that began first takes first
+    since = min(_opened(b) for b in order)
     left = {b["id"]: {"buy": {int(t): n for t, n in (b.get("plan") or {}).get("buy_units", {}).items()},
                       "sell": {int(t): n for t, n in (b.get("plan") or {}).get("sell_units", {}).items()}}
             for b in order}
     for tx in db.scalars(select(WalletTransaction).where(
             WalletTransaction.type_id.in_(types), WalletTransaction.date >= since).order_by(WalletTransaction.date)):
         qty, side = int(tx.quantity or 0), ("buy" if tx.is_buy else "sell")
-        for b in order:
+        for b in (buyers if tx.is_buy else order):
             if qty <= 0:
                 break
             room = left[b["id"]][side].get(tx.type_id, 0)
-            if room <= 0 or _aware(tx.date) < _when(b["at"]) or (b.get("closed") and _aware(tx.date) > _when(b["closed"])):
+            opens = _opened(b) if tx.is_buy else _when(b["at"])
+            if room <= 0 or _aware(tx.date) < opens or (b.get("closed") and _aware(tx.date) > _when(b["closed"])):
                 continue
             take = min(qty, room)
             left[b["id"]][side][tx.type_id] = room - take
@@ -377,10 +401,11 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
             if tx.is_buy:
                 o["bought"] += take * tx.unit_price
                 o["bought_units"] += take
+                o["bought_by"][tx.type_id] = o["bought_by"].get(tx.type_id, 0) + take
             else:
                 o["sold"] += take * tx.unit_price
                 o["sold_units"] += take
-    _contract_buys(db, order, left, out, since)
+    _contract_buys(db, buyers, left, out, since)
     _off_market_sales(db, order, left, out)
     for b in builds:
         _actual_profit(b, out[b["id"]])
@@ -401,7 +426,7 @@ def _contract_buys(db: Session, order: list[dict], left: dict, out: dict, since)
             if qty <= 0:
                 break
             room = left[b["id"]]["buy"].get(row.type_id, 0)
-            if room <= 0 or _aware(row.date) < _when(b["at"]) or (b.get("closed") and _aware(row.date) > _when(b["closed"])):
+            if room <= 0 or _aware(row.date) < _opened(b) or (b.get("closed") and _aware(row.date) > _when(b["closed"])):
                 continue
             take = min(qty, room)
             left[b["id"]]["buy"][row.type_id] = room - take
@@ -409,6 +434,7 @@ def _contract_buys(db: Session, order: list[dict], left: dict, out: dict, since)
             o = out[b["id"]]
             o["bought"] += take * each
             o["bought_units"] += take
+            o["bought_by"][int(row.type_id)] = o["bought_by"].get(int(row.type_id), 0) + take
             o["bought_contract"] += take * each
             o["bought_contract_units"] += take
             o["buys"].append({"id": row.id, "type_id": int(row.type_id), "units": take, "price": take * each})
@@ -476,6 +502,15 @@ def _actual_profit(b: dict, o: dict) -> None:
         o["profit_actual"].append("buy")
     market = o["sold"] - o["sold_contract"]
     o["profit"] = market * float(pl.get("keep", 1.0)) + o["sold_contract"] - cost
+
+
+def _opened(b: dict) -> datetime:
+    """When a build's purchases start to count: when its list was put together (the buying is
+    done before Start), or its start for a build that never kept that."""
+    try:
+        return min(_when(b["began"]), _when(b["at"])) if b.get("began") else _when(b["at"])
+    except (TypeError, ValueError):
+        return _when(b["at"])
 
 
 def _when(text: str) -> datetime:
@@ -615,13 +650,62 @@ def held_by(b: dict) -> dict[int, int]:
     return out
 
 
-def reserved(db: Session) -> dict[int, int]:
-    """Everything this account's started builds still hold back, added up."""
+def reserved(db: Session, but: str | None = None) -> dict[int, int]:
+    """Everything this account's started builds still hold back, added up. but: a build to
+    leave out (the one the list on screen belongs to: its stock is its own)."""
     out: dict[int, int] = {}
     for b in started(db):
+        if but and b["id"] == but:
+            continue
         for t, n in held_by(b).items():
             out[t] = out.get(t, 0) + n
     return out
+
+
+# ------------------------------------------------------------------ the list on screen and its build
+
+DRAFT = "draft"                      # the id the list on screen goes by while it is not started
+
+
+def own(db: Session, data: dict) -> dict | None:
+    """The started build the list on screen belongs to (it was started from this list, or
+    from the saved project it was opened from), while that build is still running."""
+    bid = data.get("build_id")
+    return next((b for b in started(db) if b["id"] == bid), None) if bid else None
+
+
+def held_for(db: Session, data: dict) -> dict[int, int]:
+    """What other started builds hold back from the list on screen. The build the list itself
+    belongs to holds nothing against it: its stock is what the list is built from."""
+    mine = own(db, data)
+    return reserved(db, but=mine["id"] if mine else None)
+
+
+def draft_build(data: dict, res: mfg.Result | None) -> dict | None:
+    """The list on screen as a build that is not started yet, for the purchase figures only:
+    what was bought since the list was put together, of the materials it buys, counts for it
+    (after the builds that began before it). None while the list has no beginning."""
+    if res is None or not data.get("rows") or not data.get("began"):
+        return None
+    return {"id": DRAFT, "name": "This list", "at": str(data["began"]), "began": str(data["began"]), "draft": True,
+            "seen": {}, "done": False, "steps": {}, "items": [],
+            "plan": {"buy_units": {str(t): int(n) for t, n in res.before.buy.items() if n > 0}, "sell_units": {}}}
+
+
+def set_began(db: Session, bid: str, when: datetime) -> bool:
+    """Move the day a started build's purchases count from."""
+    me = owner.current()
+    done: list[bool] = []
+
+    def move(everything: dict):
+        b = next((x for x in everything.get(me) or [] if x["id"] == bid), None)
+        if b is None:
+            return None
+        b["began"] = when.isoformat()
+        done.append(True)
+        return everything
+    change_json(db, STARTED_KEY, {}, move)
+    return bool(done)
 
 
 # ------------------------------------------------------------------ fee check
