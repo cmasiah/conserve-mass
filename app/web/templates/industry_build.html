@@ -55,8 +55,8 @@
 <div class="bw-todo" aria-label="What to do here">
   {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
 </div>
-{#- The task list is not drawn on Plan: its tasks are the Buy and Haul steps' own, and the track says how many wait on each. -#}
-{% if step != 'plan' %}{% include "partials/build/tasks.html" %}{% endif %}
+{#- No task list on the steps: its tasks are the Buy and Haul steps' own lines, and the track says how many wait on each. -#}
+
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}

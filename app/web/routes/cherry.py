@@ -83,6 +83,25 @@ async def add_boxes(request: Request, db: Session = Depends(get_db, scope="funct
     return RedirectResponse("/cherry?tab=containers", status_code=303)
 
 
+def _paste_change(db: Session, was: dict, now: dict) -> dict:
+    """What a paste changed in a container, in a few words for its row and line by line for
+    the hover: item types that are new, gone, or hold more or fewer units than before."""
+    from app.services import mfg
+    names = mfg.names(db, {t for t, _k in set(was) | set(now)})
+    new = [k for k in now if k not in was]
+    gone = [k for k in was if k not in now]
+    more = [k for k in now if k in was and now[k] > was[k]]
+    fewer = [k for k in now if k in was and now[k] < was[k]]
+    lines = sorted(([f"+{now[k]:,}", names.get(k[0], str(k[0])), "new"] for k in new), key=lambda r: r[1]) \
+        + sorted(([f"−{was[k]:,}", names.get(k[0], str(k[0])), "gone"] for k in gone), key=lambda r: r[1]) \
+        + sorted(([f"{now[k] - was[k]:+,}".replace("-", "−"), names.get(k[0], str(k[0])), f"{was[k]:,} → {now[k]:,}"] for k in more + fewer),
+                 key=lambda r: r[1])
+    words = [w for n, w in ((len(new), "new"), (len(gone), "gone"), (len(more), "more"), (len(fewer), "fewer")) if n
+             for w in [f"{'+' if w == 'new' else '−' if w == 'gone' else ''}{n} {w}"]]
+    return {"text": " · ".join(words) or "No change", "lines": lines[:14], "rest": max(0, len(lines) - 14),
+            "units": sum(now.values()) - sum(was.values())}
+
+
 @router.post("/fill")
 async def fill(request: Request, db: Session = Depends(get_db, scope="function")):
     """Paste what one container holds (the container is created if the name is new)."""
@@ -101,15 +120,17 @@ async def fill(request: Request, db: Session = Depends(get_db, scope="function")
                                  "row": {"name": box.name, "kinds": 0, "units": 0, "copies": 0}})
         flash(request, msg)
         return RedirectResponse("/cherry?tab=containers", status_code=303)
+    held = {(i.type_id, i.kind): int(i.quantity or 0) for i in box.items}        # what it held, to say what the paste changed
     kinds, units, bad = svc.fill_box(db, box, str(form.get("text", "")))
     db.commit()
+    changed = _paste_change(db, held, {(i.type_id, i.kind): int(i.quantity or 0) for i in box.items}) if kinds else None
     if request.headers.get("x-requested-with") == "fetch":
         # Saved in place from the Containers table, so it keeps its page and sort.
         row = next((b for b in svc.boxes(db) if b["id"] == box.id), None)
         msg = (f"{box.name}: {kinds} item type{'s' if kinds != 1 else ''}, {units:,} units saved."
                + (f" Not recognised: {', '.join(bad[:5])}{'…' if len(bad) > 5 else ''}." if bad else "")
                if kinds else f"Nothing recognised in that paste, so {box.name} was left as it was.")
-        return JSONResponse({"ok": bool(kinds), "msg": msg, "row": row and {
+        return JSONResponse({"ok": bool(kinds), "msg": msg, "changed": changed, "row": row and {
             "name": row["name"], "kinds": row["kinds"], "units": row["units"], "copies": row["copies"]}})
     if kinds:
         flash(request, f"{box.name}: {kinds} item type{'s' if kinds != 1 else ''}, {units:,} units saved."

@@ -233,7 +233,7 @@
     let h = `<div class="pn-menu-h"><b>${esc(t.name)}</b><span>Need ${n(t.qty)}${covered(t) ? ` · covered ${n(covered(t))}` : ''} · have ${n(t.have)} · short ${n(t.short)}</span></div>`;
     // An entry that opens a second menu beside it (hover, or a click): the choices behind it stay out of the way.
     const fly = (label, on, note, inner, cls = '') =>
-      `<div class="pn-fly"><button type="button" class="pn-opt pn-more" role="menuitem" aria-haspopup="true" aria-checked="${on ? 'true' : 'false'}">${esc(label)}${note ? `<small class="${cls}">${esc(note)}</small>` : ''}<i class="pn-chev" aria-hidden="true">›</i></button><div class="pn-sub" role="menu">${inner}</div></div>`;
+      `<div class="pn-fly"><button type="button" class="pn-opt pn-more" role="menuitem" aria-haspopup="true" aria-checked="${on ? 'true' : 'false'}">${esc(label)}${note ? `<small class="${cls}">${esc(note)}</small>` : ''}<i class="pn-chev" aria-hidden="true">›</i></button><div class="pn-flyout" role="menu">${inner}</div></div>`;
     const sign = v => (v > 0 ? '+' : '−') + isk(Math.abs(v));
     if (t.kind !== 'final') {
       const buying = t.kind === 'buy';
@@ -245,7 +245,7 @@
         if (!buying) {
           // How many: make more of this part than the build needs, in the same job; the rest is sold or kept
           const own = t.qty - (t.more || 0);
-          h += '<div class="pn-menu-l">Quantity</div>' + opt('Job Requirement: ' + n(own), !t.more, [step, { make: '' }], 'default');
+          h += '<div class="pn-menu-l">Quantity</div>' + opt('Job Requirement: ' + n(own), !t.more, [step, { make: '' }]);
           h += `<div class="pn-make"><span>Make</span><input type="number" class="pn-make-q" min="${own + 1}" value="${t.more ? t.qty : ''}" placeholder="${own + 1}+" aria-label="How many to make in all"><span>in all</span><button type="button" class="pn-opt pn-make-b">Set</button></div>`;
           if (t.more) {
             // The extra units are made to be sold: say at what price, so the profit counts them

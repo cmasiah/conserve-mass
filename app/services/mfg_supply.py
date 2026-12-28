@@ -13,7 +13,7 @@ import bisect
 import math
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -752,7 +752,43 @@ def running_jobs(db: Session, recipes: dict, systems: set[int] | None = None,
         r = recipes.get(j.product_type_id)
         units[j.product_type_id] += (j.runs or 0) * (r.units_per_run if r else 1)
         jobs[j.product_type_id].append(j)
+    for j in delivered_unseen(db):
+        # Delivered, and the hangar it went to has not been read since: its output is in
+        # neither list for up to an hour (the game lets assets be read once an hour), and
+        # the plan would ask for it again. It counts here until a newer hangar read has it.
+        if systems is not None and (job_systems(db, [j]).get(j.job_id) not in (None, *systems)):
+            continue
+        r = recipes.get(j.product_type_id)
+        units[j.product_type_id] += (j.runs or 0) * (r.units_per_run if r else 1)
     return dict(units), dict(jobs)
+
+
+UNSEEN_FOR = timedelta(hours=3)          # never longer than this, whatever the hangar reads do
+
+
+def delivered_unseen(db: Session) -> list:
+    """Jobs delivered a short while ago whose output no hangar read can hold yet: the read of
+    the owner's assets on file was taken before the delivery. An asset list is a snapshot
+    the game makes at most once an hour; the one on file was taken an hour before it expires."""
+    from app.db import utcnow
+    from app.models import JobHistory, SyncState
+    now = utcnow()
+    rows = list(db.scalars(select(JobHistory).where(JobHistory.status == "delivered", JobHistory.closed_at >= now - UNSEEN_FOR,
+                                                    JobHistory.activity_id.in_(list(JOB_ACTIVITIES)))))
+    out, taken_at = [], {}
+    for j in rows:
+        if not j.product_type_id:
+            continue
+        key = f"assetsync:{'corp' if j.owner_type == 'corporation' else 'char'}:{j.owner_id}"
+        if key not in taken_at:
+            st = db.get(SyncState, key)
+            taken_at[key] = ((st.expires_at - timedelta(hours=1)) if st is not None and st.expires_at is not None
+                             else (st.last_success_at if st is not None else None))
+        snap = taken_at[key]
+        aware = lambda d: d if d is None or d.tzinfo else d.replace(tzinfo=now.tzinfo)      # noqa: E731
+        if snap is None or aware(snap) < aware(j.closed_at):
+            out.append(j)
+    return out
 
 
 # ------------------------------------------------------------------ blueprints

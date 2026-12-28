@@ -135,10 +135,10 @@
 .ore-hud .pn-fly { position: relative; }
 .ore-hud .pn-chev { margin-left: .5rem; color: var(--steel); font-style: normal; font-size: 1.1em; line-height: 1; }
 .ore-hud .pn-chev:only-child { margin-left: auto; }
-.ore-hud .pn-sub { display: none; position: absolute; z-index: 61; left: calc(100% - 3px); top: -.4rem; width: 15rem; padding: .35rem 0;
+.ore-hud .pn-flyout { display: none; position: absolute; z-index: 61; left: calc(100% - 3px); top: -.4rem; width: 15rem; padding: .35rem 0;
   background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 12px 32px rgba(0, 0, 0, .6); }
-.ore-hud .pn-menu.to-left .pn-sub { left: auto; right: calc(100% - 3px); }
-.ore-hud .pn-fly:hover > .pn-sub, .ore-hud .pn-fly:focus-within > .pn-sub, .ore-hud .pn-fly.is-open > .pn-sub { display: block; }
+.ore-hud .pn-menu.to-left .pn-flyout { left: auto; right: calc(100% - 3px); }
+.ore-hud .pn-fly:hover > .pn-flyout, .ore-hud .pn-fly:focus-within > .pn-flyout, .ore-hud .pn-fly.is-open > .pn-flyout { display: block; }
 .ore-hud .pn-fly:hover > .pn-more, .ore-hud .pn-fly.is-open > .pn-more { background: rgba(245, 158, 11, .12) !important; color: var(--amber); }
 .ore-hud .pn-who-l { max-height: 9.4rem; margin: .25rem -.8rem 0; overflow-y: auto; }      /* five rows */
 

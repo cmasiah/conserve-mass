@@ -87,6 +87,12 @@ def test_the_board_sorts_everything_by_what_it_needs(center):
     db.commit()
     b = board.board(db)
     assert "courier:1" in _keys(b["lanes"]["flight"]) and b["exposure"] == 5e9 and b["exposure_pct"] == 10
+    # delivered, it is done: off the Board (the Ledger has it), not left sitting in Delivered
+    from app.db import utcnow
+    c.status, c.date_completed = "finished", utcnow()
+    db.commit()
+    b = board.board(db)
+    assert "courier:1" not in [k for lane in b["lanes"].values() for k in _keys(lane)] and b["counts"]["delivered"] == 0
 
 
 def test_ready_couriers_are_offered_as_a_pair_when_that_saves_fuel(center):
@@ -573,11 +579,12 @@ def test_a_card_offers_the_customers_tracking_link_when_the_site_is_set_up(clien
                      ("link_base_url", "https://haul.example.test"),                 # to that host, not this test's)
                      ("session_secret", "a-long-enough-test-secret-for-the-site-0123456789")):
             m.setattr(s, k, v)
-        links = {k: board.tracking_link(db, k) for k in (f"job:{job.id}", "contract:1", "contract:5", "sim:3", "contract:999999")}
+        links = {k: board.tracking_link(db, k) for k in (f"job:{job.id}", "contract:1", "courier:1", "contract:5", "sim:3", "contract:999999")}
         part = next(iter(job.contracts))
         links["part"] = board.tracking_link(db, f"contract:{part.contract_id}")
     assert links[f"job:{job.id}"] == f"https://haul.example.test/order/b{job.id}"
     assert links["contract:1"] == "https://haul.example.test/order/c1"                       # a courier
+    assert links["courier:1"] == links["contract:1"]                                           # by its card's key too
     assert links["contract:5"] is None                                                         # an item exchange of no job
     assert links["part"] == f"https://haul.example.test/order/b{job.id}"                     # a bulk job's contract: the job
     assert links["sim:3"] is None and links["contract:999999"] is None

@@ -535,3 +535,7 @@
 /* Empty it: .danger keeps it out of the shared blue hover; it looks like its neighbours until hovered, then red. */
 .ore-hud .ore-preset.ch-empty-it { border-radius: 2px; color: var(--bone); transition: background .16s ease, border-color .16s ease, color .16s ease; }
 .ore-hud .ore-preset.ch-empty-it:hover, .ore-hud .ore-preset.ch-empty-it:focus-visible { border-color: var(--red); color: var(--red); background: rgba(239, 68, 68, .1); }
+/* What the last paste changed in a container: beside its item types for a short while. */
+.ore-hud .ch-pill-diff { margin-right: .4rem; border-color: var(--green, #10b981); color: var(--green, #10b981); font-size: .72rem; white-space: nowrap; cursor: default; transition: opacity .5s; }
+.ore-hud .ch-pill-diff.is-same { border-color: currentColor; color: inherit; opacity: .6; }
+.ore-hud .ch-pill-diff.is-going { opacity: 0; }
