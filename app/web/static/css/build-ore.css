@@ -238,7 +238,14 @@
 .ore-hud .pl-lr.is-pop span::after { content: " \203A"; color: var(--amber); }
 .ore-hud .pl-lr.is-pop:hover, .ore-hud .pl-g.is-pop:hover { background: rgba(245, 158, 11, .07); }
 .ore-hud .bw-pop-pills { display: flex; flex-wrap: wrap; gap: .4rem; padding: .7rem 0; }
-.ore-hud .bw-use { display: inline-block; width: 4.5rem; height: 5px; margin-right: .4rem; background: #20232a; vertical-align: middle; }
+/* usage: every bar starts and ends at the same place, with its figure in a fixed column beside it */
+.ore-hud .bw-stock-t th:nth-child(4), .ore-hud .bw-stock-t td:nth-child(4) { width: 15rem; }
+.ore-hud .bw-usage { display: grid; grid-template-columns: minmax(0, 1fr) 3.2rem; align-items: center; gap: .6rem; }
+.ore-hud .bw-usage b { text-align: right; }
+.ore-hud .bw-use { display: block; height: 6px; background: #20232a; }
 .ore-hud .bw-use i { display: block; height: 100%; background: var(--green); }
 .ore-hud .bw-use i.is-high { background: var(--amber); }
 .ore-hud .bw-use i.is-full { background: var(--red); }
+.ore-hud .bw-pop-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .7rem 0; }
+.ore-hud .bw-pop-tools .ore-find { width: 15rem; }
+.ore-hud .bw-pop-tools [data-filter-n] { margin-left: auto; }

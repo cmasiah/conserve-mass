@@ -804,10 +804,12 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     from app.services import mfg as _mfg, planner as _planner
     _d = _mfg.project_data(_mfg.draft(seeded))
     res = _mfg.compute(seeded, dict(_d, _reserved=_planner.held_for(seeded, _d)), compare_split=False)
-    assert "Gross cost" in fees and "Facility tax" in fees and "SCC" in fees and fees.count("<tr>") == len([x for x in res.before.steps if x.fee]) + 1
+    assert "Gross cost" in fees and "Facility tax" in fees and "SCC" in fees and fees.count("<tr") == len([x for x in res.before.steps if x.fee]) + 1
     totals = [float(v) for v in re.findall(r'<td class="num" data-v="([\d.]+)"><b>', fees)]
     assert sum(totals) == pytest.approx(res.job_cost_before)
-    assert "Materials from stock" in sell_page.split('id="bw-stock-dlg"')[1].split("</dialog>")[0]
+    stock = sell_page.split('id="bw-stock-dlg"')[1].split("</dialog>")[0]
+    assert "Materials from stock" in stock and 'data-filter-v="raw" aria-pressed="true"' in stock and "Stock before" not in stock
+    assert 'data-filter-v="reaction"' in fees and "data-filter-q" in fees
     # The tree is the Plan tab's own, from the same model.
     assert _model(pages["plan"]) == _model(client.get("/industry/planner/plan").text)
     # The track: the first step with something waiting is marked as next; Back and Next walk in order.
@@ -1177,33 +1179,18 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     assert len(data["rows"]) == n1 + 1
 
 
-def test_the_build_page_keeps_the_task_list_and_ticks_it_off(client, seeded, monkeypatch):
-    """The tasks the Manufacturing page keeps (buy, blueprints, hauls, trades) are brought in
-    step with the plan by the Build page too, and are ticked off in a drawer on every step."""
+def test_the_build_steps_carry_no_task_list_the_track_says_what_waits(client, seeded, monkeypatch):
+    """The task drawer repeated the Buy and Haul steps' own lines, so it is gone from every
+    step. The tasks are still kept in step with the plan (the Manufacturing page lists them),
+    and the track lights each step that has something waiting."""
     from sqlalchemy import select
     from app.models import MfgTask
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
-    page = client.get("/industry/build/buy").text
+    _naglfar_x2(client, seeded, monkeypatch)
+    pages = {k: client.get(f"/industry/build/{k}").text for k in ("plan", "blueprints", "buy", "haul", "build", "sell")}
     seeded.expire_all()
-    tasks = list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
-    assert tasks and 'id="bw-tasks"' in page and f"Tasks · {len(tasks)} to do" in page
-    assert all('id="bw-tasks"' in client.get(f"/industry/build/{k}").text for k in ("blueprints", "haul", "build", "sell"))
-    plan_page = client.get("/industry/build/plan").text                  # not on Plan: the track says what waits on each step
-    assert 'id="bw-tasks"' not in plan_page and re.search(r'class="bw-step[^"]* is-todo"[^>]*href="/industry/build/buy"', plan_page)
-    shop = next(t for t in tasks if t.kind == "shop")
-    assert shop.title in page and f'action="/industry/manufacturing/tasks/{shop.id}"' in page
-    # Done on a step comes back to that step, and the task moves to the done list.
-    r = client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "done"},
-                    headers={"referer": "http://testserver/industry/build/haul"})
-    assert str(r.url).endswith("/industry/build/haul")
-    page = r.text
-    assert f"Tasks · {len(tasks) - 1} to do" in page or "Tasks · nothing to do" in page
-    assert "Done · 1" in page and "Reopen</button>" in page
-    client.post(f"/industry/manufacturing/tasks/{shop.id}", data={"csrf": csrf, "action": "open"})
-    assert f"Tasks · {len(tasks)} to do" in client.get("/industry/build/buy").text
-    client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf})
-    page = client.get("/industry/build/buy").text
-    assert "Tasks · nothing to do" in page and f"Done · {len(tasks)}" in page
+    assert list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
+    assert all('id="bw-tasks"' not in p for p in pages.values())
+    assert re.search(r'class="bw-step[^"]* is-todo"[^>]*href="/industry/build/buy"', pages["plan"])
 
 
 def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch):
@@ -1584,3 +1571,16 @@ def test_homes_list_is_rebuilt_by_a_change_it_rests_on_and_not_by_a_write_elsewh
     assert len(built) == 3                                        # the build itself
     kept = next(iter(needs_you._kept.values()))
     assert {"contracts", "industry_jobs", "settings", "mfg_projects"} <= kept[2] and "sync_state" not in kept[2]
+
+
+def test_the_tile_menus_fly_out_does_not_share_a_class_with_the_trees_boxes():
+    """The tree opens a part's requirements in a box of class pn-sub. The right-click menu's
+    side menu once used the same class, and its "hidden until hovered" rule hid every box,
+    so nothing in the tree would open."""
+    import pathlib
+    import re
+    js = pathlib.Path("app/web/static/plan.js").read_text()
+    css = pathlib.Path("app/web/static/css/plan-ore.css").read_text()
+    assert "pn-flyout" in js and "box.className = 'pn-sub'" in js
+    for rule in re.findall(r"([^{}]*\.pn-sub\b[^{}]*)\{([^}]*)\}", css):
+        assert ".pn-fly" not in rule[0] and "display: none" not in rule[1].replace("display:none", "display: none"), rule[0]

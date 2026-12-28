@@ -397,6 +397,16 @@
             var cell = tr.querySelector('[data-c=name]'); var off = cell.querySelector('.ch-pill-off'); cell.insertBefore(document.createTextNode(' '), off); cell.insertBefore(p, off);
             if (off) cell.insertBefore(document.createTextNode(' '), off); }
           var a = tr.querySelector('[data-c=at]'); a.textContent = 'just now'; a.dataset.v = Math.floor(Date.now() / 1000);
+          // what the paste changed, beside the item types for a quarter of a minute (the full list is on its hover)
+          var old = tr.querySelector('.ch-pill-diff'); if (old) old.remove();
+          if (d.changed) {
+            var ch = document.createElement('span'); ch.className = 'ch-pill ch-pill-diff' + (d.changed.text === 'No change' ? ' is-same' : '');
+            ch.textContent = d.changed.text;
+            ch.dataset.tipHead = 'This paste'; ch.dataset.tipRows = JSON.stringify(d.changed.lines.map(function (r) { return [r[1], r[0], r[2]]; }));
+            if (d.changed.rest) ch.dataset.tipNote = '+' + d.changed.rest + ' more lines';
+            var kc = tr.querySelector('[data-c=kinds]'); kc.insertBefore(ch, kc.firstChild); kc.insertBefore(document.createTextNode(' '), ch.nextSibling);
+            setTimeout(function () { ch.classList.add('is-going'); setTimeout(function () { ch.remove(); }, 600); }, 18000);
+          }
           fillDlg.close();
         }
       })

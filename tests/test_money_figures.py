@@ -702,3 +702,37 @@ def test_items_added_to_a_committed_build_are_not_tracked_until_update(client, s
     data = mfg.project_data(mfg.draft(seeded))
     assert sum(r["units"] for r in data["rows"]) == 5 and data["build_id"] == b["id"]
     assert 'id="bw-untracked"' not in client.get("/industry/build/plan").text
+
+
+def test_a_delivered_jobs_output_counts_until_a_newer_hangar_read_has_it(client, seeded, monkeypatch):
+    """Delivering a job takes it off the running list at once, but its output is only seen
+    at the next hangar read (the game allows one an hour): for that hour the plan asked to
+    build it again. A job delivered after the hangar read on file still counts as on its
+    way; once a read taken after the delivery is on file, the hangar speaks for it."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import JobHistory, SyncState
+    from app.services import mfg
+    from tests.test_manufacturing import PART, _naglfar_x2
+    _naglfar_x2(client, seeded, monkeypatch)
+    data = mfg.project_data(mfg.draft(seeded))
+    def runs():
+        return sum(st.runs for st in mfg.compute(seeded, dict(data)).plan.steps if st.type_id == PART)
+    need = runs()
+    now = utcnow()
+    seeded.add(JobHistory(job_id=7001, owner_type="corporation", owner_id=555, installer_id=1, activity_id=1, blueprint_type_id=9000,
+                          product_type_id=PART, runs=8, status="delivered", start_date=now - timedelta(hours=9),
+                          end_date=now - timedelta(hours=1), closed_at=now - timedelta(minutes=20), first_seen_at=now - timedelta(hours=9)))
+    # the corp hangar on file was read 50 minutes ago: before the delivery
+    seeded.add(SyncState(key="assetsync:corp:555", expires_at=now + timedelta(minutes=10), last_success_at=now - timedelta(minutes=50)))
+    seeded.commit()
+    assert runs() == need - 8
+    # a read taken after the delivery: what it holds is the truth now
+    seeded.get(SyncState, "assetsync:corp:555").expires_at = now + timedelta(minutes=55)
+    seeded.commit()
+    assert runs() == need
+    # and a delivery from long ago is never counted, whatever the reads say
+    seeded.get(SyncState, "assetsync:corp:555").expires_at = now - timedelta(days=2)
+    seeded.get(JobHistory, 7001).closed_at = now - timedelta(hours=4)
+    seeded.commit()
+    assert runs() == need

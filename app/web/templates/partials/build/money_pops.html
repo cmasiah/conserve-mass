@@ -7,11 +7,15 @@
     {% set jobs = res.before.steps | selectattr('fee') | list %}
     <div class="ore-pop-h"><h3>Job fees</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ jobs | length }} jobs · the whole build, before stock · {{ res.job_cost_before | isk }}</span></div>
-    <table class="ore-t sortable" data-sort-key="build-fees">
+    <div class="bw-pop-tools" data-filter="bw-fees-t">
+      <input type="search" class="ore-find" placeholder="Search jobs" aria-label="Search jobs" data-filter-q>
+      <span class="ore-seg" role="group" aria-label="Kind">{% for v, label in (('', 'All'), ('manufacturing', 'Build'), ('reaction', 'React')) %}<button type="button" class="ore-seg-b" data-filter-v="{{ v }}" aria-pressed="{{ 'true' if not v else 'false' }}">{{ label }}</button>{% endfor %}</span>
+      <i class="hv-pill" data-filter-n></i></div>
+    <table class="ore-t sortable" id="bw-fees-t" data-sort-key="build-fees">
       <thead><tr><th data-sort="text">Job</th><th data-sort="text">Type</th><th data-sort="text">Where</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Index</th>
         <th class="num" data-sort="num">EIV</th><th class="num" data-sort="num">Gross cost</th><th class="num" data-sort="num">Facility tax</th><th class="num" data-sort="num">SCC</th><th class="num" data-sort="num" data-default="desc">Total</th></tr></thead>
       <tbody>{% for st in jobs %}{% set f = st.fee %}
-        <tr><td data-v="{{ res.names.get(st.type_id, st.type_id) }}"><span data-copy="{{ res.names.get(st.type_id, st.type_id) }}">{{ res.names.get(st.type_id, st.type_id) }}</span></td>
+        <tr data-kind="{{ 'reaction' if st.recipe.activity == 'reaction' else 'manufacturing' }}" data-isk="{{ f.total }}"><td data-v="{{ res.names.get(st.type_id, st.type_id) }}"><span data-copy="{{ res.names.get(st.type_id, st.type_id) }}">{{ res.names.get(st.type_id, st.type_id) }}</span></td>
           <td data-v="{{ st.recipe.activity }}"><i class="hv-pill {{ 'hv-pill-react' if st.recipe.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if st.recipe.activity == 'reaction' else 'Build' }}</i></td>
           <td class="dim" data-v="{{ st.facility.system or st.facility.name }}">{{ st.facility.system or st.facility.name }}</td>
           <td class="num" data-v="{{ st.runs }}">{{ '{:,}'.format(st.runs) }}</td>
@@ -26,22 +30,27 @@
 </dialog>
 <dialog id="bw-stock-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">
   <div class="ore-pop">
-    {% set ns = namespace(rows=[], full=0) %}
+    {#- What the build draws from stock, raw materials first: those are what runs out and has to be bought again. -#}
+    {% set made = res.before.steps | map(attribute='type_id') | list %}
+    {% set ns = namespace(rows=[], full=0, high=0) %}
     {% for t, used in (res.plan.from_stock or {}).items() if used > 0 %}{% set have = res.stock.get(t, 0) %}
-      {% set pct = (used * 100 / have) if have else 100 %}{% if pct >= 99.5 %}{% set ns.full = ns.full + 1 %}{% endif %}
-      {% set ns.rows = ns.rows + [{'t': t, 'name': res.names.get(t, t), 'have': have, 'used': used, 'pct': pct, 'isk': used * res.price.get(t, 0)}] %}{% endfor %}
+      {% set pct = (used * 100 / have) if have else 100 %}{% set raw = t not in made %}
+      {% if raw and pct >= 99.5 %}{% set ns.full = ns.full + 1 %}{% elif raw and pct >= 50 %}{% set ns.high = ns.high + 1 %}{% endif %}
+      {% set ns.rows = ns.rows + [{'t': t, 'name': res.names.get(t, t), 'have': have, 'used': used, 'pct': pct, 'raw': raw, 'isk': used * res.price.get(t, 0)}] %}{% endfor %}
     <div class="ore-pop-h"><h3>Materials from stock</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ ns.rows | length }} items · {{ res.stock_used | isk }} at today's prices{% if res.stockpile %} · {{ res.stockpile }}{% endif %}</span></div>
-    <div class="bw-pop-pills"><i class="hv-pill {{ 'hv-pill-cap' if ns.full else 'hv-pill-ok' }}">{{ ns.full }} used up</i>
-      <i class="hv-pill">Stock before {{ res.stock_start | isk }}</i><i class="hv-pill">After {{ res.stock_end | isk }}</i>{% if res.spare_value %}<i class="hv-pill">Spare made {{ res.spare_value | isk }}</i>{% endif %}</div>
+    <div class="bw-pop-tools" data-filter="bw-stock-t">
+      <input type="search" class="ore-find" placeholder="Search items" aria-label="Search items" data-filter-q>
+      <span class="ore-seg" role="group" aria-label="Show">{% for v, label in (('raw', 'Raw materials'), ('full', 'Used up · ' ~ ns.full), ('high', 'Over half · ' ~ (ns.full + ns.high)), ('', 'Everything')) %}<button type="button" class="ore-seg-b" data-filter-v="{{ v }}" aria-pressed="{{ 'true' if v == 'raw' else 'false' }}">{{ label }}</button>{% endfor %}</span>
+      <i class="hv-pill" data-filter-n></i></div>
     {% if ns.rows %}
-    <table class="ore-t sortable" data-sort-key="build-stock-used">
-      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">In stock</th><th class="num" data-sort="num">This build uses</th><th class="num" data-sort="num" data-default="desc">Usage</th><th class="num" data-sort="num">Left</th><th class="num" data-sort="num">Worth</th></tr></thead>
+    <table class="ore-t sortable bw-stock-t" id="bw-stock-t" data-sort-key="build-stock-used">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">In stock</th><th class="num" data-sort="num">This build uses</th><th data-sort="num" data-default="desc">Usage</th><th class="num" data-sort="num">Left</th><th class="num" data-sort="num">Worth</th></tr></thead>
       <tbody>{% for r in ns.rows | sort(attribute='pct', reverse=true) %}
-        <tr><td data-v="{{ r.name }}"><span data-copy="{{ r.name }}">{{ r.name }}</span></td>
+        <tr data-kind="{{ ('raw ' if r.raw else 'made ') ~ ('full high' if r.raw and r.pct >= 99.5 else ('high' if r.raw and r.pct >= 50 else '')) }}" data-isk="{{ r.isk }}"><td data-v="{{ r.name }}"><span data-copy="{{ r.name }}">{{ r.name }}</span>{% if not r.raw %} <i class="hv-pill">Made part</i>{% endif %}</td>
           <td class="num dim" data-v="{{ r.have }}">{{ '{:,}'.format(r.have) }}</td>
           <td class="num" data-v="{{ r.used }}">{{ '{:,}'.format(r.used) }}</td>
-          <td class="num" data-v="{{ r.pct }}"><span class="bw-use"><i class="{{ 'is-full' if r.pct >= 99.5 else ('is-high' if r.pct >= 75 else '') }}" style="width:{{ [r.pct, 100] | min }}%"></i></span> <b class="{{ 'neg' if r.pct >= 99.5 else '' }}">{{ '%.0f' | format(r.pct) }}%</b></td>
+          <td data-v="{{ r.pct }}"><span class="bw-usage"><span class="bw-use"><i class="{{ 'is-full' if r.pct >= 99.5 else ('is-high' if r.pct >= 50 else '') }}" style="width:{{ [r.pct, 100] | min }}%"></i></span><b class="num {{ 'neg' if r.pct >= 99.5 else '' }}">{{ '%.0f' | format(r.pct) }}%</b></span></td>
           <td class="num dim" data-v="{{ r.have - r.used }}">{{ '{:,}'.format([r.have - r.used, 0] | max) }}</td>
           <td class="num" data-v="{{ r.isk }}">{{ r.isk | isk }}</td></tr>{% endfor %}
       </tbody></table>

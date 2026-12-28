@@ -852,3 +852,25 @@ def test_the_members_stock_title_matches_the_others_and_explains_itself():
     assert "Available blueprint copies. Blueprint runs are typically maxed." in page
     assert "i.e. 1 Capital Component blueprint copy will cover 40 runs. Hulls are always 1 run." in page
     assert "e.stopPropagation(); set(pop.hidden)" in page                    # opening it doesn't sort the column
+
+
+def test_a_paste_says_what_it_changed_in_the_container(db, client, sde):
+    """Pasting into a container answers with what changed, for the note on its row: item
+    types that are new, gone, or hold more or fewer than before."""
+    an, bn, cn = "Naglfar Blueprint", "R-O Trigger Neurolink Conduit", "Ladar-FTL Interlink Communicator"
+    csrf = re.search(r'name="csrf" value="([^"]+)"', client.get("/cherry?tab=containers").text).group(1)
+    client.post("/cherry/boxes", data={"csrf": csrf, "names": "Box A"})
+
+    def paste(text):
+        return client.post("/cherry/fill", data={"csrf": csrf, "name": "Box A", "text": text},
+                           headers={"x-requested-with": "fetch"}).json()
+    first = paste(f"{an}\t100\n{bn}\t50")
+    assert first["ok"] and first["changed"]["text"] == "+2 new"
+    second = paste(f"{an}\t140\n{cn}\t7")
+    assert second["changed"]["text"] == "+1 new · −1 gone · 1 more"
+    assert ["+40", an, "100 → 140"] in second["changed"]["lines"]
+    assert ["−50", bn, "gone"] in second["changed"]["lines"] and ["+7", cn, "new"] in second["changed"]["lines"]
+    assert second["changed"]["units"] == -3
+    assert paste(f"{an}\t140\n{cn}\t7")["changed"]["text"] == "No change"
+    page = client.get("/cherry?tab=containers").text
+    assert "ch-pill-diff" in page                       # the page puts it on the row

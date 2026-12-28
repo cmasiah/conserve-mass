@@ -15,7 +15,7 @@ from __future__ import annotations
 import itertools
 import json
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -203,7 +203,6 @@ def board(db: Session, s: pricing.Settings | None = None) -> dict:
     """{lane key: [cards]} with the counts for the strip."""
     s = s or pricing.load_settings(db)
     lanes: dict[str, list[dict]] = {key: [] for key, _label in LANES}
-    recent = utcnow() - timedelta(days=DELIVERED_DAYS)
     for c, who, t in intake.sweep(db, s):
         if t.kind == triage.KIND_COURIER:
             if t.needs_owner:
@@ -212,8 +211,8 @@ def board(db: Session, s: pricing.Settings | None = None) -> dict:
                 lanes["ready"].append(_courier_card(c, who, t))
             elif c.status == "in_progress":
                 lanes["flight"].append(_courier_card(c, who, t))
-            elif c.date_completed and c.date_completed >= recent:
-                lanes["delivered"].append(_courier_card(c, who, t))
+            # a finished courier is done: it leaves the Board and is in the Ledger (Delivered is for
+            # bulk jobs, which still have something to look at after the goods are back)
         elif t.needs_owner and c.job_id is None:
             lanes["needs"].append(_contract_card(c, who, t))
     for job in db.scalars(select(BulkJob).where(BulkJob.status.in_(hauls.OPEN))
@@ -308,7 +307,7 @@ def tracking_link(db: Session, key: str) -> str | None:
         return None
     if kind == "job":
         return f"{s.link_root}/order/b{int(raw)}"
-    if kind == "contract":
+    if kind in ("contract", "courier"):               # (a courier's card goes by "courier:<contract>")
         c = db.get(Contract, int(raw))
         if c is None:
             return None
