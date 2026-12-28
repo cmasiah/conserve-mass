@@ -4,7 +4,7 @@
 <section class="ore-panel" id="pl-waves">
   <h2>Waves <span class="ore-tag">{{ waves | sum(attribute='jobs') }} jobs</span></h2>
   {% for w in waves %}
-  <h3>Wave {{ w.n }} <span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></h3>
+  <details class="ore-drawer pl-wave" {{ 'open' if loop.first }}><summary>Wave {{ w.n }} <span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></summary>
   <table class="ore-t sortable" data-sort-key="planner-wave-{{ w.n }}">
     <thead><tr><th data-sort="text">Item</th><th data-sort="text">Job</th><th class="num" data-sort="num">Runs</th><th data-sort="text">Jobs</th><th class="num" data-sort="num">Makes</th><th data-sort="text">Where</th><th class="num" data-sort="num">Time</th><th class="num" data-sort="num">Fee</th></tr></thead>
     <tbody>{% for r in w.rows %}
@@ -17,5 +17,6 @@
         <td class="num" data-v="{{ r.seconds }}" {{ tc('Time', [['With your slots', r.seconds | duration, 'first job to last'], ['In one slot', r.one_slot | duration, 'one after another']]) }}>{{ r.seconds | duration }}</td>
         <td class="num" data-v="{{ r.fee }}">{{ r.fee | isk }}</td></tr>{% endfor %}
     </tbody></table>
+  </details>
   {% endfor %}
 </section>

@@ -23,7 +23,6 @@
   {{ add_form() }}
   {{ build_list() }}
 </div>
-{% include "partials/build/projects.html" %}
 {% include "partials/build/started.html" %}
 {% include "partials/build/past.html" %}
 {% else %}
@@ -42,7 +41,7 @@
 {% include "partials/build/switcher.html" %}
 {% include "partials/build/plan_verdict.html" %}
 
-{{ track(steps, status, todo, ns.next, step) }}
+{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}) }}
 {#- What to do on this step, in order: a few words each, and only what applies to this build. -#}
 {% set has_fountain = gate.shop | selectattr('key', 'equalto', 'fountain') | list | length %}
 {% set jf_n = (gate.hauls + gate.later) | selectattr('leg') | list | length %}
@@ -61,8 +60,7 @@
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}
-  {% include "partials/build/projects.html" %}
-  {% include "partials/build/plan_stock.html" %}
+    {% include "partials/build/plan_stock.html" %}
   {% include "partials/build/plan_tree.html" %}
   {% include "partials/build/where.html" %}
   {% if buy_list or data.buy %}
@@ -250,12 +248,24 @@
       {% set hauling = data.get('haul', True) %}
       <form method="post" action="/industry/manufacturing/haul" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="haul" value="{{ '0' if hauling else '1' }}">
         <button class="ore-chip {{ '' if hauling else 'dim' }}" {{ tc('Other stockpiles', [['Now', 'hauled in before buying' if hauling else 'left where they are', ''], ['Click to', 'leave them and buy' if hauling else 'haul them in first', '']]) }}>{{ 'Hauling in other stock' if hauling else 'Not hauling other stock' }}</button></form></div>
-    <div class="pl-gate">
-      {% include "partials/build/gate_haul.html" %}
-      {% include "partials/build/gate_hand.html" %}
-      {% include "partials/build/gate_later.html" %}
-      {% include "partials/build/gate_held.html" %}
-    </div>
+    {#- In the order it is done: what to haul now, what changes hands in a hangar, and what can only move once the reactions are out. -#}
+    {% macro group(n, title, rows, note='') -%}
+    <div class="bw-hg-h"><b>{{ n }}</b><h3>{{ title }}</h3><i class="hv-pill">{{ rows | length }}</i>
+      {% set m3 = rows | sum(attribute='m3') if rows and rows[0].m3 is defined else 0 %}{% if m3 %}<i class="hv-pill">{{ m3 | m3 }}</i>{% endif %}
+      {% set fuel = rows | selectattr('fuel_isk') | sum(attribute='fuel_isk') if rows and rows[0].m3 is defined else 0 %}{% if fuel %}<i class="hv-pill pl-fuel">{{ fuel | isk }} fuel</i>{% endif %}
+      {% if note %}<span class="bw-hg-n">{{ note }}</span>{% endif %}</div>
+    {%- endmacro %}
+    {% set g = namespace(n=0) %}
+    {% if gate.hauls or res.no_haul %}{% set g.n = g.n + 1 %}
+    <div class="bw-hg" id="bw-haul-now">{{ group(g.n, 'Haul now', gate.hauls, 'before the first job') }}
+      <div class="pl-gate">{% include "partials/build/gate_haul.html" %}</div></div>{% endif %}
+    {% if gate.moves %}{% set g.n = g.n + 1 %}
+    <div class="bw-hg" id="bw-haul-trade">{{ group(g.n, 'Trade in the hangar', gate.moves, 'item exchanges between characters') }}
+      <div class="pl-gate">{% include "partials/build/gate_hand.html" %}</div></div>{% endif %}
+    {% if gate.later %}{% set g.n = g.n + 1 %}
+    <div class="bw-hg" id="bw-haul-later">{{ group(g.n, 'Haul after the reactions', gate.later, 'once they are delivered') }}
+      <div class="pl-gate">{% include "partials/build/gate_later.html" %}</div></div>{% endif %}
+    {% if held_n %}<div class="pl-gate">{% include "partials/build/gate_held.html" %}</div>{% endif %}
   </section>
 {% elif step == 'build' %}
   {% include "partials/build/started.html" %}
@@ -309,7 +319,7 @@
   </section>
   </div>
   <section class="ore-panel" id="bw-prices">
-    <div class="pl-th"><h2>Prices and channels</h2>{% if fee.jobs %}<i class="hv-pill {{ 'hv-pill-cap' if fee.off_pct | abs > 2 else 'hv-pill-ok' }}" {{ tc('Fee check', [['Jobs compared', fee.jobs, 'last day and a half'], ['Paid', fee.paid | isk, ''], ['Predicted', fee.predicted | isk, '']]) }}>fees {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }}</i>{% endif %}</div>
+    <div class="pl-th"><h2>Prices and channels</h2>{% if fee.jobs %}<i class="hv-pill hv-pill-btn {{ 'hv-pill-cap' if fee.off_pct | abs > 2 else 'hv-pill-ok' }}" data-open-dialog="bw-feecheck-dlg" role="button" tabindex="0" {{ tc('Fee check', [['Jobs compared', fee.jobs, 'last day and a half'], ['Paid', fee.paid | isk, ''], ['Predicted', fee.predicted | isk, ''], ['Click', 'for the receipts', '']]) }}>fees {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }}</i>{% endif %}</div>
     {{ build_list() }}
   </section>
   {% if tied %}{% set T = tied %}

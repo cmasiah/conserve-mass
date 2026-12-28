@@ -145,8 +145,41 @@ def rows(db: Session) -> list[dict]:
         out.append({**r, "kind": "char", "id": ident, "name": cust.name or str(ident), "corp": cust.corporation_name or "",
                     "corp_id": cust.corporation_id, "group": customers.group_of(db, "character", ident, cust.corporation_id),
                     "customer": cust, "via_names": [], "margin": _margin(r)})
+    out = _one_per_client(out)
     out.sort(key=lambda r: (-r["earned"], -r["jobs"], r["name"]))
     return out
+
+
+def _one_per_client(found: list[dict]) -> list[dict]:
+    """A client is one row. A pilot's alts and their alt corp are linked as one customer on the
+    Customers page; contracts sent personally by one of them and contracts sent for the corp
+    were listed apart. Rows of the same customer are added up into one: named for the
+    customer (its alt corp's row, when it has one), with every sender beside it. "ids" holds
+    the rows it stands for, so a job still finds its customer."""
+    merged: dict[tuple, dict] = {}
+    for r in found:
+        g = r.get("group")
+        key = ("g", g.id) if g is not None else ("r", r["id"])
+        m = merged.get(key)
+        if m is None:
+            merged[key] = {**r, "ids": [r["id"]], "via_names": sorted(set(r["via_names"]) | ({r["name"]} if r["kind"] == "char" and g is not None else set()))}
+            continue
+        for k, v in BLANK.items():
+            if k == "last":
+                m[k] = _later(m[k], r[k])
+            else:
+                m[k] = m[k] + r[k]
+        m["ids"].append(r["id"])
+        m["via_names"] = sorted(set(m["via_names"]) | set(r["via_names"]) | ({r["name"]} if r["kind"] == "char" else set()))
+        if r["kind"] == "corp" and m["kind"] != "corp":          # the alt corp's row is the client's face
+            for k in ("kind", "id", "name", "corp", "corp_id", "customer"):
+                m[k] = r[k]
+        m["margin"] = _margin(m)
+    for (kind, _i), m in merged.items():
+        g = m.get("group")
+        if kind == "g" and len(m["ids"]) > 1 and g is not None and getattr(g, "name", None):
+            m["name"] = g.name                                    # the name you gave the customer
+    return list(merged.values())
 
 
 SUMMED = ("jobs", "couriers", "bulk", "open", "m3", "earned", "collateral", "in_hand", "fuel", "profit", "priced", "quotes", "failed")

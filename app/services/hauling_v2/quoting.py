@@ -148,7 +148,7 @@ def reprice_job(db: Session, job, *, hulls: int | str = "auto", s: pricing.Setti
     out = {"job_id": job.id, "code": job.code, "requester": job.requester, "m3": job.m3,
            "issued": job.first_issued_at, "status": job.status, "quote": None, "plan": None,
            "error": None, "skipped_m3": 0.0}
-    out["charged"] = float(job.upfront_isk if job.price_mode == "upfront" else (job.agreed_reward_isk or 0.0))
+    out["charged"] = float(job.earned_isk or 0.0)        # what was really paid, once a return is accepted
     out["upfront"] = job.price_mode == "upfront"
     out["booked_fuel"] = float(sum(c.fuel_isk or 0.0 for c in job.costs))
     from app.services import hauls

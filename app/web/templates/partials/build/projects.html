@@ -1,11 +1,13 @@
 {% from "partials/tipcard.html" import tc %}
-{#- Projects: saved builds. Three parts, top to bottom: the list as it stands now (save it,
+{#- Projects: saved lists, in a pop-up opened from the builds bar on every step. Three parts, top to bottom: the list as it stands now (save it,
     or update the project it came from), every saved project (open, update with the list,
     delete), and adding a pasted list or fit. Opening a project or starting a new build never
     loses a list with unsaved changes: it is kept as a project of its own first. -#}
 {% set P = proj %}{% set C = P.current %}
-<details class="ore-drawer bw-projects" id="bw-projects" data-keep="bw-projects">
-  <summary>Projects{% if P.rows %} · {{ P.rows | length }} saved{% endif %}{% if C.unsaved %} <i class="hv-pill hv-pill-front">{{ 'List changed' if C.source else 'List not saved' }}</i>{% endif %}</summary>
+<dialog id="bw-projects-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">
+<div class="ore-pop bw-projects" id="bw-projects">
+  <div class="ore-pop-h"><h3>Projects</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
+    <span class="ore-sub">{{ P.rows | length }} saved{% if C.unsaved %} · {{ 'the list has changed' if C.source else 'the list is not saved' }}{% endif %}</span></div>
   <div class="bw-pj">
     <section class="bw-pj-now" aria-label="The list now">
       <div class="pl-th"><h3>On the list now</h3>
@@ -56,4 +58,5 @@
         <button class="ore-chip">Add to the build list</button></form>
     </section>
   </div>
-</details>
+</div>
+</dialog>

@@ -19,6 +19,8 @@
 .ore-hud .bw-step.is-todo > b { border-color: rgba(245, 158, 11, .55); }
 .ore-hud .bw-step.is-next > b { border-color: var(--amber); color: var(--amber); }
 .ore-hud .bw-step.is-clear .bw-step-s { color: var(--green); }
+.ore-hud .bw-step .bw-step-s.pos { color: var(--green); }
+.ore-hud .bw-step .bw-step-s.neg { color: var(--red); }
 .ore-hud .bw-todo { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: 0 0 .9rem; padding: .45rem .7rem; border-left: 2px solid var(--amber); color: var(--steel); font-size: .88rem; }
 .ore-hud .bw-todo span { display: inline-flex; align-items: center; gap: .45rem; }
 .ore-hud .bw-todo b { font-family: "JetBrains Mono", monospace; font-size: .74rem; color: var(--amber); }
@@ -30,13 +32,11 @@
 .ore-hud .bw-nav .bw-back::before { content: "\2039"; font-size: 1.5em; line-height: .6; transition: transform .15s; }
 .ore-hud .bw-nav .bw-back:hover { color: var(--bone); border-color: var(--steel); }
 .ore-hud .bw-nav .bw-back:hover::before { transform: translateX(-4px); }
-.ore-hud .bw-nav .bw-next { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700;
-  box-shadow: 0 0 0 1px rgba(245, 158, 11, .35), 0 8px 26px -10px rgba(245, 158, 11, .9); }
+.ore-hud .bw-nav .bw-next { background: rgba(245, 158, 11, .12); border-color: var(--amber); color: var(--amber); font-weight: 700; }
 .ore-hud .bw-nav .bw-next::after { content: "\203A"; font-size: 1.5em; line-height: .6; transition: transform .15s; }
-.ore-hud .bw-nav .bw-next:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e;
-  box-shadow: 0 0 0 1px rgba(251, 191, 36, .6), 0 10px 30px -8px rgba(245, 158, 11, 1); }
+.ore-hud .bw-nav .bw-next:hover { background: rgba(245, 158, 11, .22); border-color: #fbbf24; color: #fbbf24; }
 .ore-hud .bw-nav .bw-next:hover::after { transform: translateX(5px); }
-.ore-hud .bw-nav .bw-next-s { padding-left: .7rem; border-left: 1px solid rgba(11, 12, 14, .35); font-weight: 600; opacity: .8; }
+.ore-hud .bw-nav .bw-next-s { padding-left: .7rem; border-left: 1px solid rgba(245, 158, 11, .4); font-weight: 600; color: var(--bone); opacity: .85; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .bw-nav .bw-go, .ore-hud .bw-nav .bw-go::before, .ore-hud .bw-nav .bw-go::after { transition: none; } }
 .ore-hud .bw-empty { display: grid; gap: .7rem; }
 @media (max-width: 1100px) {
@@ -222,3 +222,23 @@
 
 .ore-hud #bw-advice .bw-at { background: transparent; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); font: inherit; font-size: .82rem; padding: .1rem .3rem; }
 .ore-hud #bw-advice .bw-at:hover, .ore-hud #bw-advice .bw-at:focus { border-color: var(--amber); color: var(--bone); outline: none; }
+
+/* The builds bar's right end, and the two pop-ups it opens. */
+.ore-hud .bw-builds-r { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; }
+.ore-hud button.bw-chip.is-here.is-plan { cursor: pointer; }
+.ore-hud.bw-dlg { color: var(--bone); background: var(--canvas); }
+.ore-hud.bw-dlg-wide { width: min(1020px, 96vw); }
+.ore-hud .bw-dlg .bw-projects, .ore-hud.bw-dlg .bw-projects { margin: 0; }
+.ore-hud .bw-commit-b { display: grid; gap: .7rem; padding: .9rem 0; }
+.ore-hud .bw-commit-b .ore-find { width: 100%; font-size: 1rem; padding: .5rem .6rem; }
+.ore-hud .bw-commit-f { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* A money line with more behind it opens a pop-up. */
+.ore-hud .pl-lr.is-pop, .ore-hud .pl-g.is-pop, .ore-hud .hv-pill[data-open-dialog] { cursor: pointer; }
+.ore-hud .pl-lr.is-pop span::after { content: " \203A"; color: var(--amber); }
+.ore-hud .pl-lr.is-pop:hover, .ore-hud .pl-g.is-pop:hover { background: rgba(245, 158, 11, .07); }
+.ore-hud .bw-pop-pills { display: flex; flex-wrap: wrap; gap: .4rem; padding: .7rem 0; }
+.ore-hud .bw-use { display: inline-block; width: 4.5rem; height: 5px; margin-right: .4rem; background: #20232a; vertical-align: middle; }
+.ore-hud .bw-use i { display: block; height: 100%; background: var(--green); }
+.ore-hud .bw-use i.is-high { background: var(--amber); }
+.ore-hud .bw-use i.is-full { background: var(--red); }

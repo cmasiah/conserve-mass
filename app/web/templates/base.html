@@ -79,10 +79,9 @@
     {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') or p.startswith('/cherry') or (p.startswith('/discord') and not p.startswith('/discord/notifications')) %}
     {% set waiting = contracts_waiting() %}{# counted once: the section's dot and the Contracts row share it #}
     {% call section('hauling', 'Services', 'services', in_hauling, waiting) %}
-      {{ item('/hauling-v2', 'Command Center', 'deck', p.startswith('/hauling-v2')) }}
+      {{ item('/hauling-v2', 'Command Center', 'deck', p.startswith('/hauling-v2') or p.startswith('/jump')) }}   {#- the Jump Planner is one of its tabs -#}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),
               '<span class="nav-count" data-waiting data-tip="Waiting on you"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
-      {{ item('/jump', 'Jump Planner', 'jump', p.startswith('/jump')) }}
       {{ item('/discord', 'Discord', 'discord', p.startswith('/discord') and not p.startswith('/discord/notifications')) }}
       {% set orq = orchard_pending() %}{{ item('/cherry', 'Cherry Orchard', 'cherry', p.startswith('/cherry'), '<span class="nav-count" data-tip="Blueprint requests waiting">' ~ orq ~ '</span>' if orq else '') }}
     {% endcall %}

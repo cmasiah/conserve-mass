@@ -312,8 +312,30 @@ class BulkJob(Base):
         return held
 
     @property
+    def paid_isk(self) -> float | None:
+        """What the customer actually paid on the return contracts they accepted (a return is
+        an item exchange with the fee as its price), or None while none is accepted with a
+        price. This is the figure after any discount given when the goods were sent back."""
+        # Asked of the database, not of self.returns: reading the list here would keep an old
+        # copy of it in a long-lived session, and a return added afterwards would go unseen.
+        from sqlalchemy import select
+        from sqlalchemy.orm import object_session
+        sess = object_session(self)
+        if sess is None or self.id is None:
+            found = [(r.status, r.price_isk) for r in self.returns]
+        else:
+            found = sess.execute(select(BulkReturn.status, BulkReturn.price_isk).where(BulkReturn.job_id == self.id)).all()
+        paid = [p for st, p in found if st in FINISHED_EX and (p or 0) > 0]
+        return float(sum(paid)) if paid else None
+
+    @property
     def earned_isk(self) -> float:
-        return self.upfront_isk if self.price_mode == "upfront" else (self.agreed_reward_isk or 0)
+        """What the job brought in: paid up front, else what was really paid on its accepted
+        returns, else (nothing accepted yet) the reward agreed."""
+        if self.price_mode == "upfront":
+            return self.upfront_isk
+        paid = self.paid_isk
+        return paid if paid is not None else (self.agreed_reward_isk or 0)
 
 
 # An item exchange the corp accepted shows as finished: the goods are ours to haul.

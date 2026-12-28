@@ -4,7 +4,7 @@
     steps; what was on screen is kept. Under it, when the committed build on screen has
     changes it has not taken: what they are, and Update. -#}
 {% set B = bar %}
-{% if B and (B.builds or not B.plan.empty) %}
+{% if B %}
 <div class="bw-builds" id="bw-builds" role="navigation" aria-label="Builds">
   <span class="bw-builds-l">Builds</span>
   {% for b in B.builds %}
@@ -17,7 +17,8 @@
   {% endif %}
   {% endfor %}
   {% if B.plan.here %}
-  <span class="bw-chip is-here is-plan" aria-current="true" {{ tc('Plan', [['Not committed', 'nothing is tracked', ''], ['Commit', 'on the Plan step', 'when you take the job'], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></span>
+  {#- The plan on screen: one click, on any step, opens the box that commits it. -#}
+  <button type="button" class="bw-chip is-here is-plan" aria-current="true" data-open-dialog="bw-commit-dlg" {{ tc('Plan', [['Not committed', 'nothing is tracked', ''], ['Click', 'to commit it', 'name it, confirm'], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>
   {% elif B.plan.blank and B.plan.empty %}
   {#- an empty list on screen, and no plan set aside: nothing to offer -#}
   {% else %}
@@ -25,7 +26,23 @@
     {% if B.plan.empty %}<button class="bw-chip is-new" {{ tc('New build', [['Opens', 'an empty plan', 'your settings stay'], ['The build on screen', 'keeps running', 'it stays in this bar']]) }}>+ New build</button>
     {% else %}<button class="bw-chip is-plan" {{ tc('Plan', [['Set aside', 'while a build is on screen', ''], ['Not committed', 'nothing is tracked', ''], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
   {% endif %}
+  {% if proj is defined and proj %}<span class="bw-builds-r">
+    <button type="button" class="ore-chip" data-open-dialog="bw-projects-dlg" {{ tc('Projects', [['Saved lists', proj.rows | length, ''], ['Save', 'the list on screen', 'or update a project with it'], ['Open', 'a saved list', 'as a plan']]) }}>Projects{% if proj.rows %} · {{ proj.rows | length }}{% endif %}{% if proj.current.unsaved %} <i class="hv-pill hv-pill-front">{{ 'Changed' if proj.current.source else 'Not saved' }}</i>{% endif %}</button></span>{% endif %}
 </div>
+{% if B.plan.here %}
+<dialog id="bw-commit-dlg" class="ore-hud ore-pop-dlg bw-dlg">
+  <form method="post" action="/industry/planner/start" class="ore-pop"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="ore-pop-h"><h3>Commit this build</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
+      <span class="ore-sub">{{ B.plan.holds }}</span></div>
+    <div class="bw-commit-b">
+      <input name="name" class="ore-find" placeholder="Name this build" aria-label="Build name" autocomplete="off">
+      <span class="bw-commit-f"><i class="hv-pill hv-pill-ok">Tracked from now</i><i class="hv-pill">Holds its stock</i><i class="hv-pill">Later changes need Update</i></span>
+    </div>
+    <div class="ore-pop-f"><button type="button" class="ore-chip dim" data-close-dialog>Cancel</button><button class="ore-preset small bw-commit">Commit build</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% if proj is defined and proj %}{% include "partials/build/projects.html" %}{% endif %}
 {% endif %}
 {% if mine and mine_diff %}
 {% set D = mine_diff %}

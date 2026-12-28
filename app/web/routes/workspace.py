@@ -157,8 +157,7 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
     from app.services import mfg
     _tasks(db, ctx)                      # the task list, in step with the plan: a drawer on every step
     res, data = ctx.get("res"), ctx.get("data") or {}
-    if step == "plan" or not res:        # where the Projects drawer is drawn
-        ctx["proj"] = projects_view(db, data, ctx["projects"])
+    ctx["proj"] = projects_view(db, data, ctx["projects"])     # the Projects pop-up opens from the builds bar on every step
     if not res:
         return
     if step == "plan":

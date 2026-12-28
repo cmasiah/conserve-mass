@@ -396,3 +396,10 @@
 .hud .ship-badges .oz-badge { margin-left: 0; }
 .hud .cyno-pill.cy-industrial { border-color: rgba(245, 158, 11, .7); color: #f5b942; }
 .hud .ship-badges .cyno-pill, .hud .ship-badges .oz-badge { font-size: .6rem; padding: 0 .35rem; line-height: 1.35; letter-spacing: .04em; }
+
+/* The fit pop-up: its value sits against the left edge (clear of the module ring), and its buttons wear the ORE look. */
+.hud .fitwin .fw-value { left: 0; right: auto; text-align: left; }
+.hud .fitwin .fw-foot button, .hud .fitwin .fw-foot .btn { background: #131519; color: #e4e4e7; border: 1px solid #272a30; border-radius: 2px; padding: .32rem .8rem;
+  font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; box-shadow: none; cursor: pointer; }
+.hud .fitwin .fw-foot button:hover, .hud .fitwin .fw-foot .btn:hover { border-color: #f59e0b; color: #f59e0b; transform: none; }
+.hud .fitwin .fw-foot a.small { color: #f59e0b; font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; }

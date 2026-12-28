@@ -27,6 +27,10 @@
     </tbody></table>
   {% endif %}
   {% if elsewhere %}
+  {#- Every part that could move, one by one: folded away like the covered blueprints. -#}
+  <details class="bw-have" id="pl-where-items" data-keep="pl-where-items">
+    <summary><span class="bw-have-bar"><i class="bw-chev" aria-hidden="true"></i><span class="bw-have-t"><b>{{ elsewhere | length }}</b> part{{ 's' if elsewhere | length != 1 }} to move{% if worth %} · {{ worth | length }} worth it{% endif %}</span><i class="bw-chev" aria-hidden="true"></i></span></summary>
+    <div class="bw-have-drop">
   <table class="ore-t sortable" data-sort-key="planner-where">
     <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th><th data-sort="text">In</th><th class="num" data-sort="num">Jobs save</th>
       <th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Jump fuel</th><th class="num" data-sort="num" data-default="desc">After fuel</th><th data-nosort></th></tr></thead>
@@ -40,6 +44,8 @@
         <td class="num"><form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="system_id" value="{{ r.system_id }}"><button class="ore-chip {{ '' if r.worth else 'dim' }}">Move</button></form></td></tr>{% endfor %}
     </tbody></table>
+    </div>
+  </details>
   {% endif %}
 </section>
 {% endif %}

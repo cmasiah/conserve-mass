@@ -63,7 +63,10 @@
 .ore-hud .pn-tile.k-final { width: 18rem; height: 4.9rem; grid-template-columns: 46px minmax(0, 1fr); column-gap: .7rem; padding: .55rem 1.6rem .6rem .7rem;
   border-color: #5b6272; border-top: 2px solid var(--amber); background: linear-gradient(180deg, rgba(245, 158, 11, .10), rgba(245, 158, 11, 0) 60%), var(--panel);
   box-shadow: 0 6px 18px -12px rgba(245, 158, 11, .8); }
-.ore-hud .pn-tile.k-final img { width: 46px; height: 46px; }
+.ore-hud .pn-tile.k-final { grid-template-columns: 54px minmax(0, 1fr); height: 5.2rem; }
+.ore-hud .pn-tile.k-final img { width: 54px; height: 54px; }
+.ore-hud .pn-tile.k-final .pn-n { text-align: center; }
+.ore-hud .pn-tile.k-final .pn-l { justify-content: center; }
 .ore-hud .pn-tile.k-final .pn-n { font-family: "Rajdhani", sans-serif; font-size: 1.2rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .ore-hud .pn-tile.k-final .pn-l { font-size: .88rem; }
 .ore-hud .pn-tile.k-final .pn-l b { color: var(--amber); font-size: 1rem; }

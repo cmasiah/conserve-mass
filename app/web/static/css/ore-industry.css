@@ -240,3 +240,13 @@
 .hud.ore .ore-find::placeholder { color: #a1a1aa; opacity: 1; }
 /* Wallet: "Load older" under a table that holds more than it drew. */
 .ore-hud .wl-older { display: inline-block; margin: .5rem 0 .2rem; text-decoration: none; }
+
+/* One tab strip everywhere: the older pages' tabs (Assets, Ships, Materials, Blueprints, Slots, Jobs) wear the Build page's segments. */
+.hud.ore .tabs, .ore-hud .tabs { display: inline-flex; flex-wrap: wrap; align-items: stretch; gap: 0; border: 1px solid var(--line, #272a30); border-radius: 2px; background: #0b0c0e; overflow: hidden; }
+.hud.ore .tabs a, .ore-hud .tabs a, .hud.ore .tabs button, .ore-hud .tabs button { display: flex; align-items: center; padding: .32rem .7rem; font: 600 .8rem "Rajdhani", sans-serif;
+  letter-spacing: .08em; text-transform: uppercase; color: #e4e4e7; text-decoration: none; border: 0 !important; border-left: 1px solid var(--line, #272a30) !important;
+  border-radius: 0 !important; background: none; box-shadow: none !important; transform: none !important; }
+.hud.ore .tabs > :first-child, .ore-hud .tabs > :first-child { border-left: 0 !important; }
+.hud.ore .tabs a:hover, .ore-hud .tabs a:hover, .hud.ore .tabs button:hover, .ore-hud .tabs button:hover { color: #f59e0b; background: none; }
+.hud.ore .tabs a.active, .ore-hud .tabs a.active, .hud.ore .tabs [aria-pressed="true"], .ore-hud .tabs [aria-pressed="true"], .hud.ore .tabs .on, .ore-hud .tabs .on { background: #f59e0b !important; color: #0b0c0e !important; }
+.hud.ore .num, .hud.ore td.num { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }

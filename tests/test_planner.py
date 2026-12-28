@@ -532,7 +532,7 @@ def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
             "value": 31.5, "m3": 0.07, "key": "hand:1"}
     monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
     page = client.get("/industry/planner").text
-    assert "Test Corp → Test Pilot" in page and "(&#39;corp&#39;" not in page and "('corp'" not in page
+    assert re.search(r"<b>Test Corp</b> <i[^>]*>→</i> <b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
     assert "Corp member contracts to Test Pilot." in page and "for Capital Armor Plates" in page
 
 
@@ -797,6 +797,17 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     assert 'id="bw-haul"' in pages["haul"]
     assert 'id="pl-waves"' in pages["build"] and 'action="/industry/planner/start"' in pages["build"]
     assert 'id="pl-money"' in pages["sell"] and 'id="bw-sell"' in pages["sell"]
+    # Behind the money lines, each in a pop-up: every job's fee (they add up to the line), the stock used, the fee check.
+    sell_page = pages["sell"]
+    assert 'data-open-dialog="bw-fees-dlg"' in sell_page                # (the stock line only shows when stock is used)
+    fees = sell_page.split('id="bw-fees-dlg"')[1].split("</dialog>")[0]
+    from app.services import mfg as _mfg, planner as _planner
+    _d = _mfg.project_data(_mfg.draft(seeded))
+    res = _mfg.compute(seeded, dict(_d, _reserved=_planner.held_for(seeded, _d)), compare_split=False)
+    assert "Gross cost" in fees and "Facility tax" in fees and "SCC" in fees and fees.count("<tr>") == len([x for x in res.before.steps if x.fee]) + 1
+    totals = [float(v) for v in re.findall(r'<td class="num" data-v="([\d.]+)"><b>', fees)]
+    assert sum(totals) == pytest.approx(res.job_cost_before)
+    assert "Materials from stock" in sell_page.split('id="bw-stock-dlg"')[1].split("</dialog>")[0]
     # The tree is the Plan tab's own, from the same model.
     assert _model(pages["plan"]) == _model(client.get("/industry/planner/plan").text)
     # The track: the first step with something waiting is marked as next; Back and Next walk in order.
@@ -924,7 +935,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.spare_sold == [{"type_id": PART, "units": 10, "how": "jbv", "each": jbv, "isk": 10 * jbv}]
     assert res.profit == pytest.approx(res.sell_net + 10 * jbv - res.total_before)
     assert planner.ladder(res, data)["sale"] == pytest.approx(res.sell_gross + 10 * jbv)
-    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}"] in tile["card"] and tile["spare"] == "jbv"
+    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}", "note-pos"] in tile["card"] and tile["spare"] == "jbv"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
     kept, _ = now()
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
@@ -942,7 +953,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search capable pilots" in js
     assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
     js = Path("app/web/static/plan.js").read_text()
-    assert "How many" in js and "pn-make-q" in js and "{ make: mk.value }" in js
+    assert "Quantity" in js and "Job Requirement: " in js and "pn-make-q" in js and "{ make: mk.value }" in js
     # Under what the build needs: nothing changes. Cleared: back to the need.
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "15"})
     res, _ = now()
@@ -1413,8 +1424,10 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
         return {p.name: mfg.project_data(p) for p in seeded.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False)))}
     d = drawer()
     assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
-    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "List not saved" in d
-    assert 'data-keep="bw-projects"' in d                       # the drawer stays open across the save
+    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "the list is not saved" in d
+    # Projects is a pop-up now, opened from the builds bar on every step; it comes back open after a save
+    assert 'data-open-dialog="bw-projects-dlg"' in client.get("/industry/build/buy").text
+    assert "bw-pj-open" in Path("app/web/static/build-projects.js").read_text()
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Winter Order"})
     d = drawer()
     assert "Saved as Winter Order" in d and "List not saved" not in d and "List changed" not in d and "1 saved" in d
@@ -1426,7 +1439,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     # The list changes: the drawer says so and offers to put the list into the project.
     client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Winter Order" in d and "List changed" in d and "Update Winter Order</button>" in d
+    assert "Changed since Winter Order" in d and "the list has changed" in d and "Update Winter Order</button>" in d
     assert "On the list · changed" in d and "Open again</button>" in d
     assert [r["type_id"] for r in saved()["Winter Order"]["rows"]] == [HULL]
     page = client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "project_id": str(pid)},

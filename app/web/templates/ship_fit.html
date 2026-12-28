@@ -27,7 +27,7 @@
           <span class="fw-kv"><span>Loaded</span><b>{{ '{:,}'.format(s.charge.qty) }}</b><span>In</span><b>{{ s.name }}</b></span>
         </span></span>{% endif %}
       {% endfor %}
-      <div class="fw-value" data-tip="Jita sell: hull + fit + cargo{% if unpriced %} · {{ unpriced }} item type{{ 's' if unpriced != 1 }} had no Jita sell price and count as 0{% endif %}"><span class="muted small">Jita sell</span> <strong>{{ '{:,.0f}'.format(value) }} ISK</strong>{% if unpriced %} <span class="muted small">+ {{ unpriced }} unpriced</span>{% endif %}</div>
+      <div class="fw-value" data-tip="Jita sell: hull + fit + cargo{% if unpriced %} · {{ unpriced }} item type{{ 's' if unpriced != 1 }} had no Jita sell price and count as 0{% endif %}"><span class="muted small">Value:</span> <strong>{{ '{:,.0f}'.format(value) }} ISK</strong>{% if unpriced %} <span class="muted small">+ {{ unpriced }} unpriced</span>{% endif %}</div>
     </div>
     <div class="fw-list">
       {% if chk %}<div class="fw-chk {{ 'bad' if chk.wrong or chk.missing else 'ok' }}"><span class="muted small">Doctrine</span> <strong>{{ chk.name }}</strong>
