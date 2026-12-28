@@ -8,7 +8,7 @@
 <datalist id="hv-names">{% for n in names %}<option value="{{ n }}">{% endfor %}</datalist>
 <section class="ore-panel hub" id="customers">
   <div class="hub-bar">
-    <label class="hub-search"><input type="search" id="hub-q" placeholder="Search character, corp or Discord name" autocomplete="off" aria-label="Search customers"></label>
+    <label class="hub-search"><input type="search" id="hub-q" placeholder="Search.." autocomplete="off" aria-label="Search customers"></label>
     <button type="button" class="hv-pill hv-pill-btn {{ 'hub-due' if hub.inbox.count }}" data-more="hub-inbox" aria-expanded="false"
       {{ tc('Unassigned', [['Alt corp requests', hub.inbox.alts | length], ['Site sign-ins', hub.inbox.site | length], ['Discord logins', hub.inbox.discord | length], ['Contract senders', hub.inbox.senders | length, 'last ' ~ inbox_days ~ ' days']]) }}>UNASSIGNED {{ hub.inbox.count }}</button>
     <form class="hub-add" method="post" action="/hauling-v2/setup/group">

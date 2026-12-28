@@ -952,7 +952,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     sold, _ = now()
     assert sold.spare_sold[0]["how"] == "fountain" and 0 < sold.spare_sale < 10 * jsv        # a tick under the cheapest sell, less fees
     js = Path("app/web/static/plan.js").read_text()
-    assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search capable pilots" in js
+    assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search the pilots" in js
     assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
     js = Path("app/web/static/plan.js").read_text()
     assert "Quantity" in js and "Job Requirement: " in js and "pn-make-q" in js and "{ make: mk.value }" in js

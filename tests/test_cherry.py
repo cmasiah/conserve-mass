@@ -146,7 +146,7 @@ def test_core_temps_life_autos_and_advanced_flags(db, sde):
 
 def test_pages_render_and_forms_work(db, client, sde):
     page = client.get("/cherry").text
-    assert "Archon" in page and "Blueprint Dispensary" in page
+    assert 'aria-label="Find an item"' in page and "Blueprint Dispensary" in page
     page = client.get("/cherry?tab=containers").text
     token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/cherry/boxes", data={"csrf": token, "names": "Box A\nBox B"}, follow_redirects=False)
@@ -902,3 +902,19 @@ def test_a_paste_says_what_it_changed_in_the_container_and_the_log_keeps_it(db, 
         cherry.PASTE_LOG_KEEP = kept
     db.expire_all()
     assert cherry.paste_log(db)["total"] == 2
+
+
+def test_every_search_field_says_search_in_one_look():
+    """One helper text and one look for search fields, app-wide: "Search..", styled once in
+    the stylesheets every page loads (not per page)."""
+    import pathlib
+    root = pathlib.Path("app/web")
+    bad = []
+    for f in list((root / "templates").rglob("*.html")) + list((root / "static").glob("*.js")):
+        for tag in re.findall(r"<input\b[^>]*>", f.read_text(), flags=re.S):
+            ph = re.search(r'placeholder="([^"]*)"', tag)
+            if ph and ('type="search"' in tag or re.match(r"\s*(search|find|filter)\b", ph.group(1), re.I)) and ph.group(1) != "Search..":
+                bad.append(f"{f.name}: {ph.group(1)}")
+    assert not bad, bad
+    for css in ("static/app.css", "static/orchard/orchard.css"):
+        assert 'input[placeholder="Search.."]::placeholder' in (root / css).read_text()

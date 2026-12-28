@@ -8,7 +8,7 @@
     <div class="ore-pop-h"><h3>Job fees</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ jobs | length }} jobs · the whole build, before stock · {{ res.job_cost_before | isk }}</span></div>
     <div class="bw-pop-tools" data-filter="bw-fees-t">
-      <input type="search" class="ore-find" placeholder="Search jobs" aria-label="Search jobs" data-filter-q>
+      <input type="search" class="ore-find" placeholder="Search.." aria-label="Search jobs" data-filter-q>
       <span class="ore-seg" role="group" aria-label="Kind">{% for v, label in (('', 'All'), ('manufacturing', 'Build'), ('reaction', 'React')) %}<button type="button" class="ore-seg-b" data-filter-v="{{ v }}" aria-pressed="{{ 'true' if not v else 'false' }}">{{ label }}</button>{% endfor %}</span>
       <i class="hv-pill" data-filter-n></i></div>
     <table class="ore-t sortable" id="bw-fees-t" data-sort-key="build-fees">
@@ -40,7 +40,7 @@
     <div class="ore-pop-h"><h3>Materials from stock</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ ns.rows | length }} items · {{ res.stock_used | isk }} at today's prices{% if res.stockpile %} · {{ res.stockpile }}{% endif %}</span></div>
     <div class="bw-pop-tools" data-filter="bw-stock-t">
-      <input type="search" class="ore-find" placeholder="Search items" aria-label="Search items" data-filter-q>
+      <input type="search" class="ore-find" placeholder="Search.." aria-label="Search items" data-filter-q>
       <span class="ore-seg" role="group" aria-label="Show">{% for v, label in (('raw', 'Raw materials'), ('full', 'Used up · ' ~ ns.full), ('high', 'Over half · ' ~ (ns.full + ns.high)), ('', 'Everything')) %}<button type="button" class="ore-seg-b" data-filter-v="{{ v }}" aria-pressed="{{ 'true' if v == 'raw' else 'false' }}">{{ label }}</button>{% endfor %}</span>
       <i class="hv-pill" data-filter-n></i></div>
     {% if ns.rows %}

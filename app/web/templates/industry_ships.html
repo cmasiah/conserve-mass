@@ -18,7 +18,7 @@ Cyno = a cyno generator in a high slot; ozone = Liquid Ozone aboard">{{ total }}
 </div>
 
 <form method="get" class="toolbar ships-filter">
-  <input type="search" name="q" value="{{ q }}" placeholder="Ship type, name, group, place…" autofocus>
+  <input type="search" name="q" value="{{ q }}" placeholder="Search.." autofocus>
   <select name="who" aria-label="Whose ships">
     <option value="" {{ 'selected' if not who }}>Everyone's</option>
     <option value="corp" {{ 'selected' if who == 'corp' }}>Corp hangars</option>

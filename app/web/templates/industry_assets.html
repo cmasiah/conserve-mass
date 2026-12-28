@@ -33,7 +33,7 @@
       <button type="button" class="small" data-tree="collapse" data-tip="Close everything">Collapse all</button>
     </div>
     <div class="places-tools">
-      <input type="search" id="place-q" placeholder="Find a structure, division or container…" autocomplete="off">
+      <input type="search" id="place-q" placeholder="Search.." autocomplete="off">
       <form method="get" class="who-form">
         {% for k, v in [('q', q), ('kind', kind), ('skip', skip), ('watched', watched)] %}{% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
         <select name="who" aria-label="Whose assets to show">
@@ -135,7 +135,7 @@
 
   <section class="items">
     <form method="get" class="toolbar items-filter">
-      <input type="search" name="q" value="{{ q }}" placeholder="Search item name…">
+      <input type="search" name="q" value="{{ q }}" placeholder="Search..">
       <input type="hidden" name="site" value="{{ site }}"><input type="hidden" name="owner" value="{{ owner }}">
       <input type="hidden" name="division" value="{{ division }}"><input type="hidden" name="container" value="{{ container }}">
       <input type="hidden" name="who" value="{{ who }}"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="skip" value="{{ skip }}">
