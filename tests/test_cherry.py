@@ -443,6 +443,14 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     page = client.get("/cherry?tab=containers").text + client.get("/cherry").text     # contracts: Containers tab; history: Overview pane
     assert "Recent history" in page and "Buyer Two" in page and "built-in method" not in page
     assert "Buyer Two" in client.get("/cherry/contracts/2").text
+    # "Recent history" opens the same contracts as a table to read in bulk: order, from, to, time,
+    # blueprints (with the copies each took), copies in all and status, with a search over them.
+    pop = page[page.index('id="hist-dlg"'):]
+    pop = pop[:pop.index("</dialog>")]
+    assert 'id="hist-open"' in page and 'id="hq-q"' in pop and 'data-contract="2"' in pop
+    for head in ("Order", "From", "To", "Time", "Blueprints", "Copies", "Status"):
+        assert f">{head}</th>" in pop
+    assert "Buyer Two" in pop and 'class="ch-req-l ch-hq-l"' in pop and "ch-h-badge" in pop
     # The drawer lists one compact line per contract; its blueprints and Undo are in the window.
     drawer = page[page.index('data-pane-id="cherry-hist"'):]
     drawer = drawer[:drawer.index("</section>")]
@@ -854,23 +862,43 @@ def test_the_members_stock_title_matches_the_others_and_explains_itself():
     assert "e.stopPropagation(); set(pop.hidden)" in page                    # opening it doesn't sort the column
 
 
-def test_a_paste_says_what_it_changed_in_the_container(db, client, sde):
+def test_a_paste_says_what_it_changed_in_the_container_and_the_log_keeps_it(db, client, sde):
     """Pasting into a container answers with what changed, for the note on its row: item
-    types that are new, gone, or hold more or fewer than before."""
+    types that are new, gone, or hold more (green) or fewer (red) than before, each with its
+    units. Every paste that changed something is kept in the paste log, with the totals."""
     an, bn, cn = "Naglfar Blueprint", "R-O Trigger Neurolink Conduit", "Ladar-FTL Interlink Communicator"
     csrf = re.search(r'name="csrf" value="([^"]+)"', client.get("/cherry?tab=containers").text).group(1)
     client.post("/cherry/boxes", data={"csrf": csrf, "names": "Box A"})
 
-    def paste(text):
-        return client.post("/cherry/fill", data={"csrf": csrf, "name": "Box A", "text": text},
+    def paste(text, **more):
+        return client.post("/cherry/fill", data={"csrf": csrf, "name": "Box A", "text": text, **more},
                            headers={"x-requested-with": "fetch"}).json()
     first = paste(f"{an}\t100\n{bn}\t50")
-    assert first["ok"] and first["changed"]["text"] == "+2 new"
+    assert first["ok"] and first["changed"]["parts"] == [["2 new +150", "up"]]
     second = paste(f"{an}\t140\n{cn}\t7")
-    assert second["changed"]["text"] == "+1 new · −1 gone · 1 more"
+    assert second["changed"]["parts"] == [["1 new +7", "up"], ["1 gone −50", "down"], ["1 more +40", "up"]]
     assert ["+40", an, "100 → 140"] in second["changed"]["lines"]
     assert ["−50", bn, "gone"] in second["changed"]["lines"] and ["+7", cn, "new"] in second["changed"]["lines"]
     assert second["changed"]["units"] == -3
-    assert paste(f"{an}\t140\n{cn}\t7")["changed"]["text"] == "No change"
+    third = paste(f"{an}\t111\n{cn}\t7")
+    assert third["changed"]["parts"] == [["1 fewer −29", "down"]]
+    assert paste(f"{an}\t111\n{cn}\t7")["changed"]["parts"] == [["No change", "same"]]
+    assert paste("", do="empty")["changed"]["parts"] == [["2 gone −118", "down"]]
+    # the log: the four pastes that changed something, newest first, and what came and went in all
+    from app.services import cherry
+    db.expire_all()
+    log = cherry.paste_log(db)
+    assert [(r["in"], r["out"]) for r in log["rows"]] == [(0, 118), (0, 29), (47, 50), (150, 0)] and log["total"] == 4
+    assert log["spans"][0] == {"label": "24 hours", "n": 4, "in": 197, "out": 197, "net": 0}
+    assert log["rows"][0]["box"] == "Box A" and "naglfar blueprint" in log["rows"][0]["find"]
     page = client.get("/cherry?tab=containers").text
-    assert "ch-pill-diff" in page                       # the page puts it on the row
+    assert 'id="paste-log-dlg"' in page and "1 fewer −29" in page and "ch-pill-diff is-down" in page
+    assert 'Paste log <span class="ch-n">4</span>' in page
+    # only so many entries are kept
+    cherry.PASTE_LOG_KEEP, kept = 2, cherry.PASTE_LOG_KEEP
+    try:
+        paste(f"{an}\t5")
+    finally:
+        cherry.PASTE_LOG_KEEP = kept
+    db.expire_all()
+    assert cherry.paste_log(db)["total"] == 2

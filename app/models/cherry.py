@@ -2,7 +2,7 @@
 the shared Asset / Blueprint tables so nothing leaks into the other pages."""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime, utcnow
@@ -28,6 +28,22 @@ class CherryItem(Base):
     quantity: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[str] = mapped_column(String(4), default="item")      # item | bpc | bpo
     box: Mapped[CherryBox] = relationship(back_populates="items")
+
+
+class CherryPaste(Base):
+    """One change to what a container holds (a paste, or "Empty it"), kept so the ins and
+    outs of the whole Orchard can be looked back over. The container's name is copied, so
+    the entry outlives the container."""
+    __tablename__ = "cherry_pastes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    box_name: Mapped[str] = mapped_column(String(200), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    who: Mapped[str] = mapped_column(String(100), default="")
+    units_in: Mapped[int] = mapped_column(BigInteger, default=0)       # units that arrived (new types and more of old ones)
+    units_out: Mapped[int] = mapped_column(BigInteger, default=0)      # units that left (gone types and fewer of old ones)
+    summary: Mapped[str] = mapped_column(Text, default="[]")           # JSON [[words, tone], ...] as the row's badge showed it
+    lines: Mapped[str] = mapped_column(Text, default="[]")             # JSON [[change, item, note], ...], every line
 
 
 class CherryContract(Base):

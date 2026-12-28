@@ -42,7 +42,7 @@
 {#- Your page: tabs on their own row. The officers' Stock page has one view only, so its
     History, Report and Export sit beside the title. -#}
 {% macro tools() %}
-  {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
+  {% if tab == 'overview' %}<button type="button" class="ore-preset small" id="hist-open">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <button type="button" class="ore-preset small" id="rep-open">Report</button>
   <button type="button" class="ore-preset small" id="exp-open">Export</button>
 {% endmacro %}
@@ -248,6 +248,80 @@
       </div></div>{% endif %}
   {% if ADMIN %}</form>{% else %}</div>{% endif %}
 </section>
+{% if tab == 'overview' %}
+{#- Recent history, to read in bulk: one row per contract that moved copies, laid out like
+    Requests. Three blueprints show, the rest fold behind "+n more"; a search opens the fold on
+    the lines it finds and adds them up. A row opens its contract. -#}
+<dialog id="hist-dlg" class="ch-dlg ch-dlg-hist"><div class="ch-dlg-body">
+  <div class="ch-dlg-head"><span>Recent history</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  {% if history %}
+  {% set HN = namespace(out=0, back=0) %}{% for h in history %}{% if h.returned %}{% set HN.back = HN.back + 1 %}{% else %}{% set HN.out = HN.out + 1 %}{% endif %}{% endfor %}
+  <div class="ch-req-bar">
+    <div class="ch-req-st-f" role="group" aria-label="Show">
+      <button type="button" class="ore-preset small active" data-hq="" aria-pressed="true">All <span class="ch-n">{{ history | length }}</span></button>
+      <button type="button" class="ore-preset small" data-hq="out" aria-pressed="false">Taken out <span class="ch-n">{{ HN.out }}</span></button>
+      <button type="button" class="ore-preset small" data-hq="back" aria-pressed="false">Returned <span class="ch-n">{{ HN.back }}</span></button>
+    </div>
+    <i class="ch-pill ch-hq-sum" id="hq-sum" hidden></i>
+    <input type="search" id="hq-q" class="ch-req-q" placeholder="Search blueprints, characters, corps, order #" aria-label="Search history" autocomplete="off">
+  </div>
+  <div class="ch-hq-scroll"><table class="ore-t sortable ch-hq-t" id="hq-t" data-sort-key="cherry-history" data-page-size="12">
+    <thead><tr><th data-sort="num">Order</th><th data-sort="text">From</th><th data-sort="text">To</th><th data-sort="num" data-default="desc">Time</th><th>Blueprints</th><th class="num" data-sort="num">Copies</th><th data-sort="text">Status</th></tr></thead>
+    <tbody>{% for h in history %}{% set st = 'returned' if h.returned else (h.status or '') %}
+      <tr class="is-link" data-contract="{{ h.contract }}" data-st="{{ 'back' if h.returned else 'out' }}" data-hay="{{ ([('#' ~ h.order.id) if h.order else '', h.who, h.to, h.by or '', st] + (h.lines | map(attribute='name') | list)) | join(' ') | lower }}">
+        <td class="num" data-v="{{ h.order.id if h.order else 0 }}">{% if h.order %}#{{ h.order.id }}{% else %}<span class="ch-dim">—</span>{% endif %}</td>
+        <td data-v="{{ h.who }}">{{ h.who or '—' }}</td>
+        <td data-v="{{ h.to }}">{{ h.to }}{% if h.by %} <span class="ch-dim">· {{ h.by }}</span>{% endif %}</td>
+        <td class="ch-when nowrap" data-v="{{ h.at.timestamp() }}" data-tip="{{ h.at.strftime('%Y-%m-%d %H:%M') }} EVE time">{{ h.at | delta(now) }}</td>
+        <td class="ch-req-bp ch-hq-bp">{% for ln in h.lines %}<span class="ch-req-l ch-hq-l{{ ' ch-hq-x' if loop.index > 3 }}" data-name="{{ ln.name | lower }}" data-d="{{ ln.delta }}"><b class="ch-req-n {{ 'ch-pos' if ln.delta > 0 else 'ch-neg' }}">{{ '+' if ln.delta > 0 else '−' }}{{ ln.delta | abs }}</b> {{ ln.name }} <i>{{ ln.before }} → {{ ln.after }}</i></span>{% endfor %}{% if h.lines | length > 3 %}<button type="button" class="ore-chip ch-hq-more" data-more="+{{ h.lines | length - 3 }} more" data-less="Show less">+{{ h.lines | length - 3 }} more</button>{% endif %}</td>
+        <td class="num" data-v="{{ h.delta }}"><b class="{{ 'ch-pos' if h.delta > 0 else 'ch-neg' }}">{{ '+' if h.delta > 0 else '−' }}{{ h.delta | abs }}</b></td>
+        <td data-v="{{ st }}">{% if st %}<i class="ch-h-badge {{ 'ch-st-done' if st in ('accepted', 'returned') else ('ch-st-wait' if st == 'posted' else 'ch-st-bad') }}">{{ st }}</i>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <div class="ore-empty" id="hq-none" hidden>Nothing matches.</div>
+  {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
+</div></dialog>
+<script nonce="{{ csp_nonce() }}">
+(function () {
+  var dlg = document.getElementById('hist-dlg'), open = document.getElementById('hist-open'); if (!dlg || !open) return;
+  open.addEventListener('click', function () { dlg.showModal(); var q = document.getElementById('hq-q'); if (q) q.focus(); });
+  dlg.addEventListener('click', function (e) {
+    if (e.target === dlg || e.target.closest('[data-dlg-close]')) { dlg.close(); e.stopPropagation(); return; }
+    var more = e.target.closest('.ch-hq-more');
+    if (more) {                                       // unfold or fold one row's blueprints, without opening its contract
+      var td = more.closest('td'), on = td.classList.toggle('is-open');
+      more.textContent = on ? more.dataset.less : more.dataset.more; e.stopPropagation();
+    }
+  });
+  var t = document.getElementById('hq-t'), q = document.getElementById('hq-q'), none = document.getElementById('hq-none'), sum = document.getElementById('hq-sum');
+  if (!t) return;
+  var st = '';
+  function run() {
+    var words = q.value.toLowerCase().split(/\s+/).filter(Boolean), n = 0, units = 0, rowsHit = 0;
+    dlg.querySelectorAll('[data-hq]').forEach(function (b) { var on = b.dataset.hq === st; b.setAttribute('aria-pressed', on); b.classList.toggle('active', on); });
+    Array.prototype.forEach.call(t.tBodies[0].rows, function (r) {
+      var ok = (!st || r.dataset.st === st) && words.every(function (w) { return r.dataset.hay.indexOf(w) >= 0; });
+      // the blueprints the search names: shown even when folded, lit, and added up
+      var hit = false;
+      r.querySelectorAll('.ch-hq-l').forEach(function (l) {
+        var m = ok && words.length > 0 && words.every(function (w) { return l.dataset.name.indexOf(w) >= 0; });
+        l.classList.toggle('is-hit', m);
+        if (m) { units += +l.dataset.d; hit = true; }
+      });
+      if (hit) rowsHit++;
+      if (ok) { r.removeAttribute('data-out'); n++; } else { r.setAttribute('data-out', ''); r.hidden = true; }
+    });
+    none.hidden = n > 0;
+    sum.hidden = !rowsHit;
+    if (rowsHit) { sum.textContent = (units > 0 ? '+' : '−') + Math.abs(units).toLocaleString('en-US') + ' copies · ' + rowsHit + ' contract' + (rowsHit === 1 ? '' : 's');
+      sum.classList.toggle('is-up', units > 0); }
+    t.dispatchEvent(new Event('pager:refresh'));
+  }
+  dlg.querySelectorAll('[data-hq]').forEach(function (b) { b.addEventListener('click', function () { st = b.dataset.hq; run(); }); });
+  q.addEventListener('input', run);
+})();
+</script>
+{% endif %}
 <section class="dock-pane" data-pane-id="cherry-hist">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">History{% if history %} <span class="ch-cnt">{{ history | length }}</span>{% endif %}</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
@@ -297,7 +371,27 @@
   <textarea name="cat_items" rows="3" placeholder="Paste blueprint names, one per line" aria-label="Items"></textarea></div></template>{% endif %}
 {% else %}
 <div class="ch-bar-top"><button type="button" class="ore-preset" id="add-open">+ Add container</button>
-  <span class="small muted">Names only; then paste what each one holds with “Paste into”.</span></div>
+  <span class="small muted">Names only; then paste what each one holds with “Paste into”.</span>
+  <span class="spacer"></span>
+  <button type="button" class="ore-preset" id="paste-log-open">Paste log <span class="ch-n">{{ pastes.total }}</span></button></div>
+<dialog id="paste-log-dlg" class="ch-dlg ch-dlg-log"><div class="ch-dlg-body">
+  <div class="ch-dlg-head"><span>Paste log</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  <div class="ch-log-spans">{% for sp in pastes.spans %}<div class="ch-log-span"><span class="k-l">{{ sp.label }} · {{ sp.n }} paste{{ '' if sp.n == 1 else 's' }}</span>
+    <b class="num {{ 'is-up' if sp.net > 0 else 'is-down' if sp.net < 0 }}">{{ '{:+,}'.format(sp.net).replace('-', '−') }}</b>
+    <span class="num"><i class="is-up">+{{ '{:,}'.format(sp.in) }}</i> <i class="is-down">−{{ '{:,}'.format(sp.out) }}</i></span></div>{% endfor %}</div>
+  {% if pastes.rows %}<input type="search" class="ore-find" id="paste-log-q" placeholder="Search container, item or name" aria-label="Search the paste log">
+  <div class="ch-log-scroll"><table class="sortable ch-log-t" data-sort-key="cherry-paste-log">
+    <thead><tr><th data-sort="num" data-default="desc">When</th><th data-sort="text">Container</th><th data-sort="text">By</th><th data-sort="text">Change</th><th class="num" data-sort="num">In</th><th class="num" data-sort="num">Out</th><th class="num" data-sort="num">Net</th></tr></thead>
+    <tbody>{% for r in pastes.rows %}<tr data-find="{{ r.find }}">
+      <td class="small muted nowrap" data-v="{{ r.at.timestamp() }}" data-tip="{{ r.at.strftime('%Y-%m-%d %H:%M') }} EVE time">{{ r.at | delta(now) }}</td>
+      <td data-v="{{ r.box }}">{{ r.box }}</td><td class="small muted" data-v="{{ r.who }}">{{ r.who or '—' }}</td>
+      <td data-v="{{ r.parts | map(attribute=0) | join(' ') }}"><span class="ch-diff" data-tip="{{ ('+' ~ r.rest ~ ' more lines') if r.rest else '' }}" data-tip-head="{{ r.box }}" data-tip-rows='{{ r.tip | tojson }}'>{% for words, tone in r.parts %}<i class="ch-pill ch-pill-diff is-{{ tone }}">{{ words }}</i>{% endfor %}</span></td>
+      <td class="num is-up" data-v="{{ r.in }}">{{ ('+' ~ '{:,}'.format(r.in)) if r.in else '' }}</td>
+      <td class="num is-down" data-v="{{ r.out }}">{{ ('−' ~ '{:,}'.format(r.out)) if r.out else '' }}</td>
+      <td class="num {{ 'is-up' if r.net > 0 else 'is-down' if r.net < 0 }}" data-v="{{ r.net }}"><b>{{ '{:+,}'.format(r.net).replace('-', '−') }}</b></td>
+    </tr>{% endfor %}</tbody></table></div>
+  {% else %}<div class="ore-empty">Nothing pasted yet.</div>{% endif %}
+</div></dialog>
 <dialog id="add-dlg" class="ch-dlg"><form method="post" action="/cherry/boxes" class="ch-dlg-body">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="ch-dlg-head"><span>Add containers</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
@@ -359,7 +453,19 @@
 (function () {
   var f = document.getElementById('fill-form'), msg = document.getElementById('fill-msg');
   var addDlg = document.getElementById('add-dlg'), fillDlg = document.getElementById('fill-dlg');
-  [addDlg, fillDlg].forEach(function (d) {
+  var logDlg = document.getElementById('paste-log-dlg'), logOpen = document.getElementById('paste-log-open');
+  logOpen.addEventListener('click', function () {
+    // a paste made since the page loaded isn't in the list yet: load the page again, straight into the log
+    if (logOpen.dataset.stale) { try { sessionStorage.setItem('ch-log-open', '1'); } catch (_) {} location.reload(); return; }
+    logDlg.showModal();
+  });
+  try { if (sessionStorage.getItem('ch-log-open')) { sessionStorage.removeItem('ch-log-open'); logDlg.showModal(); } } catch (_) {}
+  var logQ = document.getElementById('paste-log-q');
+  if (logQ) logQ.addEventListener('input', function () {
+    var q = logQ.value.trim().toLowerCase();
+    logDlg.querySelectorAll('tbody tr').forEach(function (tr) { tr.hidden = !!q && tr.dataset.find.indexOf(q) < 0; });
+  });
+  [addDlg, fillDlg, logDlg].forEach(function (d) {
     d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
   });
   document.getElementById('add-open').addEventListener('click', function () { addDlg.showModal(); addDlg.querySelector('textarea').focus(); });
@@ -398,14 +504,15 @@
             if (off) cell.insertBefore(document.createTextNode(' '), off); }
           var a = tr.querySelector('[data-c=at]'); a.textContent = 'just now'; a.dataset.v = Math.floor(Date.now() / 1000);
           // what the paste changed, beside the item types for a quarter of a minute (the full list is on its hover)
-          var old = tr.querySelector('.ch-pill-diff'); if (old) old.remove();
+          var old = tr.querySelector('.ch-diff'); if (old) old.remove();
           if (d.changed) {
-            var ch = document.createElement('span'); ch.className = 'ch-pill ch-pill-diff' + (d.changed.text === 'No change' ? ' is-same' : '');
-            ch.textContent = d.changed.text;
-            ch.dataset.tipHead = 'This paste'; ch.dataset.tipRows = JSON.stringify(d.changed.lines.map(function (r) { return [r[1], r[0], r[2]]; }));
-            if (d.changed.rest) ch.dataset.tipNote = '+' + d.changed.rest + ' more lines';
-            var kc = tr.querySelector('[data-c=kinds]'); kc.insertBefore(ch, kc.firstChild); kc.insertBefore(document.createTextNode(' '), ch.nextSibling);
+            var ch = document.createElement('span'); ch.className = 'ch-diff';
+            d.changed.parts.forEach(function (p) { var i = document.createElement('i'); i.className = 'ch-pill ch-pill-diff is-' + p[1]; i.textContent = p[0]; ch.appendChild(i); });
+            ch.dataset.tip = ''; ch.dataset.tipHead = 'This paste'; ch.dataset.tipRows = JSON.stringify(d.changed.lines.map(function (r) { return [r[1], r[0], r[2]]; }));
+            if (d.changed.rest) ch.dataset.tip = '+' + d.changed.rest + ' more lines, all in the paste log';
+            var kc = tr.querySelector('[data-c=kinds]'); kc.insertBefore(ch, kc.firstChild);
             setTimeout(function () { ch.classList.add('is-going'); setTimeout(function () { ch.remove(); }, 600); }, 18000);
+            var lg = document.getElementById('paste-log-open'); if (lg && d.changed.lines.length) lg.dataset.stale = '1';
           }
           fillDlg.close();
         }
