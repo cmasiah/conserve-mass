@@ -821,7 +821,7 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     for i in (1, 0):
         client.post(f"/industry/planner/row/{i}", data={"csrf": csrf, "delete": "1"})
     empty = client.get("/industry/build/buy").text
-    assert "Start a build" in empty and '<a class="bw-step' not in empty
+    assert "Plan a build" in empty and '<a class="bw-step' not in empty
 
 
 def test_home_says_what_needs_you_now(client, seeded, monkeypatch):

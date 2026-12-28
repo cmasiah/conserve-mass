@@ -20,12 +20,15 @@ Started builds
     A job cancelled in game stops counting (its runs are owed again); it is kept apart under
     "cancelled", because its fee was still paid.
 
-The list and its build
-    The buying and hauling are done before Start, so a list keeps the day it was put together
-    ("began"): purchases count for it from then on, and join its build at Start. After Start
-    the list stays on screen as that build ("build_id"): what the build holds is held from
-    other lists only, never from its own (held_for). A saved project keeps both marks, so
-    opening it again opens that build.
+Plan, commit, update
+    A list is a plan until it is committed: nothing is tracked for it. Commit (start) stores
+    the build with its list; the list stays on screen as that build ("build_id" on the list),
+    and what the build holds is held from other lists only, never from its own (held_for).
+    Purchases count from the commit, or from the day its Since date is moved to ("began").
+    A committed build keeps its own list ("list"; "work" while it has changes waiting), so
+    any build can be put back on the steps (list_of) while another plan is made; the plan on
+    screen is set aside meanwhile (park). Changes to a committed build's list are not tracked
+    until Update (update), which keeps everything counted so far.
 """
 from __future__ import annotations
 
@@ -235,39 +238,44 @@ def started(db: Session) -> list[dict]:
     return list(_all(db).get(owner.current()) or [])
 
 
-def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | None = None,
-          bought: dict[int, int] | None = None) -> dict:
-    """Mark the build on screen as started: its jobs (after stock and running jobs) are stored.
-    bought: units of each material already bought for this list since it was put together
-    (see draft_build): they join what is still to buy, so the build's purchases are whole
-    even though the buying was done before Start."""
+def _job_steps(res: mfg.Result) -> dict[str, dict]:
+    """The jobs a costed list still has to install (after stock and running jobs), by item:
+    {item: {runs, per_run, takes}}."""
     steps: dict[str, dict] = {}
     for st in res.plan.steps:
         d = steps.setdefault(str(st.type_id), {"runs": 0, "per_run": st.recipe.units_per_run, "takes": {}})
         d["runs"] += st.runs
         for m, n in st.materials.items():
             d["takes"][str(m)] = d["takes"].get(str(m), 0) + n
-    items = [{"type_id": r["type_id"], "units": r["units"]} for r in data["rows"]]
-    # What the plan said on the day, to hold the actual figures against later: fees for the
-    # jobs still to install, what is still to buy, and the sale and profit of the whole build.
+    return steps
+
+
+def _plan_of(res: mfg.Result, *, fees_paid: float = 0.0, bought: dict[int, int] | None = None) -> dict:
+    """What the plan says, to hold the actual figures against later. fees_paid: what its
+    counted jobs were already charged; bought: units already bought for it (they join what is
+    still to buy, never past what the whole list buys), so both sides stay whole."""
     still = {int(t): int(n) for t, n in res.plan.buy.items() if n > 0}
-    # Bought before Start, of what the whole list needs: never more than the list needs in all.
     early = {int(t): max(0, min(int(n), int(res.before.buy.get(t, 0)) - still.get(int(t), 0)))
              for t, n in (bought or {}).items()}
-    buy_units = {t: still.get(t, 0) + early.get(t, 0) for t in set(still) | set(early) if still.get(t, 0) + early.get(t, 0) > 0}
-    plan = {"fees": res.job_cost,
-            # what the plan priced those units at: still to buy, and bought since the list began
+    units = {t: still.get(t, 0) + early.get(t, 0) for t in set(still) | set(early) if still.get(t, 0) + early.get(t, 0) > 0}
+    return {"fees": fees_paid + res.job_cost,
+            # what the plan priced those units at: still to buy, and bought so far
             "buy": res.material_cost + sum(n * res.price.get(t, 0) for t, n in early.items()),
             "sale": res.sell_net, "profit": res.profit,
             # the share of a sale left after market fees and shipping out (1 for a contract sale)
             "keep": (res.sell_net / res.sell_gross) if res.sell_gross else 1.0,
-            "buy_units": {str(t): n for t, n in buy_units.items()},
+            "buy_units": {str(t): n for t, n in units.items()},
             "sell_units": {str(t): int(n) for t, n in (res.sold_units or {}).items() if n > 0}}
+
+
+def start(db: Session, name: str, res: mfg.Result, data: dict, now: datetime | None = None) -> dict:
+    """Commit the list on screen as a build: its jobs (after stock and running jobs) and what
+    the plan says on the day are stored, with the list itself, so the build can be put back
+    on the steps at any time. From here on it is tracked: jobs, fees, purchases and sales."""
+    items = [{"type_id": r["type_id"], "units": r["units"]} for r in data["rows"]]
     b = {"id": uuid.uuid4().hex[:10], "name": (name or "").strip()[:80] or _auto_name(res, items),
-         "at": (now or utcnow()).isoformat(), "items": items, "steps": steps, "seen": {}, "done": False,
-         "plan": plan}
-    if data.get("began"):                       # when the list was put together: purchases count from then
-        b["began"] = str(data["began"])
+         "at": (now or utcnow()).isoformat(), "items": items, "steps": _job_steps(res), "seen": {}, "done": False,
+         "plan": _plan_of(res), "list": clean(data)}
     me = owner.current()
     # one step under the write lock: a jobs sync counting jobs at this moment keeps its change, and so does this
     change_json(db, STARTED_KEY, {}, lambda everything: {**everything, me: list(everything.get(me) or []) + [b]})
@@ -664,48 +672,199 @@ def reserved(db: Session, but: str | None = None) -> dict[int, int]:
 
 # ------------------------------------------------------------------ the list on screen and its build
 
-DRAFT = "draft"                      # the id the list on screen goes by while it is not started
+PLANNING_KEY = "mfg:planning"        # {account id: list}: the plan set aside while a committed build is on screen
+
+
+def clean(data: dict) -> dict:
+    """A list as a build keeps it or as it is set aside: without what a page adds for its own
+    use (keys starting with an underscore) and without the mark of the build it shows."""
+    return {k: v for k, v in (data or {}).items() if not str(k).startswith("_") and k not in mfg.LIST_MARKS}
 
 
 def own(db: Session, data: dict) -> dict | None:
-    """The started build the list on screen belongs to (it was started from this list, or
-    from the saved project it was opened from), while that build is still running."""
+    """The committed build the list on screen shows, while that build is still running."""
     bid = data.get("build_id")
     return next((b for b in started(db) if b["id"] == bid), None) if bid else None
 
 
 def held_for(db: Session, data: dict) -> dict[int, int]:
-    """What other started builds hold back from the list on screen. The build the list itself
-    belongs to holds nothing against it: its stock is what the list is built from."""
+    """What other committed builds hold back from the list on screen. The build the list itself
+    shows holds nothing against it: its stock is what the list is built from."""
     mine = own(db, data)
     return reserved(db, but=mine["id"] if mine else None)
 
 
-def draft_build(data: dict, res: mfg.Result | None) -> dict | None:
-    """The list on screen as a build that is not started yet, for the purchase figures only:
-    what was bought since the list was put together, of the materials it buys, counts for it
-    (after the builds that began before it). None while the list has no beginning."""
-    if res is None or not data.get("rows") or not data.get("began"):
-        return None
-    return {"id": DRAFT, "name": "This list", "at": str(data["began"]), "began": str(data["began"]), "draft": True,
-            "seen": {}, "done": False, "steps": {}, "items": [],
-            "plan": {"buy_units": {str(t): int(n) for t, n in res.before.buy.items() if n > 0}, "sell_units": {}}}
+def list_of(b: dict) -> dict:
+    """The list a committed build puts on the steps: its working copy when it has changes
+    waiting for Update, else what was committed. (A build from before lists were kept gets
+    its items back, at blueprint levels 0.)"""
+    kept = b.get("work") or b.get("list")
+    if kept:
+        return dict(kept)
+    return {"rows": [{"type_id": int(i["type_id"]), "units": int(i["units"]), "me": 0, "te": 0} for i in b.get("items") or []],
+            "buy": [], "overrides": {}}
 
 
-def set_began(db: Session, bid: str, when: datetime) -> bool:
-    """Move the day a started build's purchases count from."""
+def pending(b: dict, data: dict) -> bool:
+    """Whether the list on screen holds changes its build has not taken yet. (A build from
+    before lists were kept has nothing to compare with: see adopt.)"""
+    return bool(b.get("list")) and not mfg.same_list(data, b["list"])
+
+
+def adopt(db: Session, bid: str, data: dict) -> None:
+    """A build committed before builds kept their list: the list on screen, which is its own,
+    becomes the list it keeps."""
+    me, kept = owner.current(), clean(data)
+
+    def put(everything: dict):
+        b = next((x for x in everything.get(me) or [] if x["id"] == bid), None)
+        if b is None or b.get("list"):
+            return None
+        b["list"] = kept
+        return everything
+    change_json(db, STARTED_KEY, {}, put)
+
+
+def difference(b: dict, data: dict, names: dict[int, str]) -> dict:
+    """What the list on screen has that its build was not committed with: {added, removed:
+    [{type_id, name, units}], choices} (choices: the same items, but a choice on them changed,
+    such as a part switched to Buy)."""
+    def units(rows) -> dict[int, int]:
+        out: dict[int, int] = {}
+        for r in rows or []:
+            out[int(r["type_id"])] = out.get(int(r["type_id"]), 0) + int(r.get("units") or 0)
+        return out
+    was, now = units((b.get("list") or {}).get("rows") or b.get("items")), units(data.get("rows"))
+    line = lambda t, n: {"type_id": t, "name": names.get(t) or str(t), "units": n}      # noqa: E731
+    added = [line(t, n - was.get(t, 0)) for t, n in now.items() if n > was.get(t, 0)]
+    removed = [line(t, n - now.get(t, 0)) for t, n in was.items() if n > now.get(t, 0)]
+    return {"added": added, "removed": removed, "choices": not added and not removed and pending(b, data)}
+
+
+def stash(db: Session, data: dict) -> bool:
+    """The list on screen is about to be replaced. When it shows a committed build, give it
+    back to that build: as its working copy when it has changes waiting for Update. True
+    when the list went to a build (so nothing else needs keeping)."""
+    mine = own(db, data)
+    if mine is None:
+        return False
+    me, kept = owner.current(), clean(data)
+
+    def put(everything: dict):
+        b = next((x for x in everything.get(me) or [] if x["id"] == mine["id"]), None)
+        if b is None:
+            return None
+        dirty = False
+        if not b.get("list"):                              # (a build from before lists were kept)
+            b["list"], dirty = kept, True
+        if mfg.same_list(kept, b["list"]):
+            if "work" in b:
+                b.pop("work")
+                dirty = True
+        elif b.get("work") != kept:
+            b["work"], dirty = kept, True
+        return everything if dirty else None
+    change_json(db, STARTED_KEY, {}, put)
+    return True
+
+
+def parked(db: Session) -> dict | None:
+    """The plan set aside while a committed build is on screen, if there is one."""
+    kept = (_get_json(db, PLANNING_KEY, {}) or {}).get(owner.current())
+    return kept if kept and kept.get("rows") else None
+
+
+def park(db: Session, data: dict | None) -> None:
+    """Set the plan on screen aside (None: nothing is set aside any more)."""
     me = owner.current()
-    done: list[bool] = []
+
+    def put(everything: dict):
+        if data and data.get("rows"):
+            return {**everything, me: clean(data)}
+        return {k: v for k, v in everything.items() if k != me} if me in everything else None
+    change_json(db, PLANNING_KEY, {}, put)
+
+
+def bought_so_far(db: Session, b: dict, res: mfg.Result) -> dict[int, int]:
+    """Units of each material bought for this build since its purchases began to count, up
+    to what its whole list buys, after the builds that began before it took theirs."""
+    probe = {**b, "plan": {**(b.get("plan") or {}), "sell_units": {},
+                           "buy_units": {str(t): int(n) for t, n in res.before.buy.items() if n > 0}}}
+    others = [x for x in started(db) + past(db) if x["id"] != b["id"]]
+    return dict(actuals(db, others + [probe])[b["id"]]["bought_by"])
+
+
+def update(db: Session, bid: str, res: mfg.Result, data: dict, now: datetime | None = None) -> dict | None:
+    """Make a committed build match the list on screen (items were added, removed or a choice
+    changed). Its jobs become what is installed so far plus what the list still needs; what
+    it holds follows. The plan is the whole list as priced today, with the fees paid and the
+    units bought so far kept in it, so the actual figures stay comparable. Everything counted
+    so far stays, and so do its name and dates. The plan it had goes into its history."""
+    me = owner.current()
+    mine = next((b for b in started(db) if b["id"] == bid), None)
+    if mine is None:
+        return None
+    paid = actuals(db, [mine])[bid]["fees"]                       # read before the lock is taken
+    bought = bought_so_far(db, mine, res)
+    items = [{"type_id": r["type_id"], "units": r["units"]} for r in data["rows"]]
+    out: list[dict] = []
+
+    def change(everything: dict):
+        b = next((x for x in everything.get(me) or [] if x["id"] == bid), None)
+        if b is None:
+            return None
+        have = installed(b)
+        steps = _job_steps(res)                                   # what is still to install
+        for t, d in steps.items():
+            done = have.get(t, 0)
+            if done and d["runs"]:                                # ...on top of what is installed
+                scale = (d["runs"] + done) / d["runs"]
+                d["takes"] = {m: n * scale for m, n in d["takes"].items()}
+                d["runs"] += done
+        for t, done in have.items():                              # installed, and no longer needed: all done
+            if done and t not in steps:
+                old = b["steps"].get(t) or {}
+                steps[t] = {"runs": done, "per_run": old.get("per_run", 1), "takes": old.get("takes", {})}
+        was = b.get("plan") or {}
+        b.setdefault("updates", []).append({
+            "at": (now or utcnow()).isoformat(), "items": b.get("items") or [],
+            "profit": was.get("profit"), "sale": was.get("sale")})
+        b["updates"] = b["updates"][-8:]
+        b["items"], b["steps"] = items, steps
+        b["plan"] = _plan_of(res, fees_paid=paid, bought=bought)
+        b["list"] = clean(data)
+        b.pop("work", None)
+        b["done"] = all(have.get(t, 0) >= d["runs"] for t, d in steps.items())
+        out.append(b)
+        return everything
+    change_json(db, STARTED_KEY, {}, change)
+    return out[0] if out else None
+
+
+def set_began(db: Session, bid: str, when: datetime, res: mfg.Result | None = None) -> bool:
+    """Move the day a committed build's purchases count from (the day the job was taken). Its
+    planned purchases are worked out again from that day, so what was bought before Commit
+    joins what is still to buy."""
+    me = owner.current()
+    mine = next((b for b in started(db) if b["id"] == bid), None)
+    if mine is None:
+        return False
+    moved = {**mine, "began": when.isoformat()}
+    plan = None
+    if res is not None:
+        paid = actuals(db, [mine])[bid]["fees"]
+        plan = _plan_of(res, fees_paid=paid, bought=bought_so_far(db, moved, res))
 
     def move(everything: dict):
         b = next((x for x in everything.get(me) or [] if x["id"] == bid), None)
         if b is None:
             return None
         b["began"] = when.isoformat()
-        done.append(True)
+        if plan is not None:                                      # the purchases only: its sale and profit stand
+            b["plan"] = {**(b.get("plan") or {}), "buy": plan["buy"], "buy_units": plan["buy_units"]}
         return everything
     change_json(db, STARTED_KEY, {}, move)
-    return bool(done)
+    return True
 
 
 # ------------------------------------------------------------------ fee check

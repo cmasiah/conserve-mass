@@ -199,3 +199,22 @@
 .ore-hud .bw-ask-row .ore-find { width: 100%; grid-column: 2 / 4; }
 .ore-hud .bw-ask-row .ore-find::placeholder { font-size: .76rem; color: #5b5f69; }
 .ore-hud .bw-ask-go { display: flex; justify-content: flex-end; padding-top: .9rem; }
+
+/* The builds bar: which build the steps are showing. The one on screen is lit; the rest are one click away. */
+.ore-hud .bw-builds { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .9rem; padding: .45rem .6rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
+.ore-hud .bw-builds-l { font-family: "Rajdhani", sans-serif; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--steel); padding-right: .3rem; }
+.ore-hud .bw-chip { display: inline-flex; align-items: center; gap: .5rem; padding: .34rem .7rem; background: transparent; border: 1px solid var(--line); border-radius: 2px;
+  color: var(--bone); font: inherit; font-size: .9rem; cursor: pointer; transition: border-color .15s, background .15s; }
+.ore-hud .bw-chip b { font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.ore-hud button.bw-chip:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); }
+.ore-hud .bw-chip.is-here { border-color: var(--amber); background: rgba(245, 158, 11, .12); cursor: default; box-shadow: inset 0 -2px 0 var(--amber); }
+.ore-hud .bw-chip.is-new { border-style: dashed; color: var(--steel); }
+.ore-hud .bw-chip.is-new:hover { color: var(--amber); }
+.ore-hud .bw-chip-h { color: var(--steel); font-size: .82rem; }
+/* Changes a committed build has not taken: loud until Update. */
+.ore-hud .bw-untracked { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .9rem; padding: .55rem .8rem; border: 1px solid var(--amber); border-left-width: 4px;
+  background: rgba(245, 158, 11, .09); border-radius: 2px; }
+.ore-hud .bw-untracked > b { font-family: "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--amber); padding-right: .3rem; }
+.ore-hud .bw-untracked-r { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; }
+.ore-hud .bw-update, .ore-hud .bw-commit { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700; }
+.ore-hud .bw-update:hover, .ore-hud .bw-commit:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e; }

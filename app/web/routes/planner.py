@@ -9,6 +9,7 @@ costs the same in either; only this page holds back what your started builds sti
     /industry/planner/finder       Finder: what else is worth building
 """
 import asyncio
+import json
 from contextvars import ContextVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -22,7 +23,7 @@ from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
 from app.services import planner_jobs as pj
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
-from app.web.routes.manufacturing._common import _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, fetch_home_orders, too_big, typed_amounts
+from app.web.routes.manufacturing._common import BUILD_KEYS, _fetch_once, _int, _refresh_prices, _spawn, _units, bind_owner, fetch_home_orders, too_big, typed_amounts
 from app.web.routes.manufacturing.money import _shop_sections
 from app.web.routes.manufacturing.plan import _build_order, _job_sheet, _job_spans, _picks, _plan_view, _prefer, _timed
 from app.web.templating import flash, render
@@ -166,14 +167,22 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
     if planner.observe(db):
         db.commit()
     builds = planner.started(db)
-    mine = planner.own(db, data)                      # the started build this list belongs to, if any
+    mine = planner.own(db, data)                      # the committed build this list shows, if any
+    if mine is not None and not mine.get("list") and data["rows"]:
+        planner.adopt(db, mine["id"], data)           # (committed before builds kept their list)
+        builds = planner.started(db)
+        mine = planner.own(db, data)
     held = planner.held_for(db, data)                 # what the other started builds hold back from it
     past = planner.past(db)
     from app.services import build_buys, build_sales
     sale_names = mfg.names(db, {int(t) for b in builds + past for t in ((b.get("plan") or {}).get("sell_units") or {})})
     buy_names = mfg.names(db, {int(t) for b in builds + past for t in ((b.get("plan") or {}).get("buy_units") or {})})
     ctx = {"tab": "build", "s": s, "sde": st, "data": data, "now": utcnow(),
-           "sale_names": sale_names, "mine": mine, "mine_same": mine is None or _same_items(mine, data),
+           "sale_names": sale_names, "mine": mine,
+           # what the list on screen holds that its build has not taken yet (not tracked until Update)
+           "mine_diff": (planner.difference(mine, data, mfg.names(db, {int(r["type_id"]) for r in data["rows"]}
+                                                                    | {int(i["type_id"]) for i in mine.get("items") or []}))
+                         if mine and planner.pending(mine, data) else None),
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
@@ -187,21 +196,17 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
         data["_reserved"] = held                       # this page only: never saved with the build
         res = mfg.compute(db, data, compare_split=False)
         lap("costing")
-    # What each build really cost so far, beside its plan. The list on screen counts too while it
-    # is not started (its purchases since it was put together), so every page shares them out alike.
-    draft = planner.draft_build(data, res) if mine is None else None
-    act = planner.actuals(db, builds + past + ([draft] if draft else []))
-    if draft:
-        buy_names = {**buy_names, **mfg.names(db, {int(t) for t in draft["plan"]["buy_units"]})}
+    # What each build really cost so far, beside its plan (a plan that is not committed is not tracked).
+    act = planner.actuals(db, builds + past)
     ctx["started"] = [{**b, "p": planner.progress(b), "held": len(planner.held_by(b)), "a": act[b["id"]]} for b in builds]
     ctx["past"] = [{**b, "p": planner.progress(b), "a": act[b["id"]]} for b in past]
     # sales by contract, or typed in: where each landed, and where it can be moved
     ctx["sales"] = build_sales.rows_for(db, builds + past, act, sale_names)
     # materials bought by contract (a corp mate's minerals): what was paid, against Jita buy
-    ctx["buys"] = build_buys.rows_for(db, builds + past + ([draft] if draft else []), act, buy_names)
-    # the purchases of the build on screen: the list's own while it is not started, its build's after
-    on = mine or draft
-    ctx["bought_for"] = _bought_for(on, act[on["id"]] if on else None, data, bool(mine))
+    ctx["buys"] = build_buys.rows_for(db, builds + past, act, buy_names)
+    # the purchases of the committed build on screen, and since when they count
+    ctx["bought_for"] = _bought_for(mine, act[mine["id"]]) if mine else None
+    ctx["bar"] = _builds_bar(db, builds, mine, data)
     lap("actuals")
     if res is not None:
         rec = mfg.recipes(db)
@@ -301,29 +306,41 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
     return ctx
 
 
-def _same_items(b: dict, data: dict) -> bool:
-    """Whether the list on screen still holds what its started build was started with."""
-    def units(rows) -> dict[int, int]:
-        out: dict[int, int] = {}
-        for r in rows or []:
-            out[int(r["type_id"])] = out.get(int(r["type_id"]), 0) + int(r.get("units") or 0)
-        return out
-    return units(b.get("items")) == units(data.get("rows"))
-
-
-def _bought_for(b: dict | None, a: dict | None, data: dict, started: bool) -> dict:
-    """The Buy step's line on what was bought for the build on screen: since when purchases
-    count, and how much came from the market and by contract so far."""
-    since = (b or {}).get("began") or ((b or {}).get("at") if started else None) or data.get("began")
+def _bought_for(b: dict, a: dict) -> dict:
+    """The Buy step's line on what was bought for the committed build on screen: since when
+    purchases count, and how much came from the market and by contract so far."""
     try:
-        when = planner._when(str(since)) if since else None
-    except ValueError:
+        when = planner._opened(b)
+    except (KeyError, ValueError):
         when = None
-    a = a or {}
-    return {"name": (b or {}).get("name") or "This list", "started": started, "since": when,
+    return {"name": b["name"], "since": when,
             "market": (a.get("bought") or 0.0) - (a.get("bought_contract") or 0.0),
             "market_units": (a.get("bought_units") or 0) - (a.get("bought_contract_units") or 0),
             "contract": a.get("bought_contract") or 0.0, "contract_units": a.get("bought_contract_units") or 0}
+
+
+def _holds(db: Session, rows: list, limit: int = 2) -> str:
+    """A list in a few words: "5 × Charon · 2 × Naglfar · +1 more"."""
+    units: dict[int, int] = {}
+    for r in rows or []:
+        units[int(r["type_id"])] = units.get(int(r["type_id"]), 0) + int(r.get("units") or 0)
+    names = mfg.names(db, set(units)) if units else {}
+    shown = " · ".join(f"{n:,} × {names.get(t) or t}" for t, n in list(units.items())[:limit])
+    return shown + (f" · +{len(units) - limit} more" if len(units) > limit else "")
+
+
+def _builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict) -> dict:
+    """The switcher over every step: each committed build (the one on screen marked, and
+    whether it has changes waiting for Update), and the plan: on screen, set aside, or none."""
+    aside = planner.parked(db)
+    chips = [{"id": b["id"], "name": b["name"], "pct": planner.progress(b)["pct"], "done": b["done"],
+              "here": mine is not None and b["id"] == mine["id"],
+              "waiting": bool(b.get("work")) or (mine is not None and b["id"] == mine["id"] and planner.pending(b, data)),
+              "holds": _holds(db, planner.list_of(b).get("rows"), 3)} for b in builds]
+    here = mine is None and bool(data["rows"])        # an empty list is not a plan yet: one set aside can come back
+    rows = data["rows"] if here else (aside or {}).get("rows") or []
+    return {"builds": chips, "plan": {"here": here, "empty": not rows, "holds": _holds(db, rows),
+                                      "blank": mine is None and not data["rows"]}}
 
 
 # ------------------------------------------------------------------ the Plan page
@@ -515,38 +532,113 @@ async def start_build(request: Request, db: Session = Depends(get_db, scope="fun
         return _back()
     planner.observe(db)
     mine = planner.own(db, data)
-    if mine is not None and form.get("again") != "1":      # one click too many: it is running already
-        flash(request, f"This list is already started as “{mine['name']}”.")
+    if mine is not None:                              # one click too many: it is committed already
+        flash(request, f"This list is already committed as “{mine['name']}”.")
         return _back()
-    data["_reserved"] = planner.reserved(db)          # a new build holds nothing yet: every started build counts
+    data["_reserved"] = planner.reserved(db)          # a new build holds nothing yet: every committed build counts
     res = mfg.compute(db, data, compare_split=False)
-    # The buying is done before Start: what was bought for this list since it was put together
-    # (on the market or by contract) joins the build, so its purchases are whole.
-    draft = planner.draft_build(data, res) if mine is None else None
-    early = (planner.actuals(db, planner.started(db) + planner.past(db) + [draft])[planner.DRAFT]["bought_by"]
-             if draft else None)
-    b = planner.start(db, str(form.get("name", "")), res, data, bought=early)
     data.pop("_reserved", None)
+    b = planner.start(db, str(form.get("name", "")), res, data)
     data["build_id"] = b["id"]                        # the list stays on screen, as this build
+    if form.get("clear") == "1":                      # straight on to the next order: the build keeps its list
+        data = {k: v for k, v in data.items() if k not in BUILD_KEYS}
+        data.update(rows=[], buy=[], overrides={})
     mfg.save_project_data(row, data)
-    from app.web.routes.manufacturing._common import keep_unsaved, mark_source
-    mark_source(db, row)                              # opening its project again opens this build
-    kept = None
-    if form.get("clear") == "1":                      # ready for the next order: the list is kept first
-        kept = keep_unsaved(db, row)
-        data["rows"] = []
-        data.pop("project_id", None)
-        mfg.save_project_data(row, data)
     db.commit()
-    flash(request, "Build started: its parts and jobs are held for it."
-          + (f" Its list is kept as “{kept}”." if kept else ""))
+    flash(request, f"“{b['name']}” is committed: its jobs, purchases and sales are tracked from now.")
     return _back()
+
+
+def _step_for(request: Request, key: str) -> str:
+    """The step a build (or the plan) was last looked at on in this browser, else Plan."""
+    from app.web.routes.workspace import BASE as WORK, KEYS
+    step = (request.session.get("build_steps") or {}).get(key)
+    return f"{WORK}/{step if step in KEYS else 'plan'}"
+
+
+def _current(db: Session):
+    """The list on screen, the committed build it shows (if any), and that list costed."""
+    row, data = _draft(db)
+    mine = planner.own(db, data)
+    res = None
+    if data["rows"]:
+        costed = dict(data, _reserved=planner.held_for(db, data))
+        res = mfg.compute(db, costed, compare_split=False)
+    return row, data, mine, res
+
+
+@router.post("/update")
+async def update_build(request: Request, db: Session = Depends(get_db, scope="function")):
+    """The committed build on screen takes the list as it is now (items added, removed, or a
+    choice changed): until then those changes are not tracked."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    planner.observe(db)
+    row, data, mine, res = _current(db)
+    if mine is None or res is None:
+        return _back()
+    b = planner.update(db, mine["id"], res, data)
+    db.commit()
+    if b is not None:
+        flash(request, f"“{b['name']}” now tracks the whole list.")
+    return _back()
+
+
+@router.post("/revert")
+async def revert_build(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Drop the changes waiting for Update: the list goes back to what the build was committed with."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    row, data = _draft(db)
+    mine = planner.own(db, data)
+    if mine is None or not mine.get("list"):
+        return _back()
+    mfg.save_project_data(row, {**mine["list"], "build_id": mine["id"]})
+    planner.stash(db, mfg.project_data(row))          # its working copy goes too
+    db.commit()
+    return _back()
+
+
+@router.post("/switch")
+async def switch_build(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Put another build on the steps: a committed build (to=its id), or the plan (to=plan:
+    the one set aside, else an empty list). What was on screen is kept: a committed build
+    keeps its own list, with any changes waiting for Update; a plan is set aside."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    to = str(form.get("to", ""))
+    row, data = _draft(db)
+    mine = planner.own(db, data)
+    target = next((b for b in planner.started(db) if b["id"] == to), None)
+    aside = planner.parked(db)
+    if (target is None and to != "plan") or (target is not None and mine is not None and target["id"] == mine["id"]) \
+            or (to == "plan" and mine is None and (data["rows"] or aside is None)):
+        return _back()
+    if not planner.stash(db, data) and data["rows"]:  # a plan: set it aside (an empty list sets nothing aside)
+        if aside is not None:                         # one is set aside already: it is kept as a project, not lost
+            from app.models import MfgProject
+            from app.services import owner
+            now = utcnow()
+            db.add(MfgProject(name=f"Plan (kept {now:%d %b %H:%M})"[:120], owner_id=owner.current(),
+                              data=json.dumps(aside), created_at=now, updated_at=now))
+        planner.park(db, data)
+    if target is not None:
+        new = {**planner.list_of(target), "build_id": target["id"]}
+    else:
+        new = planner.parked(db)
+        planner.park(db, None)
+        if new is None:                               # a fresh plan: your choices carry over, the list does not
+            new = {k: v for k, v in data.items() if k not in BUILD_KEYS and not str(k).startswith("_")}
+            new.update(rows=[], buy=[], overrides={})
+    mfg.save_project_data(row, new)
+    db.commit()
+    return RedirectResponse(_step_for(request, target["id"] if target else "plan"), status_code=303)
 
 
 @router.post("/began")
 async def set_began(request: Request, db: Session = Depends(get_db, scope="function")):
-    """The day purchases start to count for the build on screen (the day you took the job).
-    Set by itself when the first item goes on a list; this moves it."""
+    """The day purchases start to count for the committed build on screen (the day you took
+    the job): the commit by default; this moves it."""
     from datetime import datetime, timezone
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
@@ -555,17 +647,10 @@ async def set_began(request: Request, db: Session = Depends(get_db, scope="funct
     except ValueError:
         flash(request, "Type the day as 2026-12-20.")
         return _back()
-    day = min(day, utcnow())
-    row, data = _draft(db)
-    if not data["rows"]:
+    row, data, mine, res = _current(db)
+    if mine is None:
         return _back()
-    mine = planner.own(db, data)
-    if mine is not None:
-        planner.set_began(db, mine["id"], day)
-    data["began"] = day.isoformat()
-    mfg.save_project_data(row, data)
-    from app.web.routes.manufacturing._common import mark_source
-    mark_source(db, row)
+    planner.set_began(db, mine["id"], min(day, utcnow()), res)
     db.commit()
     return _back()
 

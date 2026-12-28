@@ -18,7 +18,8 @@
 {% if not sde.blueprints %}
 <div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>
 {% elif not (res is defined and res) %}
-<div class="ore-panel bw-empty"><h2>Start a build</h2>
+{% include "partials/build/switcher.html" %}
+<div class="ore-panel bw-empty"><h2>Plan a build</h2>
   {{ add_form() }}
   {{ build_list() }}
 </div>
@@ -38,6 +39,7 @@
 {% set todo = {'plan': 0, 'blueprints': gate.bps | length, 'buy': gate.buy_n, 'haul': moves_n, 'build': 1, 'sell': 0} %}
 {% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
 
+{% include "partials/build/switcher.html" %}
 {% include "partials/build/plan_verdict.html" %}
 
 {{ track(steps, status, todo, ns.next, step) }}
@@ -45,11 +47,11 @@
 {% set has_fountain = gate.shop | selectattr('key', 'equalto', 'fountain') | list | length %}
 {% set jf_n = (gate.hauls + gate.later) | selectattr('leg') | list | length %}
 {% set TODO = {
-  'plan': ['Check the tree', 'Right-click a tile to change it', 'Pick where it is built'],
+  'plan': ['Check the tree', 'Right-click a tile to change it', 'Pick where it is built'] + ([] if mine else ['Commit the build when you take the job']),
   'blueprints': (['Ask the Orchard for the copies short', 'Or copy the list and get them yourself'] if gate.bps else ['Nothing to do: every blueprint is covered']),
   'buy': ((['Open a list to see its items', 'Copy it and paste it into multibuy'] + (['The Fountain list is bought in the Keepstar, the rest in Jita'] if has_fountain else [])) if gate.buy_n else ['Nothing to buy: stock covers it']),
   'haul': ((['Open a haul to see its load', 'Fly it in the ship on its badge, or buy instead'] + (['Trades are item exchanges between hangars'] if gate.moves else [])) if moves_n or gate.later else ['Nothing to move']),
-  'build': ['Name it and start the build', 'Install wave 1', 'Come back when a wave ends'],
+  'build': ([] if mine else ['Commit the build so it is tracked']) + ['Install wave 1', 'Come back when a wave ends'],
   'sell': ['Set a price for each product', 'Check the profit', 'Release the build when sold']} %}
 <div class="bw-todo" aria-label="What to do here">
   {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
@@ -99,6 +101,11 @@
     {% endif %}
   </section>
   {% endif %}
+  {#- The plan is done when you take the job: Commit sends it into the system (tracked from then). -#}
+  <section class="ore-panel" id="bw-start">
+    <div class="pl-th"><h2>Commit</h2>{% if mine %}<i class="hv-pill hv-pill-ok">Tracked</i>{% else %}<i class="hv-pill hv-pill-front">Plan · not tracked</i>{% endif %}</div>
+    {% include "partials/build/start_form.html" %}
+  </section>
 {% elif step == 'blueprints' %}
   {% set miss = res.coverage | selectattr('short_runs') | list %}
   {% set have = res.coverage | rejectattr('short_runs') | list %}
@@ -249,7 +256,7 @@
 {% elif step == 'build' %}
   {% include "partials/build/started.html" %}
   <section class="ore-panel" id="bw-start">
-    <div class="pl-th"><h2>Start</h2>{% if gate.ready %}<i class="hv-pill hv-pill-ok">Ready</i>{% else %}<i class="hv-pill hv-pill-front">{{ ns.next | capitalize }} first</i>{% endif %}</div>
+    <div class="pl-th"><h2>Commit</h2>{% if mine %}<i class="hv-pill hv-pill-ok">Tracked</i>{% else %}<i class="hv-pill hv-pill-front">Plan · not tracked</i>{% endif %}</div>
     {% include "partials/build/start_form.html" %}
   </section>
   {% include "partials/build/waves.html" %}

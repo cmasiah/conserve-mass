@@ -912,19 +912,27 @@ def project_data(row: MfgProject) -> dict:
     return d
 
 
-# Kept with a list, but no part of what it builds: when it was put together (purchases count
-# for it from then on) and the started build it belongs to (see planner.own).
-LIST_MARKS = ("began", "build_id")
+# Kept with a list, but no part of what it builds: the committed build it shows (planner.own).
+LIST_MARKS = ("build_id", "began")
+
+
+def same_list(a: dict, b: dict) -> bool:
+    """Whether two lists hold the same thing: the items and every choice made on them. Which
+    saved project a list came from, the build it belongs to, and what a page adds for its
+    own use (keys starting with an underscore), do not count."""
+    skip = ("project_id",) + LIST_MARKS
+
+    def plain(d: dict) -> str:
+        return json.dumps({k: v for k, v in (d or {}).items() if k not in skip and not str(k).startswith("_")},
+                          sort_keys=True, default=str)
+    return plain(a) == plain(b)
 
 
 def save_project_data(row: MfgProject, data: dict) -> None:
-    if getattr(row, "is_draft", False):
-        if data.get("rows"):
-            if not data.get("began"):                 # the first item: the build begins here
-                data["began"] = utcnow().isoformat()
-        else:                                         # emptied: the next list is a new build
-            for k in LIST_MARKS:
-                data.pop(k, None)
+    if getattr(row, "is_draft", False) and not data.get("rows"):
+        for k in LIST_MARKS:                          # emptied: the next list is a new plan
+            data.pop(k, None)
+    data.pop("began", None)                           # (0.12.9 kept a day here; a build keeps its own now)
     row.data = json.dumps(data)
     row.updated_at = utcnow()
 
