@@ -126,7 +126,7 @@
       <b>Type a name in braces</b> where a value should go: <code>{collateral_free}</code> posts as <b>{{ (variables | selectattr('name', 'equalto', 'collateral_free') | first).now }}</b>.
       Change the setting and the bot updates the message itself. Click a name to put it where your cursor is. <code>{{ '{{' }}</code> and <code>{{ '}}' }}</code> write a plain brace.
     </div>
-    <input type="search" class="dc-find" id="dc-find" placeholder="Find a variable" aria-label="Find a variable" autocomplete="off">
+    <input type="search" class="dc-find" id="dc-find" placeholder="Search.." aria-label="Find a variable" autocomplete="off">
     {% for group in ('Pricing', 'Status', 'Discord') %}{% set rows = variables | selectattr('group', 'equalto', group) | list %}
     <h3>{{ group }}</h3>
     <ul class="dc-varlist">
@@ -151,7 +151,7 @@
       <b>Type a name in braces</b> where a value should go: <code>{collateral_free}</code> posts as <b>{{ (variables | selectattr('name', 'equalto', 'collateral_free') | first).now }}</b>.
       Change the setting and the bot updates the message itself. Click a name to put it where your cursor is. <code>{{ '{{' }}</code> and <code>{{ '}}' }}</code> write a plain brace.
     </div>
-    <input type="search" class="dc-find" id="dc-find" placeholder="Find a variable" aria-label="Find a variable" autocomplete="off">
+    <input type="search" class="dc-find" id="dc-find" placeholder="Search.." aria-label="Find a variable" autocomplete="off">
     {% for group in ('Pricing', 'Status', 'Discord') %}{% set rows = variables | selectattr('group', 'equalto', group) | list %}
     <h3>{{ group }}</h3>
     <ul class="dc-varlist">

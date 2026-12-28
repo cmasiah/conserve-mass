@@ -146,7 +146,7 @@ def test_core_temps_life_autos_and_advanced_flags(db, sde):
 
 def test_pages_render_and_forms_work(db, client, sde):
     page = client.get("/cherry").text
-    assert "Archon" in page and "Blueprint Dispensary" in page
+    assert 'aria-label="Find an item"' in page and "Blueprint Dispensary" in page
     page = client.get("/cherry?tab=containers").text
     token = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
     r = client.post("/cherry/boxes", data={"csrf": token, "names": "Box A\nBox B"}, follow_redirects=False)
@@ -261,9 +261,17 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     from app.services import cherry
     _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
     text = cherry.report(db)
-    assert "OUTAGE" in text and "CRITICAL LOW" in text and "WARNING" in text and "HEADS UP" in text
-    assert "Phoenix hull" in text.split("CRITICAL")[0]          # a hull never held is an outage
-    assert "Naglfar hull (1)" in text and "R-O Trigger Neurolink Conduit (5)" in text and "Ladar-FTL Interlink Communicator (35)" in text
+    head = text.split("\n")
+    assert head[0].startswith("## Cherry Orchard stock report") and head[1].startswith("### ") and " out · " in head[1] and " attention" in head[1]
+    assert "### 🔴 OUT (" in text and "### 🟠 LOW — parts ≤" in text and "### 🔵 ATTENTION — parts ≤" in text and "\n\n" not in text
+    assert set(head[2]) == {"─"} and head[3].startswith("### 🔴 OUT")        # a rule between the headline and the levels
+    assert "WARN" not in text and "0 warn" in head[1]             # a level with nothing in it is left out
+    for old in ("OUTAGE", "CRITICAL", "WARNING", "HEADS UP", "🩷", "⚫", "Capital components", " hull\n", " hull (", "none left", "Dreadnoughts", "Force Auxiliaries", "MARKED"):
+        assert old not in text, old
+    out = text.split("🟠")[0]
+    assert "__**Carriers:**__\n* Phoenix\n" in out and "__**Dreads:**__\n* Naglfar (1)\n" in text   # a hull never held is out; one item per bullet
+    assert "* Naglfar (1)\n" in text and "* R-O Trigger Neurolink Conduit (5)\n" in text and "* Ladar-FTL Interlink Communicator (35)\n" in text
+    assert "None" not in text
 
 
 def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
@@ -418,7 +426,7 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     hist = [(h["name"], h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))]
     assert hist == [("Naglfar", -1, 3, 2), ("Naglfar", -1, 2, 1)]
     d = cc.detail(db, 2)
-    assert d["to"] == "Buyer Two" and d["went"] == "Accepted by" and d["items"] == [("Naglfar", 1)]
+    assert d["to"] == "Buyer Two" and d["went"] == "Accepted by" and [i[:2] for i in d["items"]] == [("Naglfar", 1)]
     assert cc.detail(db, 5) is None
     # the posted contract is cancelled: its copy comes back, logged in green
     routes[("GET", f"/characters/{ALDOIS}/contracts")][0] = {**_contract(1, "deleted", later), "assignee_id": 555}
@@ -902,3 +910,28 @@ def test_a_paste_says_what_it_changed_in_the_container_and_the_log_keeps_it(db, 
         cherry.PASTE_LOG_KEEP = kept
     db.expire_all()
     assert cherry.paste_log(db)["total"] == 2
+
+
+def test_every_search_field_says_search_in_one_look():
+    """One helper text and one look for search fields, app-wide: "Search..", styled once in
+    the stylesheets every page loads (not per page)."""
+    import pathlib
+    root = pathlib.Path("app/web")
+    bad = []
+    for f in list((root / "templates").rglob("*.html")) + list((root / "static").glob("*.js")):
+        for tag in re.findall(r"<input\b[^>]*>", f.read_text(), flags=re.S):
+            ph = re.search(r'placeholder="([^"]*)"', tag)
+            if ph and ('type="search"' in tag or re.match(r"\s*(search|find|filter)\b", ph.group(1), re.I)) and ph.group(1) != "Search..":
+                bad.append(f"{f.name}: {ph.group(1)}")
+    assert not bad, bad
+    for css in ("static/app.css", "static/orchard/orchard.css"):
+        assert 'input[placeholder="Search.."]::placeholder' in (root / css).read_text()
+
+
+def test_a_contracts_copies_show_as_one_line_per_blueprint():
+    """EVE lists every copy in a contract as its own item; the contract window adds them up."""
+    from types import SimpleNamespace as I
+    from app.services import cherry_contracts as cc
+    items = [I(type_id=5, quantity=1) for _ in range(30)] + [I(type_id=9, quantity=2), I(type_id=9, quantity=1)]
+    assert cc._merged(items, {5: "Capital Cargo Bay Blueprint", 9: "Armor Plates Blueprint"}) == [
+        (cc._nice("Armor Plates Blueprint"), 3, 9), (cc._nice("Capital Cargo Bay Blueprint"), 30, 5)]

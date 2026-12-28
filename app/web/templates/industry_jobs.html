@@ -42,7 +42,7 @@
       <a href="{{ q('owner', 'character') }}" data-live class="{{ on('owner', 'character') }}">Personal <span class="tab-n">{{ counts.owner.character }}</span></a>
     </span>
   </div>
-  <input class="ore-find job-find" data-search type="search" placeholder="Search…" autocomplete="off" aria-label="Search jobs">
+  <input class="ore-find job-find" data-search type="search" placeholder="Search.." autocomplete="off" aria-label="Search jobs">
 </div>
 {% macro progress(pct, done) -%}
   <div class="meter {{ 'done' if done }}"><span style="width: {{ pct | round(0) }}%"></span></div>

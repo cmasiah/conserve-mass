@@ -40,7 +40,7 @@
   <form class="ore-form" id="inv-form" method="get" action="/industry/invention/calc"
         data-get="/industry/invention/calc" data-target="#inv-main" data-trigger="change" data-push="1">
     <label class="ore-f ore-f-wide inv-find"><span>What do you want to make?</span>
-      <input type="search" id="inv-q" list="inv-index" placeholder="Paladin, Damage Control II… ( / )" autocomplete="off" aria-label="Find an item or blueprint"></label>
+      <input type="search" id="inv-q" list="inv-index" placeholder="Search.." autocomplete="off" aria-label="Find an item or blueprint"></label>
     <datalist id="inv-index">{% for r in index %}<option value="{{ r.label }}{{ ' · from ' ~ r.from if r.from }}"></option>{% endfor %}</datalist>
     <script nonce="{{ csp_nonce() }}" type="application/json" id="inv-index-data">{{ index | tojson }}</script>
     <label class="ore-f ore-f-wide inv-bp-f"><span>Invented from</span>

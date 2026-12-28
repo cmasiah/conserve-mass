@@ -13,7 +13,7 @@
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/blueprints", only=["Blueprints"]) }}
 </div>
 <form method="get" class="toolbar">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search blueprints…" style="min-width:260px">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search.." style="min-width:260px">
   <select name="owner" data-autosubmit>
     <option value="all" {{ 'selected' if owner == 'all' }}>Corp + personal</option>
     <option value="corporation" {{ 'selected' if owner == 'corporation' }}>Corp hangars only</option>

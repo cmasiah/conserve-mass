@@ -214,9 +214,18 @@ def detail(db: Session, contract_id: int) -> dict | None:
     return {"id": c.contract_id, "status": LABEL.get(c.status, c.status), "raw": c.status, "price": c.price,
             "issued": c.date_issued, "accepted": c.date_completed, "title": c.title,
             "to": _to(c, who), "went": "Accepted by" if c.acceptor_id else ("Offered to" if c.assignee_id else "Open to"),
-            "items": sorted(((_nice(names.get(i.type_id, i.type_id)), i.quantity) for i in c.items), key=lambda x: x[0]),
+            "items": _merged(c.items, names),
             "counted": c.status in COUNTED and c.contract_id not in undone(db), "undone": c.contract_id in undone(db),
             "can_undo": c.status in COUNTED}
+
+
+def _merged(items, names: dict) -> list[tuple]:
+    """A contract's items as [(name, copies, type id)], one line per blueprint: EVE lists every
+    copy as its own item, and thirty lines of one copy each read as nothing."""
+    total: dict[int, int] = {}
+    for i in items:
+        total[i.type_id] = total.get(i.type_id, 0) + int(i.quantity or 0)
+    return sorted(((_nice(names.get(t, t)), q, t) for t, q in total.items()), key=lambda x: str(x[0]))
 
 
 def deductions(db: Session) -> dict[tuple[int, str], int]:

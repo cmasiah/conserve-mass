@@ -14,7 +14,7 @@
     <select id="level" class="ore-select" aria-label="Level">
       {% for l in levels %}<option value="{{ l }}" {{ 'selected' if l == level }}>{{ l }}+</option>{% endfor %}
     </select>
-    <input type="search" id="q" class="ore-find" value="{{ q }}" placeholder="Filter ( / )" autocomplete="off">
+    <input type="search" id="q" class="ore-find" value="{{ q }}" placeholder="Search.." autocomplete="off">
     <button id="clear" type="button" class="ore-preset small">Clear</button>
   </span>
 </header>

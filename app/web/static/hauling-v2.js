@@ -579,7 +579,7 @@
         const btn = p => `<button type="button" data-to="${p.id}">${esc(p.name)}</button>`;
         const had = sub.querySelector('input');
         sub.innerHTML = rec.map(btn).join('') + '<button type="button" data-to="">The client that is running</button>'
-          + (all.length > rec.length ? '<input type="search" class="hv-menu-q" placeholder="Other character" aria-label="Other character">' : '')
+          + (all.length > rec.length ? '<input type="search" class="hv-menu-q" placeholder="Search.." aria-label="Other character">' : '')
           + `<div class="hv-menu-more">${q || all.length - rec.length <= 6 ? rest.map(btn).join('') : ''}</div>`;
         const box = sub.querySelector('input');
         if (box) { box.value = q; if (had) { box.focus(); box.setSelectionRange(q.length, q.length); } }

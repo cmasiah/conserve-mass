@@ -45,7 +45,7 @@
       <nav class="ore-seg" aria-label="Side">{% for k, label in sides %}<a class="ore-seg-b" data-live href="{{ url(s=k) }}" aria-pressed="{{ 'true' if k == side else 'false' }}">{{ label }}</a>{% endfor %}</nav>
       <form data-live action="/wallet" method="get">
         <input type="hidden" name="range" value="{{ range }}"><input type="hidden" name="who" value="{{ who }}"><input type="hidden" name="side" value="{{ side }}">
-        <input class="ore-find" type="search" name="item" value="{{ find }}" placeholder="Item name, then Enter" aria-label="Find an item" autocomplete="off">
+        <input class="ore-find" type="search" name="item" value="{{ find }}" placeholder="Search.." aria-label="Find an item" autocomplete="off">
       </form>
     </div>
     {% if deals.sums %}<div class="hv-pills wl-deal-sums">{% for s in deals.sums %}

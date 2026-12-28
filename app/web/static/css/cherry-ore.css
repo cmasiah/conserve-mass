@@ -552,7 +552,15 @@
 .ore-hud .ch-log-scroll { max-height: 56vh; overflow-y: auto; margin-top: .6rem; }
 .ore-hud .ch-log-t .ch-diff { flex-wrap: wrap; margin: 0; }
 /* Recent history as a page-sized pop-up, read like Requests. */
-.ore-hud .ch-dlg.ch-dlg-hist { width: min(1500px, 96vw); max-width: 96vw; }
+.ore-hud .ch-dlg.ch-dlg-hist { width: min(940px, 96vw); max-width: 96vw; }
+/* one font on the whole pop-up (numbers keep even widths), and columns only as wide as what they hold */
+.ore-hud .ch-dlg-hist :is(td, td b, td i, td span, input) { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+.ore-hud .ch-dlg-hist .ch-hq-t td { font-size: .88rem; padding: .4rem .5rem; vertical-align: top; }
+.ore-hud .ch-dlg-hist .ch-hq-t :is(th, td):not(.ch-hq-bp):not(:nth-child(5)) { width: 1%; white-space: nowrap; }
+.ore-hud .ch-dlg-hist .ch-hq-t .ch-when { width: 1%; }
+.ore-hud .ch-dlg-hist .ch-req-n { font-size: .88rem; min-width: 2em; }
+.ore-hud .ch-dlg-hist .ch-hq-bp { min-width: 16rem; }
+.ore-hud .ch-dlg-hist .ch-req-bar { justify-content: flex-end; }
 .ore-hud .ch-dlg-hist .ch-hq-scroll { max-height: 72vh; overflow-y: auto; }
 .ore-hud .ch-hq-bp .ch-hq-x { display: none; }
 .ore-hud .ch-hq-bp.is-open .ch-hq-x, .ore-hud .ch-hq-bp .ch-hq-x.is-hit { display: block; }
@@ -561,3 +569,5 @@
 .ore-hud .ch-hq-sum { border-color: var(--red, #ef4444); color: var(--red, #ef4444); font-style: normal; white-space: nowrap; }
 .ore-hud .ch-hq-sum.is-up { border-color: var(--green, #10b981); color: var(--green, #10b981); }
 .ore-hud .ch-hq-l .ch-req-n.ch-neg { color: var(--red); } .ore-hud .ch-hq-l .ch-req-n.ch-pos { color: var(--green); }
+.ore-hud .ch-dlg-hist .ch-hq-t td.ch-when { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: .88rem; }
+.ore-hud .ch-rep-opt { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; cursor: pointer; }

@@ -69,7 +69,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" id="add-type">
     <div class="add-search">
       <label class="small muted" for="add-q">Add to the build</label>
-      <input id="add-q" type="search" placeholder="Search anything buildable: Apostle, Sacrilege, Hulk, Scourge Fury…" spellcheck="false">
+      <input id="add-q" type="search" placeholder="Search.." spellcheck="false">
       <ul class="add-results" id="add-results" role="listbox" hidden></ul>
     </div>
     <label class="add-f">Quantity<input name="units" value="1" inputmode="numeric"></label>
@@ -105,7 +105,7 @@
         {% set curp = projects | selectattr('id', 'equalto', data.project_id) | list %}<div class="dock-title">{{ curp[0].name if curp else 'Unsaved build' }}</div></div>
         <button type="button" class="small dock-save {{ 'save-glow' if data.rows and not data.project_id }}" data-open="save-dlg">💾 Save</button>
         <button type="button" class="icon-btn dock-x" data-dock-close title="Close">✕</button></header>
-      <div class="dock-search"><input type="search" id="dock-q" placeholder="Search {{ projects | length }} project{{ 's' if projects | length != 1 }}…" autocomplete="off" spellcheck="false"></div>
+      <div class="dock-search"><input type="search" id="dock-q" placeholder="Search.." autocomplete="off" spellcheck="false"></div>
       <div class="dock-scroll proj-items">
         {% for p in projects %}
           <div class="proj-item {{ 'cur' if p.id == data.project_id }}" data-q="{{ (p.name ~ ' ' ~ (p.description or '')) | lower }}">

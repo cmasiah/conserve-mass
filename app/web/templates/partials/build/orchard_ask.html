@@ -18,7 +18,7 @@
       <span class="bw-ask-mid"><span class="bw-ask-who" id="ask-who">{% if A.picked %}<img src="/img/characters/{{ A.picked.id }}/portrait?size=128" width="40" height="40" alt=""><b>{{ A.picked.name }}</b>{% else %}<i class="hv-pill hv-pill-front">Choose a character</i>{% endif %}</span>{% if A.corp %}<i class="hv-pill bw-ask-only">{{ A.corp }} only</i>{% endif %}</span>
       {% if A.picked and A.chars | length > 1 %}<button type="button" class="ore-chip" data-ask-change aria-expanded="false" aria-controls="ask-pick">Change</button>{% endif %}</div>
     <div class="bw-ask-pick" id="ask-pick" {{ 'hidden' if A.picked }}>
-      {% if A.chars | length > 8 %}<input type="search" class="ore-find" placeholder="Find a character" aria-label="Find a character" data-ask-find>{% endif %}
+      {% if A.chars | length > 8 %}<input type="search" class="ore-find" placeholder="Search.." aria-label="Find a character" data-ask-find>{% endif %}
       <div class="bw-ask-list" role="radiogroup" aria-label="Character to ask as">
         {% for c in A.chars %}<label class="bw-ask-c"><input type="radio" name="character_id" value="{{ c.id }}" data-name="{{ c.name }}" {{ 'checked' if (A.picked and A.picked.id == c.id) or (not A.picked and A.chars | length == 1) }} required>
           <img src="/img/characters/{{ c.id }}/portrait?size=128" width="64" height="64" alt="" loading="lazy"><span>{{ c.name }}</span>{% if c.main %}<i class="hv-pill">Main</i>{% endif %}</label>{% endfor %}

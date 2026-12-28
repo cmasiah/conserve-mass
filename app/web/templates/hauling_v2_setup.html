@@ -184,7 +184,7 @@
         </form>
         {% if rows %}
         <div class="hv-row hv-sys-tools">
-          <input type="search" data-sys-filter placeholder="Filter" aria-label="Filter {{ label }}">
+          <input type="search" data-sys-filter placeholder="Search.." aria-label="Filter {{ label }}">
           <form id="hv-rm-{{ which }}" method="post" action="/hauling-v2/setup/system" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="which" value="{{ which }}"><input type="hidden" name="on" value="0">
             <button type="submit" class="ore-preset small" data-sys-rm disabled>Remove selected</button></form>

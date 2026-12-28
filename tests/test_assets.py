@@ -393,7 +393,7 @@ def test_owner_filter_pins_and_quiet_watch(client, db):
     corp_only = client.get("/industry/assets?who=corp").text
     personal = client.get("/industry/assets?who=char:7").text
     assert "Hauler Seven (personal)" in personal and "Hauler Seven (personal)" not in corp_only
-    assert '<option value="char:7"' in personal and "Find a structure" in personal
+    assert '<option value="char:7"' in personal and 'placeholder="Search.."' in personal
     # Pin a system: it's listed first and marked.
     r = client.post("/industry/assets/pin", data={"csrf": "t", "system": "AC2E-3"},
                     headers={"X-Requested-With": "fetch"})

@@ -54,7 +54,7 @@
 
 {% if tab != 'requests' %}<form method="get" class="ch-find">
   <input type="hidden" name="tab" value="overview">
-  <input type="search" name="q" value="{{ q }}" placeholder="Type “Archon” or “Jump Drive”…" aria-label="Find an item" autocomplete="off" autofocus>
+  <input type="search" name="q" value="{{ q }}" placeholder="Search.." aria-label="Find an item" autocomplete="off" autofocus>
   {% if tab == 'overview' %}<button type="button" class="ore-preset" id="ch-exact" aria-pressed="false" data-tip="Exact matches whole words only: “Lif” finds Lif, not Life Support. Fuzzy matches any part of a name.">Fuzzy</button>{% endif %}
   <button type="button" class="ore-preset" id="ch-clear" hidden>Clear</button>
 </form>{% endif %}
@@ -79,7 +79,7 @@
       <button type="button" class="ore-preset small" data-rq="" aria-pressed="true">All <span class="ch-n">{{ requests | length }}</span></button>
       {% for st in ('pending', 'contracted', 'delivered', 'declined') %}<button type="button" class="ore-preset small" data-rq="{{ st }}" aria-pressed="false">{{ st | capitalize }} <span class="ch-n">{{ RC.get(st, 0) }}</span></button>{% endfor %}
     </div>
-    <input type="search" id="rq-q" class="ch-req-q" placeholder="Search characters, corps, blueprints" aria-label="Search requests" autocomplete="off">
+    <input type="search" id="rq-q" class="ch-req-q" placeholder="Search.." aria-label="Search requests" autocomplete="off">
   </div>
   <table class="ore-t sortable" id="rq-t" data-sort-key="cherry-requests" data-page-size="8">
     <thead><tr><th data-sort="num">#</th><th data-sort="text">From</th><th data-sort="text">Contract to</th><th data-sort="num">Asked</th><th>Blueprints</th><th>Note and reply</th><th data-sort="num" data-default="asc">Status</th></tr></thead>
@@ -239,7 +239,7 @@
       </div></div>
 {% if ADMIN %}
     <div class="dock-card"><h4>Leave out <span class="small muted" id="ch-mute-n"></span> <button type="button" class="ore-preset small" id="ch-mute-only" aria-pressed="false">Muted only</button></h4>
-      <input type="search" id="ch-mute-q" placeholder="Filter ( / )" aria-label="Filter items" autocomplete="off">
+      <input type="search" id="ch-mute-q" placeholder="Search.." aria-label="Filter items" autocomplete="off">
       <div class="ch-mutelist" id="ch-mute-list">
       {% for it in alert_items %}
         <label class="ch-chk" data-name="{{ it.name | lower }}"><input type="checkbox" name="mute_item" value="{{ it.type_id }}" {{ 'checked' if it.type_id in mute.skip }}>
@@ -255,20 +255,14 @@
 <dialog id="hist-dlg" class="ch-dlg ch-dlg-hist"><div class="ch-dlg-body">
   <div class="ch-dlg-head"><span>Recent history</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
   {% if history %}
-  {% set HN = namespace(out=0, back=0) %}{% for h in history %}{% if h.returned %}{% set HN.back = HN.back + 1 %}{% else %}{% set HN.out = HN.out + 1 %}{% endif %}{% endfor %}
   <div class="ch-req-bar">
-    <div class="ch-req-st-f" role="group" aria-label="Show">
-      <button type="button" class="ore-preset small active" data-hq="" aria-pressed="true">All <span class="ch-n">{{ history | length }}</span></button>
-      <button type="button" class="ore-preset small" data-hq="out" aria-pressed="false">Taken out <span class="ch-n">{{ HN.out }}</span></button>
-      <button type="button" class="ore-preset small" data-hq="back" aria-pressed="false">Returned <span class="ch-n">{{ HN.back }}</span></button>
-    </div>
     <i class="ch-pill ch-hq-sum" id="hq-sum" hidden></i>
-    <input type="search" id="hq-q" class="ch-req-q" placeholder="Search blueprints, characters, corps, order #" aria-label="Search history" autocomplete="off">
+    <input type="search" id="hq-q" class="ch-req-q" placeholder="Search.." aria-label="Search history" autocomplete="off">
   </div>
   <div class="ch-hq-scroll"><table class="ore-t sortable ch-hq-t" id="hq-t" data-sort-key="cherry-history" data-page-size="12">
     <thead><tr><th data-sort="num">Order</th><th data-sort="text">From</th><th data-sort="text">To</th><th data-sort="num" data-default="desc">Time</th><th>Blueprints</th><th class="num" data-sort="num">Copies</th><th data-sort="text">Status</th></tr></thead>
     <tbody>{% for h in history %}{% set st = 'returned' if h.returned else (h.status or '') %}
-      <tr class="is-link" data-contract="{{ h.contract }}" data-st="{{ 'back' if h.returned else 'out' }}" data-hay="{{ ([('#' ~ h.order.id) if h.order else '', h.who, h.to, h.by or '', st] + (h.lines | map(attribute='name') | list)) | join(' ') | lower }}">
+      <tr class="is-link" data-contract="{{ h.contract }}" data-hay="{{ ([('#' ~ h.order.id) if h.order else '', h.who, h.to, h.by or '', st] + (h.lines | map(attribute='name') | list)) | join(' ') | lower }}">
         <td class="num" data-v="{{ h.order.id if h.order else 0 }}">{% if h.order %}#{{ h.order.id }}{% else %}<span class="ch-dim">—</span>{% endif %}</td>
         <td data-v="{{ h.who }}">{{ h.who or '—' }}</td>
         <td data-v="{{ h.to }}">{{ h.to }}{% if h.by %} <span class="ch-dim">· {{ h.by }}</span>{% endif %}</td>
@@ -295,12 +289,10 @@
   });
   var t = document.getElementById('hq-t'), q = document.getElementById('hq-q'), none = document.getElementById('hq-none'), sum = document.getElementById('hq-sum');
   if (!t) return;
-  var st = '';
   function run() {
     var words = q.value.toLowerCase().split(/\s+/).filter(Boolean), n = 0, units = 0, rowsHit = 0;
-    dlg.querySelectorAll('[data-hq]').forEach(function (b) { var on = b.dataset.hq === st; b.setAttribute('aria-pressed', on); b.classList.toggle('active', on); });
     Array.prototype.forEach.call(t.tBodies[0].rows, function (r) {
-      var ok = (!st || r.dataset.st === st) && words.every(function (w) { return r.dataset.hay.indexOf(w) >= 0; });
+      var ok = words.every(function (w) { return r.dataset.hay.indexOf(w) >= 0; });
       // the blueprints the search names: shown even when folded, lit, and added up
       var hit = false;
       r.querySelectorAll('.ch-hq-l').forEach(function (l) {
@@ -317,7 +309,6 @@
       sum.classList.toggle('is-up', units > 0); }
     t.dispatchEvent(new Event('pager:refresh'));
   }
-  dlg.querySelectorAll('[data-hq]').forEach(function (b) { b.addEventListener('click', function () { st = b.dataset.hq; run(); }); });
   q.addEventListener('input', run);
 })();
 </script>
@@ -379,7 +370,7 @@
   <div class="ch-log-spans">{% for sp in pastes.spans %}<div class="ch-log-span"><span class="k-l">{{ sp.label }} · {{ sp.n }} paste{{ '' if sp.n == 1 else 's' }}</span>
     <b class="num {{ 'is-up' if sp.net > 0 else 'is-down' if sp.net < 0 }}">{{ '{:+,}'.format(sp.net).replace('-', '−') }}</b>
     <span class="num"><i class="is-up">+{{ '{:,}'.format(sp.in) }}</i> <i class="is-down">−{{ '{:,}'.format(sp.out) }}</i></span></div>{% endfor %}</div>
-  {% if pastes.rows %}<input type="search" class="ore-find" id="paste-log-q" placeholder="Search container, item or name" aria-label="Search the paste log">
+  {% if pastes.rows %}<input type="search" class="ore-find" id="paste-log-q" placeholder="Search.." aria-label="Search the paste log">
   <div class="ch-log-scroll"><table class="sortable ch-log-t" data-sort-key="cherry-paste-log">
     <thead><tr><th data-sort="num" data-default="desc">When</th><th data-sort="text">Container</th><th data-sort="text">By</th><th data-sort="text">Change</th><th class="num" data-sort="num">In</th><th class="num" data-sort="num">Out</th><th class="num" data-sort="num">Net</th></tr></thead>
     <tbody>{% for r in pastes.rows %}<tr data-find="{{ r.find }}">
@@ -550,7 +541,8 @@
 <dialog id="rep-dlg" class="ch-dlg ch-rep"><div class="ch-dlg-body">
   <div class="ch-dlg-head"><span>Stock report</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
   <textarea id="rep-text" rows="18" readonly aria-label="Report" style="width:100%"></textarea>
-  <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button><span class="small muted" id="rep-note"></span></div>
+  <div class="dock-row" style="margin-top:.6rem"><button type="button" class="ore-preset" id="rep-copy">Copy</button>
+    <label class="ch-rep-opt"><input type="checkbox" id="rep-marked"> Marked unavailable</label><span class="small muted" id="rep-note"></span></div>
 </div></dialog>
 {#- Export: a pop-up, never another page. Pick what to export; it is shown here, copied with a
     click, or saved as a file. Nothing on the page behind it changes. -#}
@@ -574,12 +566,15 @@
 (function () {
   var d = document.getElementById('rep-dlg'), t = document.getElementById('rep-text'), note = document.getElementById('rep-note');
   d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('[data-dlg-close]')) d.close(); });
-  document.getElementById('rep-open').addEventListener('click', function () {
-    t.value = 'Building the report…'; note.textContent = ''; d.showModal();
-    fetch('{{ R }}/report.txt').then(function (r) { return r.text(); }).then(function (x) {
-      t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord messages stop at 2,000, so paste it in pieces' : '');
+  var marked = document.getElementById('rep-marked');
+  function build() {
+    t.value = 'Building the report…'; note.textContent = '';
+    fetch('{{ R }}/report.txt' + (marked.checked ? '?marked=1' : '')).then(function (r) { return r.text(); }).then(function (x) {
+      t.value = x; note.textContent = x.length.toLocaleString('en-US') + ' characters' + (x.length > 2000 ? ' · Discord stops at 2,000' : '');
     });
-  });
+  }
+  marked.addEventListener('change', build);                    // off each time the report opens
+  document.getElementById('rep-open').addEventListener('click', function () { marked.checked = false; d.showModal(); build(); });
   document.getElementById('rep-copy').addEventListener('click', function () {
     t.focus(); t.select();
     var ok = false;

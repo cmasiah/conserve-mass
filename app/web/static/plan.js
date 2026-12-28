@@ -287,7 +287,7 @@
       const mine = t.who_opts.find(o => o.id === t.picked);
       h += '<div class="pn-menu-l">Built by</div>' + opt('Automatic', !t.picked, ['/industry/manufacturing/assign', { type_id: t.id, character_id: '' }], t.picked ? '' : t.who.slice(0, 2).join(', '));
       if (mine) h += opt(mine.name, true, ['/industry/manufacturing/assign', { type_id: t.id, character_id: mine.id }]);
-      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Search capable pilots…" aria-label="Search the pilots who can ${t.act === 'reaction' ? 'react' : 'build'} it" autocomplete="off"><div class="pn-who-l" role="group" hidden></div></div>`;
+      h += `<div class="pn-who"><input type="search" class="pn-who-q" placeholder="Search.." aria-label="Search the pilots who can ${t.act === 'reaction' ? 'react' : 'build'} it" autocomplete="off"><div class="pn-who-l" role="group" hidden></div></div>`;
     }
     menu = document.createElement('div');
     menu.className = 'pn-menu'; menu.setAttribute('role', 'menu'); menu.innerHTML = h;

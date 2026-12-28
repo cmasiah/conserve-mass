@@ -255,8 +255,8 @@ async def alerts_category(request: Request, db: Session = Depends(get_db, scope=
 
 
 @router.get("/report.txt", response_class=PlainTextResponse)
-def report(db: Session = Depends(get_db, scope="function")):
-    return svc.report(db)
+def report(marked: int = 0, db: Session = Depends(get_db, scope="function")):
+    return svc.report(db, marked=bool(marked))
 
 
 @router.get("/export.txt", response_class=PlainTextResponse)
