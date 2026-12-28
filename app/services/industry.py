@@ -169,7 +169,15 @@ def used_slots(jobs: list[IndustryJob]) -> dict[int, dict[str, int]]:
 
 
 def character_overview(db: Session) -> list[CharacterIndustry]:
-    """Slot rows for characters with Slots switched on (Characters page)."""
+    """Slot rows for characters with Slots switched on (Characters page). Worked out once a
+    request: Home alone asks four times (the slot plan, the summary, the list, the alerts),
+    and each time reads every character, skill, job and queue. The rows are shared: read
+    them, do not change them."""
+    from app.services import memo
+    return list(memo.remember(db, ("industry", "character_overview"), lambda: _character_overview(db)))
+
+
+def _character_overview(db: Session) -> list[CharacterIndustry]:
     chars = db.scalars(select(Character).where(Character.track_slots.is_(True))
                        .order_by(Character.name)).all()
     name_by_id = {e.entity_id: e.name for e in db.scalars(

@@ -49,12 +49,25 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     row = sp["rows"][0]
     assert (row["kind"], row["copies"], row["runs"]) == ("copy", 2, 2)
     assert row["each"] == pytest.approx(one) and row["seconds"] == pytest.approx(2 * one)
+    # What the copy jobs cost to install: 2% of the hull's estimated value a run, times the
+    # system's copying index (less the structure's cut) plus tax and surcharge. Shown, not
+    # added to the build's cost.
+    from app.services import mfg_calc as calc
+    rec = mfg.recipes(seeded)[HULL]
+    eiv = calc.eiv(rec.materials, 1, mfg.adjusted_prices(seeded, set(rec.materials)))
+    fac = research_cost.facility(seeded, None)
+    index = mfg.cost_index(seeded, fac["system_id"], "copying")[0] if fac["system_id"] else 0.0
+    rate = index * (1 - fac["cost"] / 100) + (fac["tax"] + calc.SCC_SURCHARGE) / 100
+    assert eiv > 0 and row["fee"] == pytest.approx(eiv * 0.02 * rate * 2) and sp["fees"] == pytest.approx(row["fee"])
+    cost_before = res.total_before
     slots = max(1, sp["slots"]["free"] or sp["slots"]["total"] or 1)
     assert sp["seconds"] == pytest.approx(max(one, 2 * one / slots))      # spread over the free science slots, never under one job
     bps = client.get("/industry/build/blueprints").text
     block = bps.split('id="bw-science"')[1].split("</table>")[0]
     assert "Copy and invent first" in block and ">Copy</i>" in block and "before the jobs" in block
     assert '<span data-copy="Naglfar">Naglfar</span>' in block
+    assert "Job fees</th>" in block and "in job fees" in block
+    assert mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).total_before == pytest.approx(cost_before)   # the build's cost is not touched
     plan = client.get("/industry/build/plan").text
     kpi = plan.split('<span class="k-l">Finishes in</span>')[1].split("</div>")[0]
     assert "copies first" in kpi and 'href="/industry/build/blueprints#bw-science"' in kpi

@@ -568,8 +568,12 @@ def home_market(db: Session, s: dict) -> tuple[int | None, str]:
     hm = s.get("home_market") or {}
     if hm.get("location_id"):
         return int(hm["location_id"]), hm.get("name") or str(hm["location_id"])
-    loc = db.scalar(select(Location).where(Location.name.like(f"{HOME_MARKET_DEFAULT}%")))
-    return (loc.location_id, loc.name) if loc else (None, HOME_MARKET_DEFAULT)
+    from app.services import memo
+
+    def default():                          # looked up by name: once a request, not once a caller
+        loc = db.scalar(select(Location).where(Location.name.like(f"{HOME_MARKET_DEFAULT}%")))
+        return (loc.location_id, loc.name) if loc else (None, HOME_MARKET_DEFAULT)
+    return memo.remember(db, ("mfg", "home_market_default"), default)
 
 
 def market_fee(s: dict, name: str) -> float:

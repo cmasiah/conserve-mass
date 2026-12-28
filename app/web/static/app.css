@@ -888,3 +888,12 @@ body .sync-now button.sync-fill.sync-fill.synced { border-color: #3ecf8e; box-sh
 a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinite; }
 .ext-arrow { margin-left: .3rem; font-size: .85em; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .ext-ico .ch-sway { animation: none !important; } }
+
+/* The sign-in card in the same look as the rest: a flat dark panel, the heading font on the
+   button, amber for the one thing to press. */
+.ore-login .login-card { background: #131519; border: 1px solid #272a30; border-radius: 2px; box-shadow: none; }
+.ore-login .login-card .muted { color: #71717a; }
+.ore-login .login-card .flash { border-radius: 2px; }
+.ore-login .login-card .btn.primary { background: rgba(245, 158, 11, .12); color: #f59e0b; border: 1px solid #f59e0b; border-radius: 2px;
+  font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; padding: .55rem 1.1rem; }
+.ore-login .login-card .btn.primary:hover { background: rgba(245, 158, 11, .22); filter: none; box-shadow: none; }

@@ -133,15 +133,17 @@
     <div class="bw-science" id="bw-science">
       <div class="pl-th"><h3>Copy and invent first</h3>
         <i class="hv-pill hv-pill-front" {{ tc('Lead time', [['All jobs added up', S.job_seconds | duration, ''], ['Science slots', S.slots.free ~ ' free of ' ~ S.slots.total, 'the time is spread over the free ones'], ['Longest single job', S.longest | duration, 'no slot count beats it'], ['Skills', 'Science ' ~ S.sci ~ ' · Advanced Industry ' ~ S.adv, 'assumed: none synced' if S.assumed else 'your best science character']]) }}>{{ S.seconds | duration }} before the jobs</i>
+        {% if S.fees >= 1 %}<i class="hv-pill" {{ tc('Job fees', [['To install these', S.fees | isk, ''], ['In the build cost', 'no', 'an invented copy already carries its fee a run']]) }}>{{ S.fees | isk }} in job fees</i>{% endif %}
         {% if not S.slots.total %}<i class="hv-pill hv-pill-cap">No science slots tracked</i>{% endif %}</div>
       <table class="ore-t sortable" data-sort-key="build-science">
-        <thead><tr><th data-sort="text">Makes</th><th data-sort="text">How</th><th class="num" data-sort="num">Copies</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Attempts</th><th class="num" data-sort="num" data-default="desc">Takes</th><th data-sort="text">Tech I copy</th></tr></thead>
+        <thead><tr><th data-sort="text">Makes</th><th data-sort="text">How</th><th class="num" data-sort="num">Copies</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Attempts</th><th class="num" data-sort="num" data-default="desc">Takes</th><th class="num" data-sort="num">Job fees</th><th data-sort="text">Tech I copy</th></tr></thead>
         <tbody>{% for r in S.rows %}
           <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td>
             <td data-v="{{ r.kind }}"><i class="hv-pill {{ 'hv-pill-ok' if r.kind == 'copy' else 'hv-pill-react' }}">{{ 'Copy' if r.kind == 'copy' else 'Invent' }}</i>{% if r.kind == 'invent' %} <span class="dim">{{ r.decryptor | replace(' Decryptor', '') }} · {{ '%.1f' | format(r.chance * 100) }}%</span>{% endif %}</td>
             <td class="num" data-v="{{ r.copies }}">{{ r.copies }}</td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
             <td class="num" data-v="{{ r.attempts if r.kind == 'invent' else 0 }}" {% if r.kind == 'invent' %}{{ tc('Attempts', [['On average', r.attempts_avg, 'too few half the time'], ['Nine times in ten', r.attempts, 'planned for'], ['Each takes', r.each | duration, '']]) }}{% endif %}>{{ r.attempts if r.kind == 'invent' else '—' }}</td>
             <td class="num {{ 'warn' if not r.timed }}" data-v="{{ r.seconds }}">{{ (r.seconds | duration) if r.timed else 'no time known' }}</td>
+            <td class="num dim" data-v="{{ r.fee }}">{{ (r.fee | isk) if r.fee >= 1 else '—' }}</td>
             <td data-v="{{ r.t1.state if r.kind == 'invent' else '' }}">{% if r.kind == 'invent' %}{% if r.t1.state == 'original' %}<i class="hv-pill hv-pill-ok" {{ tc('Tech I copies', [['Runs to copy', r.t1.runs, 'one for each attempt'], ['Takes', r.t1.seconds | duration, 'counted in the time']]) }}>Copy {{ r.t1.runs }} runs</i>{% elif r.t1.state == 'copies' %}<i class="hv-pill {{ 'hv-pill-cap' if r.t1.runs else 'hv-pill-ok' }}">{{ (r.t1.runs ~ ' runs short') if r.t1.runs else 'Enough in stock' }}</i>{% else %}<i class="hv-pill hv-pill-cap">{{ r.t1.runs }} runs to get</i>{% endif %}{% else %}<span class="dim">—</span>{% endif %}</td></tr>{% endfor %}
         </tbody></table>
     </div>
