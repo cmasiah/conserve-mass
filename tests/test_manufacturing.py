@@ -2499,12 +2499,32 @@ def test_a_kept_costing_is_private_fresh_and_never_holds_unsaved_changes(client,
     assert mfg.compute(seeded, data).sell[HULL]["gross"] is None
     # it is not kept past its time: a price or an order book can go stale with no write at all
     k = len(n)
-    monkeypatch.setattr(mfg, "RESULT_TTL", -1.0)
+    monkeypatch.setattr(mfg, "COSTING_TTL", -1.0)
     mfg.compute(seeded, data)
     assert len(n) == k + 1
-    monkeypatch.setattr(mfg, "RESULT_TTL", 60.0)
+    monkeypatch.setattr(mfg, "COSTING_TTL", 300.0)
     mfg.compute(seeded, data); mfg.compute(seeded, data)
     assert len(n) == k + 1                                       # kept again from that costing on
+    # It rests on the tables it read, not on the whole database: a write somewhere else (a
+    # contract, a wallet line, a sync mark) leaves it standing; a price or a stack does not.
+    from app.db import utcnow, write_generation
+    from app.models import Asset, MarketPrice, SyncState
+    before = write_generation()
+    seeded.add(SyncState(key="scratch:mark", etag="x"))
+    seeded.commit()
+    assert write_generation() == before + 1 and write_generation({"sync_state"}) >= 1
+    mfg.compute(seeded, data)
+    assert len(n) == k + 1                                       # an unrelated write: still the kept costing
+    seeded.merge(MarketPrice(type_id=TRIT, jita_buy=9.0, jita_sell=9.9, source="fuzzwork", updated_at=utcnow()))
+    seeded.commit()
+    fresh = mfg.compute(seeded, data)
+    assert len(n) == k + 2 and fresh.price[TRIT] == 9.0          # a price it read: costed afresh
+    seeded.add(Asset(item_id=77700001, owner_type="character", owner_id=1, type_id=TRIT, quantity=5, location_id=1,
+                     location_flag="Hangar", site_id=1, division="", container_path=""))
+    seeded.commit()
+    mfg.compute(seeded, data)
+    assert len(n) == k + 3                                       # stock: costed afresh
+    k = len(n)
     # splitting jobs: the build and its unsplit twin are each costed once, the box worked out from both
     client.post("/industry/manufacturing/settings/prices", data={"csrf": csrf, "mfg_split_days": "1"})
     seeded.expire_all()
