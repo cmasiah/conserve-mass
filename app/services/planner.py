@@ -913,7 +913,8 @@ def fee_check(db: Session, now: datetime | None = None) -> dict:
     pred = sum(r["predicted"] for r in rows)
     rows.sort(key=lambda r: -abs(r["off_pct"]))
     return {"jobs": len(rows), "paid": paid, "predicted": pred,
-            "off_pct": ((pred - paid) / paid * 100) if paid else 0.0, "rows": rows[:6]}
+            "off_pct": ((pred - paid) / paid * 100) if paid else 0.0, "rows": rows[:6],
+            "all": rows[:80]}                       # every receipt, for the fee check's pop-up
 
 
 # ------------------------------------------------------------------ stock targets

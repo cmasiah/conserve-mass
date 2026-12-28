@@ -532,7 +532,7 @@ def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
             "value": 31.5, "m3": 0.07, "key": "hand:1"}
     monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
     page = client.get("/industry/planner").text
-    assert "Test Corp → Test Pilot" in page and "(&#39;corp&#39;" not in page and "('corp'" not in page
+    assert re.search(r"<b>Test Corp</b> <i[^>]*>→</i> <b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
     assert "Corp member contracts to Test Pilot." in page and "for Capital Armor Plates" in page
 
 
@@ -797,6 +797,17 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     assert 'id="bw-haul"' in pages["haul"]
     assert 'id="pl-waves"' in pages["build"] and 'action="/industry/planner/start"' in pages["build"]
     assert 'id="pl-money"' in pages["sell"] and 'id="bw-sell"' in pages["sell"]
+    # Behind the money lines, each in a pop-up: every job's fee (they add up to the line), the stock used, the fee check.
+    sell_page = pages["sell"]
+    assert 'data-open-dialog="bw-fees-dlg"' in sell_page                # (the stock line only shows when stock is used)
+    fees = sell_page.split('id="bw-fees-dlg"')[1].split("</dialog>")[0]
+    from app.services import mfg as _mfg, planner as _planner
+    _d = _mfg.project_data(_mfg.draft(seeded))
+    res = _mfg.compute(seeded, dict(_d, _reserved=_planner.held_for(seeded, _d)), compare_split=False)
+    assert "Gross cost" in fees and "Facility tax" in fees and "SCC" in fees and fees.count("<tr>") == len([x for x in res.before.steps if x.fee]) + 1
+    totals = [float(v) for v in re.findall(r'<td class="num" data-v="([\d.]+)"><b>', fees)]
+    assert sum(totals) == pytest.approx(res.job_cost_before)
+    assert "Materials from stock" in sell_page.split('id="bw-stock-dlg"')[1].split("</dialog>")[0]
     # The tree is the Plan tab's own, from the same model.
     assert _model(pages["plan"]) == _model(client.get("/industry/planner/plan").text)
     # The track: the first step with something waiting is marked as next; Back and Next walk in order.

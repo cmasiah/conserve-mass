@@ -72,8 +72,8 @@
 /* a haul or hand-over: the line opens into its items */
 .ore-hud .pl-gx > summary { cursor: pointer; list-style: none; font: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
 .ore-hud .pl-gx > summary::-webkit-details-marker { display: none; }
-.ore-hud .pl-gx > summary > span::before { content: "▸ "; color: var(--steel); }
-.ore-hud .pl-gx[open] > summary > span::before { content: "▾ "; color: var(--amber); }
+.ore-hud .pl-gx > summary > span:first-of-type::before { content: "▸ "; color: var(--steel); }
+.ore-hud .pl-gx[open] > summary > span:first-of-type::before { content: "▾ "; color: var(--amber); }
 .ore-hud .pl-gx > summary:hover > span { color: var(--amber); }
 .ore-hud .pl-gx > table { margin: .3rem 0 .5rem; width: 100%; table-layout: fixed; }
 .ore-hud .pl-gx > table th:nth-child(2) { width: 5.5rem; }
@@ -118,15 +118,15 @@
 .ore-hud .pl-split-h { display: flex; align-items: center; gap: .5rem; margin: 1rem 0 .2rem; font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
 
 /* Job sheet */
-.ore-hud .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(34rem, 1fr)); gap: .8rem; }
-/* the job sheet's steps: the item keeps one line (cut with dots), the numbers stay narrow */
+.ore-hud .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(42rem, 1fr)); gap: .8rem; }
+/* The job sheet: what to install is the wide column and is never cut; the rest are narrow and fixed. */
 .ore-hud .pl-sheet-t { table-layout: fixed; width: 100%; }
-.ore-hud .pl-sheet-t th:nth-child(1) { width: 3rem; }
+.ore-hud .pl-sheet-t th:nth-child(1) { width: 2.8rem; }
 .ore-hud .pl-sheet-t th:nth-child(3) { width: 4.4rem; }
-.ore-hud .pl-sheet-t th:nth-child(4) { width: 4.6rem; }
-.ore-hud .pl-sheet-t th:nth-child(5) { width: 26%; }
-.ore-hud .pl-sheet-t th:nth-child(6), .ore-hud .pl-sheet-t th:nth-child(7) { width: 5.4rem; }
+.ore-hud .pl-sheet-t th:nth-child(4) { width: 24%; }
+.ore-hud .pl-sheet-t th:nth-child(5), .ore-hud .pl-sheet-t th:nth-child(6) { width: 5.8rem; }
 .ore-hud .pl-sheet-t td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .pl-sheet-t td:nth-child(2) { white-space: normal; overflow: visible; color: var(--bone); }
 .ore-hud .pl-person { padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
 .ore-hud .pl-person .ore-chip { margin: .5rem 0 0; }
 
@@ -196,7 +196,23 @@
 
 /* Hauls: the ship that flies it comes first (jump freighter amber, blockade runner green,
    anything else grey); a trade between hangars is blue, never the colour of a haul. */
-.ore-hud .pl-g.pl-haul { grid-template-columns: 8.4rem minmax(0, 1fr) auto auto auto; }
+.ore-hud .pl-g.pl-haul { grid-template-columns: 8.4rem minmax(0, 1fr) 11rem 7.5rem 4.2rem 4rem; }
+.ore-hud .pl-g.pl-hand { grid-template-columns: 8.4rem minmax(0, 1fr) 11rem 4rem; }
+/* a haul's line: from and to lead, in the light; the system (when both ends share it) and the amounts are quieter */
+.ore-hud .pl-haul-r { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--steel); }
+.ore-hud .pl-haul-r b { color: var(--bone); font-weight: 600; }
+.ore-hud .pl-haul-r em { font-style: normal; font-family: "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); margin-right: .3rem; }
+.ore-hud .pl-arrow { color: var(--amber); font-style: normal; margin: 0 .25rem; }
+.ore-hud .pl-haul-q { text-align: right; color: var(--steel); white-space: nowrap; }
+.ore-hud .pl-haul-q b { color: var(--bone); }
+/* the Haul step's groups, numbered in the order they are done */
+.ore-hud .bw-hg { margin-top: .9rem; }
+.ore-hud .bw-hg-h { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+.ore-hud .bw-hg-h > b { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--amber); border-radius: 50%; color: var(--amber);
+  font: 700 .85rem "Rajdhani", sans-serif; }
+.ore-hud .bw-hg-h h3 { margin: 0; font-size: 1rem; color: var(--bone); }
+.ore-hud .bw-hg-n { margin-left: auto; color: var(--steel); font-size: .8rem; }
+.ore-hud .bw-hg .pl-gate { margin-top: .2rem; }
 .ore-hud .pl-ship { min-width: 7.6rem; text-align: center; }
 .ore-hud .pl-haul .pl-tag { justify-self: end; white-space: nowrap; }
 .ore-hud .pl-ship-jf { border-color: var(--amber); color: var(--amber); }

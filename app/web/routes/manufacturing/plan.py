@@ -493,13 +493,17 @@ def _job_sheet(res: mfg.Result, sp) -> dict:
             if j.get("wait", 0) > 0:
                 waits.setdefault(j["type_id"], []).append(j["wait"])
                 names[j["type_id"]] = j["name"]
+    runs_of: dict[int, int] = {}
+    for b in (sp.builders if sp else []):
+        for j in b.jobs:
+            runs_of[j["type_id"]] = runs_of.get(j["type_id"], 0) + int(j.get("runs") or 0)
     waiting = []
     for t, ws in waits.items():
         of = njobs.get(t, len(ws))
         ws = sorted(ws) + [0.0] * (of - len(ws))           # jobs with nothing to wait for
         ws.sort()
         first = ws[0]
-        waiting.append({"type_id": t, "name": names[t], "of": of, "first": first,
+        waiting.append({"type_id": t, "name": names[t], "of": of, "first": first, "runs": runs_of.get(t, 0),
                         "first_n": sum(1 for w in ws if w <= first + 60), "all": ws[-1]})
     waiting.sort(key=lambda w: w["name"])
     return {"people": people, "count": sum(len(pe["jobs"]) for pe in people), "text": "\n\n".join(pe["text"] for pe in people),

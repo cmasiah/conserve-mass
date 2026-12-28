@@ -232,3 +232,13 @@
 .ore-hud .bw-commit-b { display: grid; gap: .7rem; padding: .9rem 0; }
 .ore-hud .bw-commit-b .ore-find { width: 100%; font-size: 1rem; padding: .5rem .6rem; }
 .ore-hud .bw-commit-f { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* A money line with more behind it opens a pop-up. */
+.ore-hud .pl-lr.is-pop, .ore-hud .pl-g.is-pop, .ore-hud .hv-pill[data-open-dialog] { cursor: pointer; }
+.ore-hud .pl-lr.is-pop span::after { content: " \203A"; color: var(--amber); }
+.ore-hud .pl-lr.is-pop:hover, .ore-hud .pl-g.is-pop:hover { background: rgba(245, 158, 11, .07); }
+.ore-hud .bw-pop-pills { display: flex; flex-wrap: wrap; gap: .4rem; padding: .7rem 0; }
+.ore-hud .bw-use { display: inline-block; width: 4.5rem; height: 5px; margin-right: .4rem; background: #20232a; vertical-align: middle; }
+.ore-hud .bw-use i { display: block; height: 100%; background: var(--green); }
+.ore-hud .bw-use i.is-high { background: var(--amber); }
+.ore-hud .bw-use i.is-full { background: var(--red); }

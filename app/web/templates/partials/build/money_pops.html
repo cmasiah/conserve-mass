@@ -1,0 +1,67 @@
+{% from "partials/tipcard.html" import tc %}
+{#- What stands behind three figures of the money, each in a pop-up opened from its line: every
+    job's fee, the stock the build uses, and the fee check's receipts. Nothing here is drawn
+    until it is asked for. -#}
+<dialog id="bw-fees-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">
+  <div class="ore-pop">
+    {% set jobs = res.before.steps | selectattr('fee') | list %}
+    <div class="ore-pop-h"><h3>Job fees</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
+      <span class="ore-sub">{{ jobs | length }} jobs · the whole build, before stock · {{ res.job_cost_before | isk }}</span></div>
+    <table class="ore-t sortable" data-sort-key="build-fees">
+      <thead><tr><th data-sort="text">Job</th><th data-sort="text">Type</th><th data-sort="text">Where</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Index</th>
+        <th class="num" data-sort="num">EIV</th><th class="num" data-sort="num">Gross cost</th><th class="num" data-sort="num">Facility tax</th><th class="num" data-sort="num">SCC</th><th class="num" data-sort="num" data-default="desc">Total</th></tr></thead>
+      <tbody>{% for st in jobs %}{% set f = st.fee %}
+        <tr><td data-v="{{ res.names.get(st.type_id, st.type_id) }}"><span data-copy="{{ res.names.get(st.type_id, st.type_id) }}">{{ res.names.get(st.type_id, st.type_id) }}</span></td>
+          <td data-v="{{ st.recipe.activity }}"><i class="hv-pill {{ 'hv-pill-react' if st.recipe.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if st.recipe.activity == 'reaction' else 'Build' }}</i></td>
+          <td class="dim" data-v="{{ st.facility.system or st.facility.name }}">{{ st.facility.system or st.facility.name }}</td>
+          <td class="num" data-v="{{ st.runs }}">{{ '{:,}'.format(st.runs) }}</td>
+          <td class="num dim" data-v="{{ f.cost_index }}">{{ '%.2f' | format(f.cost_index * 100) }}%</td>
+          <td class="num dim" data-v="{{ f.eiv }}">{{ f.eiv | isk }}</td>
+          <td class="num" data-v="{{ f.gross - f.structure_bonus }}" {{ tc('Gross cost', [['EIV × index', f.gross | isk, ''], ['Structure bonus', '−' ~ (f.structure_bonus | isk), '']]) }}>{{ (f.gross - f.structure_bonus) | isk }}</td>
+          <td class="num" data-v="{{ f.facility_tax }}">{{ f.facility_tax | isk }}</td>
+          <td class="num" data-v="{{ f.scc }}">{{ f.scc | isk }}</td>
+          <td class="num" data-v="{{ f.total }}"><b>{{ f.total | isk }}</b></td></tr>{% endfor %}
+      </tbody></table>
+  </div>
+</dialog>
+<dialog id="bw-stock-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">
+  <div class="ore-pop">
+    {% set ns = namespace(rows=[], full=0) %}
+    {% for t, used in (res.plan.from_stock or {}).items() if used > 0 %}{% set have = res.stock.get(t, 0) %}
+      {% set pct = (used * 100 / have) if have else 100 %}{% if pct >= 99.5 %}{% set ns.full = ns.full + 1 %}{% endif %}
+      {% set ns.rows = ns.rows + [{'t': t, 'name': res.names.get(t, t), 'have': have, 'used': used, 'pct': pct, 'isk': used * res.price.get(t, 0)}] %}{% endfor %}
+    <div class="ore-pop-h"><h3>Materials from stock</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
+      <span class="ore-sub">{{ ns.rows | length }} items · {{ res.stock_used | isk }} at today's prices{% if res.stockpile %} · {{ res.stockpile }}{% endif %}</span></div>
+    <div class="bw-pop-pills"><i class="hv-pill {{ 'hv-pill-cap' if ns.full else 'hv-pill-ok' }}">{{ ns.full }} used up</i>
+      <i class="hv-pill">Stock before {{ res.stock_start | isk }}</i><i class="hv-pill">After {{ res.stock_end | isk }}</i>{% if res.spare_value %}<i class="hv-pill">Spare made {{ res.spare_value | isk }}</i>{% endif %}</div>
+    {% if ns.rows %}
+    <table class="ore-t sortable" data-sort-key="build-stock-used">
+      <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">In stock</th><th class="num" data-sort="num">This build uses</th><th class="num" data-sort="num" data-default="desc">Usage</th><th class="num" data-sort="num">Left</th><th class="num" data-sort="num">Worth</th></tr></thead>
+      <tbody>{% for r in ns.rows | sort(attribute='pct', reverse=true) %}
+        <tr><td data-v="{{ r.name }}"><span data-copy="{{ r.name }}">{{ r.name }}</span></td>
+          <td class="num dim" data-v="{{ r.have }}">{{ '{:,}'.format(r.have) }}</td>
+          <td class="num" data-v="{{ r.used }}">{{ '{:,}'.format(r.used) }}</td>
+          <td class="num" data-v="{{ r.pct }}"><span class="bw-use"><i class="{{ 'is-full' if r.pct >= 99.5 else ('is-high' if r.pct >= 75 else '') }}" style="width:{{ [r.pct, 100] | min }}%"></i></span> <b class="{{ 'neg' if r.pct >= 99.5 else '' }}">{{ '%.0f' | format(r.pct) }}%</b></td>
+          <td class="num dim" data-v="{{ r.have - r.used }}">{{ '{:,}'.format([r.have - r.used, 0] | max) }}</td>
+          <td class="num" data-v="{{ r.isk }}">{{ r.isk | isk }}</td></tr>{% endfor %}
+      </tbody></table>
+    {% else %}<span class="ore-empty">Nothing from stock</span>{% endif %}
+  </div>
+</dialog>
+{% if fee and fee.jobs %}
+<dialog id="bw-feecheck-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">
+  <div class="ore-pop">
+    <div class="ore-pop-h"><h3>Fee check</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
+      <span class="ore-sub">what the plan predicts against what the game charged · jobs installed in the last day and a half</span></div>
+    <div class="bw-pop-pills"><i class="hv-pill">{{ fee.jobs }} jobs</i><i class="hv-pill">Paid {{ fee.paid | isk }}</i><i class="hv-pill">Predicted {{ fee.predicted | isk }}</i>
+      <i class="hv-pill {{ 'hv-pill-cap' if fee.off_pct | abs > 2 else 'hv-pill-ok' }}" {{ tc('Reading it', [['Over', 'the plan predicts more', 'than you paid: it is cautious'], ['Under', 'the plan predicts less', 'than you paid: real fees are higher'], ['Usual causes', 'a cost index that moved', 'or a structure set up differently']]) }}>plan {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }}</i></div>
+    <table class="ore-t sortable" data-sort-key="build-feecheck">
+      <thead><tr><th data-sort="text">Job</th><th data-sort="text">Where</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Paid in game</th><th class="num" data-sort="num">Predicted</th><th class="num" data-sort="num" data-default="desc">Plan against paid</th></tr></thead>
+      <tbody>{% for r in fee.all or fee.rows %}
+        <tr><td data-v="{{ r.name }}">{{ r.name }}</td><td class="dim" data-v="{{ r.where }}">{{ r.where }}</td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs or 0) }}</td>
+          <td class="num" data-v="{{ r.paid }}">{{ r.paid | isk }}</td><td class="num" data-v="{{ r.predicted }}">{{ r.predicted | isk }}</td>
+          <td class="num {{ 'neg' if r.off_pct | abs > 2 else 'dim' }}" data-v="{{ r.off_pct | abs }}">{{ '%+.1f' | format(r.off_pct) }}%</td></tr>{% endfor %}
+      </tbody></table>
+  </div>
+</dialog>
+{% endif %}
