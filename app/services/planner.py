@@ -328,9 +328,14 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
       less the plan's cost with the job fees and the purchases swapped for what was really
       paid wherever those are complete (profit_actual says which were).
 
-    Minerals bought from a corp mate never reach the wallet's market lines, so a purchase
-    that is not all seen on the market stays at its planned figure."""
-    out = {b["id"]: {"fees": 0.0, "jobs": 0, "cancelled": 0, "bought": 0.0, "bought_units": 0, "sold": 0.0,
+    bought_contract / bought_contract_units: the part of that bought by contract (build_buys:
+      a corp mate's minerals never reach the wallet's market lines, so they are read from
+      the item exchanges your characters accepted), at each item's share of the price paid.
+
+    A purchase that is not all seen, on the market or in a contract, stays at its planned
+    figure."""
+    out = {b["id"]: {"fees": 0.0, "jobs": 0, "cancelled": 0, "bought": 0.0, "bought_units": 0,
+                     "bought_contract": 0.0, "bought_contract_units": 0, "buys": [], "sold": 0.0,
                      "sold_units": 0, "sold_contract": 0.0, "sold_contract_units": 0, "sales": [],
                      "sell_units": 0, "sold_all": False, "profit": None, "profit_actual": []}
            for b in builds}
@@ -375,10 +380,38 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
             else:
                 o["sold"] += take * tx.unit_price
                 o["sold_units"] += take
+    _contract_buys(db, order, left, out, since)
     _off_market_sales(db, order, left, out)
     for b in builds:
         _actual_profit(b, out[b["id"]])
     return out
+
+
+def _contract_buys(db: Session, order: list[dict], left: dict, out: dict, since) -> None:
+    """Materials bought by contract (build_buys: a corp mate's minerals, say) count like market
+    purchases: the oldest build that planned to buy the item and still has units of it to buy
+    takes them, at the share of the contract's price those units stand for."""
+    from app.models import BuildBuy
+    types = {t for b in order for t in left[b["id"]]["buy"]}
+    if not types:
+        return
+    for row in db.scalars(select(BuildBuy).where(BuildBuy.type_id.in_(types), BuildBuy.date >= since).order_by(BuildBuy.date)):
+        qty, each = int(row.quantity or 0), (float(row.price or 0) / row.quantity if row.quantity else 0.0)
+        for b in order:
+            if qty <= 0:
+                break
+            room = left[b["id"]]["buy"].get(row.type_id, 0)
+            if room <= 0 or _aware(row.date) < _when(b["at"]) or (b.get("closed") and _aware(row.date) > _when(b["closed"])):
+                continue
+            take = min(qty, room)
+            left[b["id"]]["buy"][row.type_id] = room - take
+            qty -= take
+            o = out[b["id"]]
+            o["bought"] += take * each
+            o["bought_units"] += take
+            o["bought_contract"] += take * each
+            o["bought_contract_units"] += take
+            o["buys"].append({"id": row.id, "type_id": int(row.type_id), "units": take, "price": take * each})
 
 
 def _off_market_sales(db: Session, order: list[dict], left: dict, out: dict) -> None:

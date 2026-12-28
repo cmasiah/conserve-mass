@@ -243,6 +243,27 @@ class BuildSale(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class BuildBuy(Base):
+    """Materials bought off the market for a build: one item kind in a finished item exchange
+    one of your characters accepted and paid for (a corp mate selling minerals at about Jita
+    buy, say). The Planner gives it to the oldest build that planned to buy that item and
+    still has units of it to buy. The contract's price is shared between its items by their
+    Jita buy value."""
+
+    __tablename__ = "build_buys"
+    __table_args__ = (UniqueConstraint("contract_id", "type_id", name="uq_build_buys_contract_type"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    contract_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    buyer_id: Mapped[int | None] = mapped_column(BigInteger)                    # your character that accepted it
+    seller_id: Mapped[int | None] = mapped_column(BigInteger)
+    date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)             # when it was accepted
+    type_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    quantity: Mapped[int] = mapped_column(BigInteger, default=1)
+    price: Mapped[float] = mapped_column(Float, default=0.0)                    # ISK for these units: this item's share of what was paid
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
 class MiningEntry(Base):
     """One line of a character's mining ledger (ESI keeps 30 days): what it mined of one ore
     in one system on one day. The day's figure grows until the day is over."""

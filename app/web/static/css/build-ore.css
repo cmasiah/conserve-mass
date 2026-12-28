@@ -148,7 +148,7 @@
 /* Sold off the market (Sell step): contract sales and sales typed in */
 .ore-hud .bw-sold-add { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .65rem; }
 .ore-hud .bw-sold-to { max-width: 15rem; }
-.ore-hud #bw-sold tr.is-off td { opacity: .55; }
+.ore-hud #bw-sold tr.is-off td, .ore-hud #bw-bought tr.is-off td { opacity: .55; }
 
 /* Tasks: a drawer on every step of the Build page */
 .ore-hud .bw-tasks > :not(summary) { margin-left: .9rem; margin-right: .9rem; }

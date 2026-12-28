@@ -1,0 +1,24 @@
+{% from "partials/tipcard.html" import tc %}
+{#- Materials bought by contract, which never reach the market lines: read from the item
+    exchanges your characters accepted. Each counts for the oldest build that planned to buy
+    the item and still has units of it to buy. -#}
+{% if buys %}
+<section class="ore-panel" id="bw-bought">
+  <div class="pl-th"><h2>Bought by contract</h2>
+    <i class="hv-pill">{{ buys | length }} line{{ 's' if buys | length != 1 }}</i>
+    <i class="hv-pill hv-pill-front" {{ tc('Bought by contract', [['Read from', 'finished contracts', 'your characters accepted and paid for'], ['Price', 'each item\'s share', 'of what was paid, by Jita buy value'], ['Counts for', 'the oldest build', 'that planned to buy it'], ['Not seen', 'older than a month', 'or a character that is not linked']]) }}>{{ buys | sum(attribute='price') | isk }}</i></div>
+  <table class="ore-t sortable" data-sort-key="build-bought">
+    <thead><tr><th data-sort="text" data-default="desc">Date</th><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">Seller</th>
+      <th class="num" data-sort="num">Paid</th><th class="num" data-sort="num">Each</th><th class="num" data-sort="num">Of Jita buy</th><th data-sort="text">Counts for</th></tr></thead>
+    <tbody>{% for x in buys %}
+      <tr class="{{ 'is-off' if not x.counted }}"><td data-v="{{ x.date.isoformat() }}">{{ x.date.strftime('%Y-%m-%d') }}</td>
+        <td data-v="{{ x.name }}">{{ x.name }}</td>
+        <td class="num" data-v="{{ x.units }}">{{ '{:,}'.format(x.units) }}</td>
+        <td class="dim" data-v="{{ x.seller or '~' }}">{{ x.seller or '—' }}</td>
+        <td class="num" data-v="{{ x.price }}">{{ x.price | isk }}</td>
+        <td class="num dim" data-v="{{ x.each }}">{{ '{:,.2f}'.format(x.each) }}</td>
+        <td class="num" data-v="{{ x.vs_jbv if x.vs_jbv is not none else -1 }}" {{ tc('Against Jita buy', [['Paid each', '{:,.2f}'.format(x.each), ''], ['Jita buy today', '{:,.2f}'.format(x.jbv) if x.jbv else '—', '']]) }}>{% if x.vs_jbv is not none %}<i class="hv-pill {{ 'hv-pill-ok' if x.vs_jbv <= 1.005 else 'hv-pill-front' }}">{{ '{:.0f}'.format(x.vs_jbv * 100) }}%</i>{% else %}—{% endif %}</td>
+        <td class="dim" data-v="{{ x.on | join(', ') or '~' }}" {{ tc('Counts for', [['Units counted', '{:,}'.format(x.counted), 'of ' ~ '{:,}'.format(x.units)]] + ([['Left over', '{:,}'.format(x.units - x.counted), 'bought before a build started, or its list was full']] if x.counted < x.units else [])) }}>{{ x.on | join(', ') or 'No build' }}</td></tr>{% endfor %}
+    </tbody></table>
+</section>
+{% endif %}

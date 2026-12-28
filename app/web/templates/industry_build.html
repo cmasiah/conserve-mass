@@ -226,6 +226,7 @@
   <form method="post" action="/industry/planner/targets/build" class="bw-restock"><input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="ore-chip" {{ tc('Restock', [['Short of what you keep', targets | selectattr('short') | list | length, 'items'], ['Adds', 'what you can make', 'to the build list']]) }}>Build what is short</button></form>
   {% endif %}
+  {% include "partials/build/bought.html" %}
 {% elif step == 'haul' %}
   <section class="ore-panel" id="bw-haul">
     <div class="pl-th"><h2>Hauls and trades</h2>{% if not moves_n and not gate.later %}<i class="hv-pill hv-pill-ok">Nothing to move</i>{% endif %}

@@ -158,6 +158,39 @@ async def read_sales(sold: list[dict]) -> int:
     return added
 
 
+async def read_buys(bought: list[dict], mine: set[int]) -> int:
+    """Finished item exchanges your characters accepted and paid for: read what was in each,
+    once, and keep what a build planned to buy (build_buys). Network first, one short write
+    per contract. Returns how many purchase rows were added."""
+    from app.services import build_buys
+    with session_scope() as db:
+        todo = build_buys.unread(db, bought, mine)
+    added = 0
+    for r in todo:
+        cid, by = int(r["contract_id"]), r["acceptor_id"]
+        with session_scope() as db:
+            try:
+                tok = await esi.access_token(db, by)
+                db.commit()
+                items = await esi.get(f"/characters/{by}/contracts/{cid}/items/", token=tok) or []
+            except (esi.EsiError, esi.NoValidToken) as e:
+                log.info("Items of bought contract %s unavailable: %s", cid, e)
+                continue
+        with session_scope() as db:
+            got = build_buys.store(db, r, items)
+            db.commit()
+        added += got
+        if got and r.get("issuer_id"):
+            try:                                   # who sold it, for the list on the Build page
+                from app.esi import resolver
+                with session_scope() as db:
+                    await resolver.resolve_names(db, {int(r["issuer_id"])})
+                    db.commit()
+            except Exception as e:  # noqa: BLE001 — a name is a nicety
+                log.info("Seller of contract %s not named: %s", cid, e)
+    return added
+
+
 async def check() -> int:
     """Read your characters' contracts (and the corp's own) and queue the DMs."""
     from app.esi import resolver
@@ -168,8 +201,12 @@ async def check() -> int:
     owners: dict[int, str] = {}
     home: int | None = None
     sold: list[dict] = []          # finished item exchanges your characters put up: a build's hull may be in one
+    bought: list[dict] = []        # finished item exchanges your characters accepted and paid for: a build's materials may be in one
+    everyone: set[int] = set()     # all your characters: something moved between them is not a purchase
     with session_scope() as db:
         chars = [(c.character_id, c.name) for c in watchers(db)]
+        from app.models import Character
+        everyone = set(db.scalars(select(Character.character_id)))
         corp = db.scalar(select(Corporation).where(Corporation.is_home.is_(True)))
         if corp is not None:
             home = corp.corporation_id
@@ -183,8 +220,8 @@ async def check() -> int:
         with session_scope() as db:
             try:
                 token = await esi.access_token(db, cid)
-                # (v2: every list is read once more, for the couriers already flown)
-                res = await esi.get_cached_paged(db, f"charcon:v2:{cid}", f"/characters/{cid}/contracts", token=token)
+                # (v3: every list is read once more, for the materials already bought by contract)
+                res = await esi.get_cached_paged(db, f"charcon:v3:{cid}", f"/characters/{cid}/contracts", token=token)
                 db.commit()
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.info("Contracts for %s unavailable: %s", name, e)
@@ -192,11 +229,20 @@ async def check() -> int:
             if res.not_modified:
                 from app.services.jump import _get_json as gj
                 rows += [r for r in gj(db, f"charcon:rows:{cid}", []) or []]
+                deals = gj(db, f"charcon:deals:{cid}", {}) or {}     # only so many are read a run: the rest wait here
+                sold += deals.get("sold") or []
+                bought += deals.get("bought") or []
                 continue
             from app.services import own_couriers
             own_couriers.remember(db, res.data or [], home, {c for c, _n in chars})     # what your pilots flew, theirs or accepted
             from app.services import build_sales
-            sold += [r for r in res.data or [] if r.get("issuer_id") == cid and build_sales.is_sale(r)]
+            from app.services import build_buys
+            deal = ("contract_id", "type", "status", "issuer_id", "acceptor_id", "price", "date_accepted", "date_completed")
+            sold_now = [{k: r.get(k) for k in deal} for r in res.data or [] if r.get("issuer_id") == cid and build_sales.is_sale(r)]
+            bought_now = [{k: r.get(k) for k in deal} for r in res.data or []
+                          if r.get("acceptor_id") == cid and build_buys.is_purchase(r, everyone)]
+            sold += sold_now
+            bought += bought_now
             mine = [r for r in res.data or [] if r.get("issuer_id") == cid and r.get("type") in TYPES
                     and not r.get("for_corporation")]
             keep = ("contract_id", "type", "status", "issuer_id", "assignee_id", "acceptor_id", "price",
@@ -204,12 +250,17 @@ async def check() -> int:
             mine = [{k: r.get(k) for k in keep} for r in mine]
             from app.services.jump import _set_json
             _set_json(db, f"charcon:rows:{cid}", mine)
+            _set_json(db, f"charcon:deals:{cid}", {"sold": sold_now, "bought": bought_now})
             db.commit()
             rows += mine
     try:
         await read_sales(sold)
     except Exception as e:  # noqa: BLE001 — a sale that could not be read is tried again next time
         log.info("Contract sales skipped: %s", e)
+    try:
+        await read_buys(bought, everyone)
+    except Exception as e:  # noqa: BLE001 — a purchase that could not be read is tried again next time
+        log.info("Contract purchases skipped: %s", e)
     # Your characters' own contracts can be bulk returns too (made from a personal hangar).
     try:
         from app.services import bulk
