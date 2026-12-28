@@ -551,3 +551,13 @@
 .ore-hud .ch-log-span > span.num { font-size: .8rem; }
 .ore-hud .ch-log-scroll { max-height: 56vh; overflow-y: auto; margin-top: .6rem; }
 .ore-hud .ch-log-t .ch-diff { flex-wrap: wrap; margin: 0; }
+/* Recent history as a page-sized pop-up, read like Requests. */
+.ore-hud .ch-dlg.ch-dlg-hist { width: min(1500px, 96vw); max-width: 96vw; }
+.ore-hud .ch-dlg-hist .ch-hq-scroll { max-height: 72vh; overflow-y: auto; }
+.ore-hud .ch-hq-bp .ch-hq-x { display: none; }
+.ore-hud .ch-hq-bp.is-open .ch-hq-x, .ore-hud .ch-hq-bp .ch-hq-x.is-hit { display: block; }
+.ore-hud .ch-hq-l.is-hit { border-color: var(--amber); background: rgba(245, 158, 11, .1); }
+.ore-hud .ch-hq-more { margin-top: .15rem; }
+.ore-hud .ch-hq-sum { border-color: var(--red, #ef4444); color: var(--red, #ef4444); font-style: normal; white-space: nowrap; }
+.ore-hud .ch-hq-sum.is-up { border-color: var(--green, #10b981); color: var(--green, #10b981); }
+.ore-hud .ch-hq-l .ch-req-n.ch-neg { color: var(--red); } .ore-hud .ch-hq-l .ch-req-n.ch-pos { color: var(--green); }

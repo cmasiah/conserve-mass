@@ -284,6 +284,7 @@ def history_by_contract(db: Session, contract_id: int | None = None) -> list[dic
                             "by": by if by and to and by != to else None,
                             "status": LABEL.get(c.status, c.status) if c is not None else "",
                             "order": {"id": o.id, "name": o.name, "contract_to": o.contract_to} if o is not None else None,
+                            "who": o.name if o is not None else "",          # who asked for it, when an order did
                             "lines": []}
         g["delta"] += r.delta
         g["lines"].append({"type_id": r.type_id, "name": _nice(names.get(r.type_id, r.type_id)), "delta": r.delta,

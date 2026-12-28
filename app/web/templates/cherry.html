@@ -42,7 +42,7 @@
 {#- Your page: tabs on their own row. The officers' Stock page has one view only, so its
     History, Report and Export sit beside the title. -#}
 {% macro tools() %}
-  {% if tab == 'overview' %}<button type="button" class="ore-preset small" data-dock="cherry-hist">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
+  {% if tab == 'overview' %}<button type="button" class="ore-preset small" id="hist-open">Recent history <span class="ch-n">{{ history | length }}</span></button>{% endif %}
   <button type="button" class="ore-preset small" id="rep-open">Report</button>
   <button type="button" class="ore-preset small" id="exp-open">Export</button>
 {% endmacro %}
@@ -248,6 +248,80 @@
       </div></div>{% endif %}
   {% if ADMIN %}</form>{% else %}</div>{% endif %}
 </section>
+{% if tab == 'overview' %}
+{#- Recent history, to read in bulk: one row per contract that moved copies, laid out like
+    Requests. Three blueprints show, the rest fold behind "+n more"; a search opens the fold on
+    the lines it finds and adds them up. A row opens its contract. -#}
+<dialog id="hist-dlg" class="ch-dlg ch-dlg-hist"><div class="ch-dlg-body">
+  <div class="ch-dlg-head"><span>Recent history</span><span class="spacer"></span><button type="button" class="ch-x" data-dlg-close aria-label="Close">✕</button></div>
+  {% if history %}
+  {% set HN = namespace(out=0, back=0) %}{% for h in history %}{% if h.returned %}{% set HN.back = HN.back + 1 %}{% else %}{% set HN.out = HN.out + 1 %}{% endif %}{% endfor %}
+  <div class="ch-req-bar">
+    <div class="ch-req-st-f" role="group" aria-label="Show">
+      <button type="button" class="ore-preset small active" data-hq="" aria-pressed="true">All <span class="ch-n">{{ history | length }}</span></button>
+      <button type="button" class="ore-preset small" data-hq="out" aria-pressed="false">Taken out <span class="ch-n">{{ HN.out }}</span></button>
+      <button type="button" class="ore-preset small" data-hq="back" aria-pressed="false">Returned <span class="ch-n">{{ HN.back }}</span></button>
+    </div>
+    <i class="ch-pill ch-hq-sum" id="hq-sum" hidden></i>
+    <input type="search" id="hq-q" class="ch-req-q" placeholder="Search blueprints, characters, corps, order #" aria-label="Search history" autocomplete="off">
+  </div>
+  <div class="ch-hq-scroll"><table class="ore-t sortable ch-hq-t" id="hq-t" data-sort-key="cherry-history" data-page-size="12">
+    <thead><tr><th data-sort="num">Order</th><th data-sort="text">From</th><th data-sort="text">To</th><th data-sort="num" data-default="desc">Time</th><th>Blueprints</th><th class="num" data-sort="num">Copies</th><th data-sort="text">Status</th></tr></thead>
+    <tbody>{% for h in history %}{% set st = 'returned' if h.returned else (h.status or '') %}
+      <tr class="is-link" data-contract="{{ h.contract }}" data-st="{{ 'back' if h.returned else 'out' }}" data-hay="{{ ([('#' ~ h.order.id) if h.order else '', h.who, h.to, h.by or '', st] + (h.lines | map(attribute='name') | list)) | join(' ') | lower }}">
+        <td class="num" data-v="{{ h.order.id if h.order else 0 }}">{% if h.order %}#{{ h.order.id }}{% else %}<span class="ch-dim">—</span>{% endif %}</td>
+        <td data-v="{{ h.who }}">{{ h.who or '—' }}</td>
+        <td data-v="{{ h.to }}">{{ h.to }}{% if h.by %} <span class="ch-dim">· {{ h.by }}</span>{% endif %}</td>
+        <td class="ch-when nowrap" data-v="{{ h.at.timestamp() }}" data-tip="{{ h.at.strftime('%Y-%m-%d %H:%M') }} EVE time">{{ h.at | delta(now) }}</td>
+        <td class="ch-req-bp ch-hq-bp">{% for ln in h.lines %}<span class="ch-req-l ch-hq-l{{ ' ch-hq-x' if loop.index > 3 }}" data-name="{{ ln.name | lower }}" data-d="{{ ln.delta }}"><b class="ch-req-n {{ 'ch-pos' if ln.delta > 0 else 'ch-neg' }}">{{ '+' if ln.delta > 0 else '−' }}{{ ln.delta | abs }}</b> {{ ln.name }} <i>{{ ln.before }} → {{ ln.after }}</i></span>{% endfor %}{% if h.lines | length > 3 %}<button type="button" class="ore-chip ch-hq-more" data-more="+{{ h.lines | length - 3 }} more" data-less="Show less">+{{ h.lines | length - 3 }} more</button>{% endif %}</td>
+        <td class="num" data-v="{{ h.delta }}"><b class="{{ 'ch-pos' if h.delta > 0 else 'ch-neg' }}">{{ '+' if h.delta > 0 else '−' }}{{ h.delta | abs }}</b></td>
+        <td data-v="{{ st }}">{% if st %}<i class="ch-h-badge {{ 'ch-st-done' if st in ('accepted', 'returned') else ('ch-st-wait' if st == 'posted' else 'ch-st-bad') }}">{{ st }}</i>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <div class="ore-empty" id="hq-none" hidden>Nothing matches.</div>
+  {% else %}<div class="ore-empty">No contract stock changes yet.</div>{% endif %}
+</div></dialog>
+<script nonce="{{ csp_nonce() }}">
+(function () {
+  var dlg = document.getElementById('hist-dlg'), open = document.getElementById('hist-open'); if (!dlg || !open) return;
+  open.addEventListener('click', function () { dlg.showModal(); var q = document.getElementById('hq-q'); if (q) q.focus(); });
+  dlg.addEventListener('click', function (e) {
+    if (e.target === dlg || e.target.closest('[data-dlg-close]')) { dlg.close(); e.stopPropagation(); return; }
+    var more = e.target.closest('.ch-hq-more');
+    if (more) {                                       // unfold or fold one row's blueprints, without opening its contract
+      var td = more.closest('td'), on = td.classList.toggle('is-open');
+      more.textContent = on ? more.dataset.less : more.dataset.more; e.stopPropagation();
+    }
+  });
+  var t = document.getElementById('hq-t'), q = document.getElementById('hq-q'), none = document.getElementById('hq-none'), sum = document.getElementById('hq-sum');
+  if (!t) return;
+  var st = '';
+  function run() {
+    var words = q.value.toLowerCase().split(/\s+/).filter(Boolean), n = 0, units = 0, rowsHit = 0;
+    dlg.querySelectorAll('[data-hq]').forEach(function (b) { var on = b.dataset.hq === st; b.setAttribute('aria-pressed', on); b.classList.toggle('active', on); });
+    Array.prototype.forEach.call(t.tBodies[0].rows, function (r) {
+      var ok = (!st || r.dataset.st === st) && words.every(function (w) { return r.dataset.hay.indexOf(w) >= 0; });
+      // the blueprints the search names: shown even when folded, lit, and added up
+      var hit = false;
+      r.querySelectorAll('.ch-hq-l').forEach(function (l) {
+        var m = ok && words.length > 0 && words.every(function (w) { return l.dataset.name.indexOf(w) >= 0; });
+        l.classList.toggle('is-hit', m);
+        if (m) { units += +l.dataset.d; hit = true; }
+      });
+      if (hit) rowsHit++;
+      if (ok) { r.removeAttribute('data-out'); n++; } else { r.setAttribute('data-out', ''); r.hidden = true; }
+    });
+    none.hidden = n > 0;
+    sum.hidden = !rowsHit;
+    if (rowsHit) { sum.textContent = (units > 0 ? '+' : '−') + Math.abs(units).toLocaleString('en-US') + ' copies · ' + rowsHit + ' contract' + (rowsHit === 1 ? '' : 's');
+      sum.classList.toggle('is-up', units > 0); }
+    t.dispatchEvent(new Event('pager:refresh'));
+  }
+  dlg.querySelectorAll('[data-hq]').forEach(function (b) { b.addEventListener('click', function () { st = b.dataset.hq; run(); }); });
+  q.addEventListener('input', run);
+})();
+</script>
+{% endif %}
 <section class="dock-pane" data-pane-id="cherry-hist">
   <header class="dock-head"><div><span class="dock-kicker">Cherry Orchard</span><div class="dock-title">History{% if history %} <span class="ch-cnt">{{ history | length }}</span>{% endif %}</div></div>
     <button type="button" class="icon-btn dock-x" data-dock-close data-tip="Close">✕</button></header>
