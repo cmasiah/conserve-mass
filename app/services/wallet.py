@@ -331,7 +331,14 @@ def career(db: Session, pts: list[dict]) -> dict:
             "best_day": best_day, "lines": db.scalar(select(func.count()).select_from(WalletJournal)) or 0}
 
 
-def journal(db: Session, days: int = 30, scope: str = "all", limit: int = 500) -> list[dict]:
+ORDERS_MAX, TRADES_MAX = 500, 1000            # with "Load older"
+# What the page draws at first: it shows ten rows at a time, so sending a thousand made it a
+# megabyte for nothing. Orders still open are always all there, whatever their age.
+ORDERS_SHOWN, TRADES_SHOWN, JOURNAL_SHOWN = 100, 200, 100
+JOURNAL_MAX = 500
+
+
+def journal(db: Session, days: int = 30, scope: str = "all", limit: int = JOURNAL_SHOWN) -> list[dict]:
     chars, corps = names(db)
     q = select(WalletJournal).order_by(WalletJournal.date.desc(), WalletJournal.id.desc()).limit(limit)
     since = _since(days)
@@ -353,7 +360,6 @@ def journal(db: Session, days: int = 30, scope: str = "all", limit: int = 500) -
 # ------------------------------------------------------------------ orders and trades
 
 SIDES = (("all", "All"), ("buy", "Buy"), ("sell", "Sell"))
-ORDERS_MAX, TRADES_MAX = 500, 1000
 
 
 def _matching_types(db: Session, item: str) -> tuple[set[int], dict[int, str]]:
@@ -371,9 +377,11 @@ def _places(db: Session, ids) -> dict[int, str]:
             if loc.name}
 
 
-def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all") -> dict:
-    """Every order and trade kept, newest first, for one item name and side. All time: the
-    page's period doesn't apply, because this is where an old order is looked for."""
+def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all", more: bool = False) -> dict:
+    """The orders and trades kept, newest first, for one item name and side. All time: the
+    page's period doesn't apply, because this is where an old order is looked for. Every
+    order still open, then the newest closed ones and the newest trades: a first screenful
+    (ORDERS_SHOWN, TRADES_SHOWN), or with `more` as many as the page ever drew."""
     chars, corps = names(db)
     types, named = _matching_types(db, item)
 
@@ -388,15 +396,21 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all")
         return (chars if otype == "character" else corps).get(oid) or str(oid)
 
     T = WalletTransaction
-    orders = list(db.scalars(pick(select(OrderRecord), OrderRecord)
-                             .order_by(OrderRecord.placed.desc(), OrderRecord.order_id.desc()).limit(ORDERS_MAX)))
+    cap_o, cap_t = (ORDERS_MAX, TRADES_MAX) if more else (ORDERS_SHOWN, TRADES_SHOWN)
+    newest = (OrderRecord.placed.desc(), OrderRecord.order_id.desc())
+    still_open = list(db.scalars(pick(select(OrderRecord), OrderRecord).where(OrderRecord.state == "open").order_by(*newest)))
+    closed = list(db.scalars(pick(select(OrderRecord), OrderRecord).where(OrderRecord.state != "open")
+                             .order_by(*newest).limit(cap_o)))
+    orders = sorted(still_open + closed, key=lambda o: (o.placed, o.order_id), reverse=True)
     n_orders = db.scalar(pick(select(func.count()).select_from(OrderRecord), OrderRecord)) or 0
     last = func.max(T.date).label("last")
     trades = list(db.execute(pick(select(T.owner_type, T.owner_id, T.division, T.type_id, T.is_buy, T.unit_price, T.location_id,
                                          last, func.sum(T.quantity).label("qty"), func.count().label("n")), T)
                              .group_by(func.strftime("%Y-%m-%d", T.date), T.owner_type, T.owner_id, T.division, T.type_id,
                                        T.is_buy, T.unit_price, T.location_id)
-                             .order_by(last.desc()).limit(TRADES_MAX)))
+                             .order_by(last.desc()).limit(cap_t + 1)))
+    more_trades = len(trades) > cap_t          # one more than drawn was there: older ones exist
+    trades = trades[:cap_t]
     where = _places(db, {o.location_id for o in orders} | {t.location_id for t in trades})
 
     # When an order was last filled: ESI doesn't say, but the trades at its price do.
@@ -430,4 +444,5 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all")
             for s in sums:
                 s["avg"] = None                # an average over different items says nothing
     return {"orders": rows, "n_orders": n_orders, "trades": lines, "sums": sums,
+            "open_orders": len(still_open), "more_orders": n_orders > len(rows), "more_trades": more_trades,
             "orders_since": db.scalar(select(func.min(OrderRecord.placed))), "trades_since": db.scalar(select(func.min(T.date)))}

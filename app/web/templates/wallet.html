@@ -3,7 +3,9 @@
 {% block title %}Wallet · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/wallet.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
-{% macro url(r=range, w=who, s=side) %}?{{ {'range': r, 'who': w, 'side': s, 'item': find} | urlencode }}{% endmacro %}
+{% macro url(r=range, w=who, s=side, m=more) %}?{{ {'range': r, 'who': w, 'side': s, 'item': find} | urlencode }}{% if m %}&more=1{% endif %}{% endmacro %}
+{#- Under a table that holds more than it drew: the older rows, on request. -#}
+{% macro older(what) %}<a class="ore-chip wl-older" data-live href="{{ url(m=1) }}" {{ tc('Load older', [['Drawn now', 'the newest ' ~ what, ''], ['Loads', 'the older ones too', 'sorting and the search then cover them']]) }}>Load older</a>{% endmacro %}
 <div class="ore-hud" id="live" data-poll="600">
   <header class="ore-head">
     <h1>Wallet</h1><span class="ore-sub">balances · where ISK came from · fees</span>
@@ -49,7 +51,7 @@
     {% if deals.sums %}<div class="hv-pills wl-deal-sums">{% for s in deals.sums %}
       <i class="hv-pill {{ 'hv-pill-front' if s.buy else 'hv-pill-ok' }}" {{ tc('Bought' if s.buy else 'Sold', [['Units', '{:,}'.format(s.qty), ''], ['Average each', '{:,.2f}'.format(s.avg) if s.avg is not none else '—', ''], ['Total', '{:,.2f}'.format(s.isk), ''], ['Last', s.at | dt, '']], 'Trades since ' ~ (deals.trades_since | dt)) }}>{{ 'Bought' if s.buy else 'Sold' }} {{ '{:,}'.format(s.qty) }}{% if s.avg is not none %} · avg {{ '{:,.2f}'.format(s.avg) }}{% endif %} · {{ s.isk | isk }} · last {{ s.at.strftime('%Y-%m-%d') }}</i>{% endfor %}</div>{% endif %}
 
-    <h3 class="wl-sub">Orders <span class="ore-tag">{{ '{:,}'.format(deals.n_orders) }}</span>{% if deals.orders_since %} <span class="dim">since {{ deals.orders_since.strftime('%Y-%m-%d') }}</span>{% endif %}</h3>
+    <h3 class="wl-sub">Orders <span class="ore-tag">{{ '{:,}'.format(deals.n_orders) }}</span>{% if deals.open_orders %} <i class="hv-pill hv-pill-front">{{ deals.open_orders }} open</i>{% endif %}{% if deals.orders_since %} <span class="dim">since {{ deals.orders_since.strftime('%Y-%m-%d') }}</span>{% endif %}</h3>
     <div class="wl-scroll"><table class="ore-t sortable" id="wallet-orders" data-sort-key="wallet-orders" data-page-size="10">
       <thead><tr><th data-sort="num">Placed</th><th data-sort="text">Item</th><th data-sort="text">Wallet</th><th class="wl-where" data-sort="text">Where</th><th class="num" data-sort="num">Price each</th><th class="num" data-sort="num">Filled</th><th class="num" data-sort="num">Value</th><th data-sort="text">Status</th><th data-sort="num">Closed</th></tr></thead>
       <tbody>{% for r in deals.orders %}{% set o = r.o %}
@@ -64,6 +66,7 @@
           <td class="dim wl-day" data-v="{{ r.closed.timestamp() if r.closed else 0 }}">{{ r.closed.strftime('%Y-%m-%d') if r.closed else '—' }}</td></tr>
       {% else %}<tr><td colspan="9" class="dim">{{ 'No match' if find or side != 'all' else 'None yet' }}</td></tr>{% endfor %}</tbody>
     </table></div>
+    {% if deals.more_orders and not more %}{{ older('orders, and every open one') }}{% endif %}
 
     <h3 class="wl-sub">Trades <span class="ore-tag">{{ '{:,}'.format(deals.trades | length) }}</span>{% if deals.trades_since %} <span class="dim">since {{ deals.trades_since.strftime('%Y-%m-%d') }}</span>{% endif %}</h3>
     <div class="wl-scroll"><table class="ore-t sortable" id="wallet-trades" data-sort-key="wallet-trades" data-page-size="10">
@@ -77,6 +80,7 @@
           <td class="num {{ 'neg' if t.buy else 'pos' }}" data-v="{{ t.total }}">{{ t.total | isk }}</td></tr>
       {% else %}<tr><td colspan="7" class="dim">{{ 'No match' if find or side != 'all' else 'None yet' }}</td></tr>{% endfor %}</tbody>
     </table></div>
+    {% if deals.more_trades and not more %}{{ older('trades') }}{% endif %}
   </section>
 
   <div class="wl-cols">
@@ -145,7 +149,8 @@
   </details>
 
   <details class="ore-drawer ore-panel" data-fold="wallet-journal">
-    <summary>Journal <span class="ore-tag">{{ journal | length }}</span></summary>
+    {% set j_more = journal | length > journal_cap %}{% set journal = journal[:journal_cap] %}
+    <summary>Journal <span class="ore-tag">{{ journal | length }}{{ '+' if j_more }}</span></summary>
     <table class="ore-t sortable" id="wallet-journal" data-sort-key="wallet-journal" data-page-size="15">
       <thead><tr><th data-sort="num">When</th><th data-sort="text">Wallet</th><th data-sort="text">Area</th><th data-sort="text">What</th><th class="num" data-sort="num">Amount</th></tr></thead>
       <tbody>{% for j in journal %}
@@ -154,6 +159,7 @@
           <td class="num {{ 'pos' if j.amount > 0 else 'neg' }}" data-v="{{ j.amount }}">{{ j.amount | isk }}</td></tr>
       {% else %}<tr><td colspan="5" class="dim">Nothing in this period</td></tr>{% endfor %}</tbody>
     </table>
+    {% if j_more and not more %}{{ older('journal lines') }}{% endif %}
   </details>
   {% endif %}
 </div>

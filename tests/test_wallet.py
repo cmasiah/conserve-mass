@@ -187,3 +187,42 @@ def test_order_history_is_read_for_characters(db, fake):
     asyncio.run(market.sync_orders())
     db.expire_all()
     assert {r.order_id: r.state for r in db.query(OrderRecord)} == {5: "filled", 77: "open"}
+
+
+def test_the_wallet_draws_a_first_screenful_and_every_open_order(client, seeded):
+    """The page shows ten rows at a time but used to send up to 500 orders, 1,000 trades and
+    500 journal lines. It sends the newest 100, 200 and 100, with "Load older" under each
+    table. An order still open is always there, however old: those are the ones watched."""
+    from app.models import OrderRecord, WalletJournal, WalletTransaction
+    from app.services import wallet as w
+    db, now = seeded, utcnow()
+    for i in range(160):                                      # closed orders, newest first by number
+        db.add(OrderRecord(order_id=1000 + i, owner_type="character", owner_id=PILOT, character_id=PILOT, type_id=34, location_id=60003760,
+                           region_id=10000002, price=5.0, volume_remain=0, volume_total=10, is_buy=True, placed=now - timedelta(days=1 + i),
+                           issued=now - timedelta(days=1 + i), state="filled", closed_at=now - timedelta(days=i)))
+    for i in range(3):                                        # open buy orders older than every closed one
+        db.add(OrderRecord(order_id=5000 + i, owner_type="character", owner_id=PILOT, character_id=PILOT, type_id=35, location_id=60003760,
+                           region_id=10000002, price=9.0, volume_remain=50, volume_total=100, is_buy=True, placed=now - timedelta(days=400 + i),
+                           issued=now - timedelta(days=400 + i), state="open"))
+    for i in range(260):                                      # one trade a price, so each is its own line
+        db.add(WalletTransaction(transaction_id=9000 + i, owner_type="character", owner_id=PILOT, division=0, type_id=34,
+                                 date=now - timedelta(hours=i), quantity=1, unit_price=5.0 + i, is_buy=True, location_id=60003760))
+    for i in range(140):
+        db.add(WalletJournal(id=70000 + i, owner_type="character", owner_id=PILOT, division=0, date=now - timedelta(hours=i),
+                             ref_type="market_transaction", amount=-1.0, balance=1000.0))
+    db.commit()
+    d = w.dealings(db)
+    assert len(d["orders"]) == 103 and d["open_orders"] == 3 and d["more_orders"] and d["n_orders"] == 163
+    assert {r["o"].order_id for r in d["orders"]} >= {5000, 5001, 5002}                 # every open order, though the oldest of all
+    assert len(d["trades"]) == 200 and d["more_trades"]
+    full = w.dealings(db, more=True)
+    assert len(full["orders"]) == 163 and not full["more_orders"] and len(full["trades"]) == 260 and not full["more_trades"]
+    page = client.get("/wallet?range=all").text
+    orders = page.split('id="wallet-orders"')[1].split("</table>")[0]
+    assert orders.count("<tr><td") == 103 and "3 open</i>" in page
+    assert page.count("Load older</a>") == 3 and "more=1" in page                        # orders, trades, journal
+    assert page.split('id="wallet-journal"')[1].split("</table>")[0].count("<tr><td") == 100
+    older = client.get("/wallet?range=all&more=1").text
+    assert older.split('id="wallet-orders"')[1].split("</table>")[0].count("<tr><td") == 163
+    assert older.split('id="wallet-journal"')[1].split("</table>")[0].count("<tr><td") == 140 and "Load older</a>" not in older
+    assert len(page) < len(older) * 0.75
