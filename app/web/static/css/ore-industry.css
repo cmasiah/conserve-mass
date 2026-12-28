@@ -112,6 +112,13 @@
 .hud.ore a { color: var(--amber); }
 .hud.ore .pill.ok { color: var(--green); border-color: rgba(16, 185, 129, .5); } .hud.ore .pill.bad { color: var(--red); border-color: rgba(239, 68, 68, .5); }
 .hud.ore .pill.warn { color: var(--amber); border-color: rgba(245, 158, 11, .5); }
+/* The old blue on a main button, a text link drawn as a button and a field's edge: amber here. */
+.hud.ore button.primary, .hud.ore .btn.primary, .hud.ore a.txt-link,
+.hud.ore .items-filter .clip button.primary, .hud.ore .items-filter a.txt-link { background: rgba(245, 158, 11, .1); border-color: rgba(245, 158, 11, .55); color: var(--amber); border-radius: 2px; }
+.hud.ore button.primary:hover, .hud.ore .btn.primary:hover, .hud.ore a.txt-link:hover,
+.hud.ore .items-filter .clip button.primary:hover, .hud.ore .items-filter a.txt-link:hover { border-color: var(--amber); background: rgba(245, 158, 11, .18); filter: none; box-shadow: none; }
+.hud.ore input:not([type="checkbox"]):not([type="radio"]), .hud.ore select, .hud.ore textarea { border-color: #272a30; border-radius: 2px; }
+.hud.ore input:not([type="checkbox"]):not([type="radio"]):focus, .hud.ore select:focus, .hud.ore textarea:focus { border-color: var(--amber); outline: none; box-shadow: 0 0 0 1px rgba(245, 158, 11, .3); }
 .hud.ore .ore-presets { display: flex; gap: .5rem; flex-wrap: wrap; }
 .hud.ore .ore-preset { background: #131519; color: #e4e4e7; border: 1px solid #272a30; border-radius: 2px; padding: .3rem .7rem; font-size: .85rem; font-weight: 600; cursor: pointer; text-decoration: none; }
 .hud.ore .ore-preset:hover { border-color: var(--amber); color: var(--amber); }

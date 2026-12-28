@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "partials/sync.html" import sync_now %}
 {% block title %}Blueprints · {{ APP_NAME }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
-<div class="hud flat">
+<div class="hud flat ore">
 {{ section_tabs('assets', 'blueprints') }}
 <div class="toolbar">
   <h1 style="margin:0">Blueprint Library</h1>
