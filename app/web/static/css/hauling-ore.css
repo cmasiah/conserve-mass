@@ -491,7 +491,10 @@
 /* Cherry's flat hub rate */
 .ore-hud .hv-pill-cherry { color: #fda4af; border-color: rgba(225, 29, 72, .6); background: rgba(225, 29, 72, .12); }
 .ore-hud .hv-pill-cherry::before { content: "🍒"; margin-right: 4px; }
-.ore-hud .hv-coll dd { display: flex; flex-direction: column; gap: 1px; }
+/* The collateral fee is a sum in steps, too long for one cell of three: it takes the whole row, under the figures. */
+.ore-hud .hv-strip3 .hv-coll { grid-column: 1 / -1; order: 9; min-width: 0; }
+.ore-hud .hv-coll dd { display: flex; flex-wrap: wrap; gap: .15rem 1rem; white-space: normal; }
+.ore-hud .hv-coll dd span { white-space: nowrap; }
 .ore-hud .hv-coll dd span:last-child { font-weight: 600; }
 .ore-hud .hv-struck { text-decoration: line-through; opacity: .55; }
 /* Quote kinds: Courier, Bulk, Items on one row; Old job set apart at the end */
