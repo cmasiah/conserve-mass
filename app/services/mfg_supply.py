@@ -812,6 +812,9 @@ def coverage(db: Session, steps) -> list[dict]:
                   "short_runs": 0 if status in ("original", "covered") else sum(uncovered),
                   "short_jobs": 0 if status in ("original", "covered") else len(uncovered),
                   "best_me": best.material_efficiency if best else None,
+                  # the jobs (runs each) no owned copy can run, whatever the status: with an
+                  # original in hand these are the copies to make first (see science_plan)
+                  "uncovered": [] if d["bpo_planned"] else list(uncovered),
                   "best_te": best.time_efficiency if best else None, "status": status,
                   "me_low": bool(best) and best.material_efficiency < d["me"]})
         out.append(d)

@@ -50,6 +50,11 @@
 .ore-hud .bw-paste { width: 100%; min-height: 4.2rem; resize: vertical; font-family: "JetBrains Mono", monospace; font-size: .8rem; }
 @media (max-width: 900px) { .ore-hud .bw-pj-paste { grid-template-columns: 1fr; } .ore-hud .bw-pj-h { width: auto; max-width: 14rem; } }
 
+/* Copies and invention to run first: its own block on the Blueprints step. */
+.ore-hud .bw-science { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.ore-hud .bw-science .pl-th { gap: .6rem; margin-bottom: .6rem; }
+.ore-hud .bw-science .pl-th h3 { margin: 0 auto 0 0; font-size: .95rem; color: var(--bone); }
+
 /* Blueprints already covered: a green bar across the panel with chevrons in the middle. It
    says how many there are; opening it drops the table down, row by row. */
 .ore-hud .bw-have { margin-top: .9rem; interpolate-size: allow-keywords; }

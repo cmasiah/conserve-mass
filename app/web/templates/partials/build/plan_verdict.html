@@ -32,7 +32,9 @@
     <span class="k-l">Still to buy</span><span class="k-v">{{ res.material_cost | isk }}</span>
     <span class="k-m"><i class="hv-pill">{{ made_n }} to make</i><i class="hv-pill">{{ jobs_n }} jobs</i>{% if res.fountain_bought %}<a class="hv-pill hv-pill-ok" href="/industry/planner#pl-gate" data-tip="{{ res.fountain_bought | length }} item{{ 's' if res.fountain_bought | length != 1 }} bought in the Fountain market, where all of it is listed for less">Fountain saves {{ fountain_saves | isk }}</a>{% endif %}{% if res.highsec_reactions %}<i class="hv-pill hv-pill-front" data-tip="Reactions can't run in high security space: {{ res.highsec_reactions | join(', ') }}">Highsec reactions</i>{% endif %}</span></div>
   {% if slots is defined and slots and slots.total_seconds %}
-  <div class="ore-kpi" {{ tc('Finishes', [['Every job done in', slots.total_seconds | duration, 'if each wave goes in on time'], ['Jobs', jobs_n, '']]) }}>
-    <span class="k-l">Finishes in</span><span class="k-v">{{ slots.total_seconds | duration }}</span><span class="k-m"></span></div>
+  {#- Copies and invention run first, in science slots: the finish counts them. -#}
+  {% set sci_s = (science.seconds if science is defined and science and science.rows else 0) %}
+  <div class="ore-kpi" {{ tc('Finishes', ([['Copies and invention first', sci_s | duration, (science.rows | length) ~ ' to run in science slots']] if sci_s else []) + [['Every job done in', slots.total_seconds | duration, 'if each wave goes in on time'], ['Jobs', jobs_n, '']]) }}>
+    <span class="k-l">Finishes in</span><span class="k-v">{{ (slots.total_seconds + sci_s) | duration }}</span><span class="k-m">{% if sci_s %}<a class="hv-pill hv-pill-front" href="/industry/build/blueprints#bw-science">{{ sci_s | duration }} copies first</a>{% endif %}</span></div>
   {% endif %}
 </div>
