@@ -674,7 +674,7 @@ def part_groups(db: Session) -> list[dict]:
              "low": sum(1 for p in items if p["low"])} for c, items in by.items()]
 
 
-REPORT_SHORT = {"Force Auxiliaries": "FAX", "Dreadnoughts": "Dreads"}      # class names as the corp says them
+REPORT_SHORT = {"Force Auxiliaries": "FAX", "Dreadnoughts": "Dreads", COMPONENTS: "Components"}      # class names as the corp says them
 
 
 def report(db: Session, marked: bool = False) -> str:
@@ -696,13 +696,15 @@ def report(db: Session, marked: bool = False) -> str:
             continue
         lvl = "out" if p["have"] == 0 else {3: "crit", 2: "warn", 1: "head"}.get(p["band"])
         if lvl:
-            levels[lvl].append((p["name"].replace(" Blueprint", ""), p["category"], p["have"]))
-    heads = {"out": "⚫ **OUT**", "crit": f"🔴 **LOW** — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
-             "warn": f"🟠 **WARN** — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
-             "head": f"🟡 **ATTENTION** — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
+            levels[lvl].append((p["name"].replace(" Blueprint", ""), REPORT_SHORT.get(p["category"], p["category"]), p["have"]))
+    # Each level is a small header: Discord then spaces the levels evenly by itself, where a blank
+    # line after a bullet list leaves a wide gap. (A black circle can't be seen on Discord's dark page.)
+    heads = {"out": "### 🔴 OUT", "crit": f"### 🟠 LOW — parts ≤ {th['parts'][2]}, hulls ≤ {th['hulls'][2]}",
+             "warn": f"### 🟡 WARN — parts ≤ {th['parts'][1]}, hulls ≤ {th['hulls'][1]}",
+             "head": f"### 🔵 ATTENTION — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
     words = {"out": "out", "crit": "low", "warn": "warn", "head": "attention"}
     lines = [f"## Cherry Orchard stock report — {utcnow():%Y-%m-%d %H:%M} UTC",
-             "### " + " · ".join(f"{len(levels[k])} {words[k]}" for k in words), ""]
+             "### " + " · ".join(f"{len(levels[k])} {words[k]}" for k in words)]
     for key in ("out", "crit", "warn", "head"):
         items = sorted(levels[key], key=lambda x: (x[1], x[2], x[0].lower()))
         if not items:
@@ -714,16 +716,14 @@ def report(db: Session, marked: bool = False) -> str:
         for cat, names in by.items():
             lines.append(f"__**{cat}:**__")
             lines.extend(f"* {n}" for n in names)
-        lines.append("")
     if marked:
         from app.services import orchard
         off = orchard.marked(db)
         mark_names = {m["type_id"]: m for m in orchard.mark_log(db) if m["unavailable"]}
         if off:
-            lines.append(f"⛔ **MARKED UNAVAILABLE** ({len(off)})")
+            lines.append(f"### ⛔ MARKED UNAVAILABLE ({len(off)})")
             for tid, m in sorted(off.items(), key=lambda kv: kv[1].at):
                 lines.append(f"* {mark_names.get(tid, {}).get('name') or tid} — {m.by_name or '?'}, {m.at:%Y-%m-%d}")
-            lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 
