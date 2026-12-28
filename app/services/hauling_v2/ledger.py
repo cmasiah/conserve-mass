@@ -94,7 +94,25 @@ def freeze(db: Session, limit: int = 25, s: pricing.Settings | None = None) -> i
         wrote += 1
     if skipped:
         jump._set_json(db, SKIP_KEY, sorted(skip))
-    return wrote
+    return wrote + true_up(db)
+
+
+def true_up(db: Session) -> int:
+    """A job's row was written when it was delivered, at the reward agreed. The return contract
+    can be accepted later, and for less (a discount when the goods went back): the row follows
+    what was really paid. Returns how many rows changed."""
+    changed = 0
+    for row in db.scalars(select(HaulPriceSnapshot).where(HaulPriceSnapshot.source == "job", HaulPriceSnapshot.job_id.is_not(None))):
+        job = db.get(BulkJob, row.job_id)
+        if job is None or job.paid_isk is None or abs((row.price or 0.0) - job.earned_isk) < 0.5:
+            continue
+        data = json.loads(row.data or "{}")
+        data["paid"] = job.earned_isk
+        row.price, row.data = job.earned_isk, json.dumps(data)
+        changed += 1
+    if changed:
+        db.flush()
+    return changed
 
 
 def rows(db: Session, days: int = 30) -> list[dict]:

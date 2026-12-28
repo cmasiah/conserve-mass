@@ -905,3 +905,7 @@ a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinit
 .sec-tabs a:first-child { border-left: 0; }
 .sec-tabs a:hover { color: #f59e0b; }
 .sec-tabs a[aria-current="page"] { background: #f59e0b; color: #0b0c0e; border-bottom-color: transparent; }
+/* A tab's words are bone, amber on hover and dark on the lit one, whatever a page does to its links. */
+.sec-tabs a, .ore-hud .ore-seg-b { color: #e4e4e7 !important; }
+.sec-tabs a:hover, .ore-hud .ore-seg-b:hover { color: #f59e0b !important; }
+.sec-tabs a[aria-current="page"], .ore-hud .ore-seg-b[aria-pressed="true"] { color: #0b0c0e !important; }

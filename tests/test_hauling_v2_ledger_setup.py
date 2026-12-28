@@ -2,6 +2,8 @@
 (customers and groups, quote blocks, fleet, pricing, competitor quotes, map lists)."""
 import json
 import re
+
+import pytest
 from pathlib import Path
 
 
@@ -52,6 +54,20 @@ def test_finished_work_is_frozen_once_with_what_was_paid_and_the_three_prices(ce
     competitors.add(db, "A", "C-N4OD", 99 * M)
     db.commit()
     assert ledger.freeze(db) == 0 and db.get(HaulPriceSnapshot, one.id).competitor == quote.competitor
+    # ...but what was paid is a fact, not a price: the return went back at a discount and was
+    # accepted for 100M, so the job earned 100M and its row follows (it said 120M, the reward agreed).
+    from app.models import BulkReturn
+    db.add(BulkReturn(contract_id=880001, job_id=job.id, how="manual", type="item_exchange", status="outstanding", price_isk=100 * M))
+    db.commit()
+    db.refresh(job)
+    assert job.paid_isk is None and job.earned_isk == 120 * M and ledger.freeze(db) == 0        # not accepted yet
+    db.get(BulkReturn, 880001).status = "finished"
+    db.commit()
+    db.refresh(job)
+    assert job.paid_isk == 100 * M and job.earned_isk == 100 * M
+    assert ledger.freeze(db) == 1 and ledger.freeze(db) == 0
+    db.refresh(bulk)
+    assert bulk.price == 100 * M and json.loads(bulk.data)["paid"] == 100 * M
 
 
 def test_the_ledger_page_lists_jobs_and_quotes_with_totals_for_the_period(client, center):  # noqa: F811
@@ -722,3 +738,27 @@ def test_the_output_station_saves_by_any_part_of_its_name(client, center):  # no
     assert pricing.load_settings(db).reprocess_station == ""
     shown = {f["name"]: f["value"] for g in setup.pricing_form(pricing.load_settings(db))["groups"] for f in g["fields"]}
     assert shown["reprocess_station"] == ""
+
+
+def test_a_customers_personal_and_corp_contracts_are_one_row():
+    """An alt corp, and its pilots contracting personally, are one customer on the Customers
+    page; the Ledger listed each sender apart (seven rows for four clients). Rows of the same
+    customer add up into one, named for it, and a job still finds its row."""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.services.hauling_v2 import records
+    g1, g2 = SimpleNamespace(id=1, name="Ore Diggers"), SimpleNamespace(id=2, name=None)
+
+    def row(rid, name, kind, group, earned, jobs, last, via=()):
+        return {**records.BLANK, "id": rid, "name": name, "kind": kind, "group": group, "earned": earned, "jobs": jobs, "priced": jobs,
+                "profit": earned / 2, "fuel": earned / 2, "last": datetime(2026, 12, last, tzinfo=timezone.utc), "via_names": list(via),
+                "corp": "Some Corp", "corp_id": 9, "customer": None, "margin": 0.5}
+    found = [row(11, "Main Pilot", "char", g1, 100.0, 1, 3), row("corp-5", "Ore Diggers Inc", "corp", g1, 400.0, 4, 9, ["Alt Two"]),
+             row(12, "Alt One", "char", g1, 50.0, 2, 5), row(13, "Loner", "char", None, 70.0, 1, 1), row(14, "Solo Trader", "char", g2, 30.0, 1, 2)]
+    out = {r["id"]: r for r in records._one_per_client(found)}
+    assert set(out) == {"corp-5", 13, 14}                                   # five senders, three clients
+    one = out["corp-5"]
+    assert (one["name"], one["kind"], one["earned"], one["jobs"]) == ("Ore Diggers", "corp", 550.0, 7)
+    assert one["ids"] == [11, "corp-5", 12] and one["via_names"] == ["Alt One", "Alt Two", "Main Pilot"]
+    assert one["last"].day == 9 and one["margin"] == pytest.approx(0.5)
+    assert out[13]["ids"] == [13] and out[14]["name"] == "Solo Trader"

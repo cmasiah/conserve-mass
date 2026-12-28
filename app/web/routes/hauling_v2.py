@@ -600,7 +600,7 @@ def ledger_page(request: Request, days: int = 30, show: str = "jobs", db: Sessio
     people = records.rows(db)
     return render(request, "hauling_v2_ledger.html", rows=listed, totals=ledger.totals(found), days=days,
                   show=show, shows=LEDGER_SHOWS, people=people,
-                  names={p["id"]: p["name"] for p in people},
+                  names={i: p["name"] for p in people for i in p.get("ids", [p["id"]])},
                   open_customer=request.query_params.get("customer", ""),
                   periods=ledger.PERIODS, credit=ledger.credit(db), credit_by=_credit_summary(db), pct=_pct, page="ledger",
                   settings=pricing.load_settings(db))
