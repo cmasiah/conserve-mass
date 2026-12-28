@@ -264,6 +264,7 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     head = text.split("\n")
     assert head[0].startswith("## Cherry Orchard stock report") and head[1].startswith("### ") and " out · " in head[1] and " attention" in head[1]
     assert "### 🔴 OUT (" in text and "### 🟠 LOW — parts ≤" in text and "### 🔵 ATTENTION — parts ≤" in text and "\n\n" not in text
+    assert set(head[2]) == {"─"} and head[3].startswith("### 🔴 OUT")        # a rule between the headline and the levels
     assert "WARN" not in text and "0 warn" in head[1]             # a level with nothing in it is left out
     for old in ("OUTAGE", "CRITICAL", "WARNING", "HEADS UP", "🩷", "⚫", "Capital components", " hull\n", " hull (", "none left", "Dreadnoughts", "Force Auxiliaries", "MARKED"):
         assert old not in text, old
@@ -425,7 +426,7 @@ def test_only_blueprint_copy_contracts_count_with_history_and_returns(db, sde, f
     hist = [(h["name"], h["delta"], h["before"], h["after"]) for h in reversed(cc.history(db))]
     assert hist == [("Naglfar", -1, 3, 2), ("Naglfar", -1, 2, 1)]
     d = cc.detail(db, 2)
-    assert d["to"] == "Buyer Two" and d["went"] == "Accepted by" and d["items"] == [("Naglfar", 1)]
+    assert d["to"] == "Buyer Two" and d["went"] == "Accepted by" and [i[:2] for i in d["items"]] == [("Naglfar", 1)]
     assert cc.detail(db, 5) is None
     # the posted contract is cancelled: its copy comes back, logged in green
     routes[("GET", f"/characters/{ALDOIS}/contracts")][0] = {**_contract(1, "deleted", later), "assignee_id": 555}
@@ -925,3 +926,12 @@ def test_every_search_field_says_search_in_one_look():
     assert not bad, bad
     for css in ("static/app.css", "static/orchard/orchard.css"):
         assert 'input[placeholder="Search.."]::placeholder' in (root / css).read_text()
+
+
+def test_a_contracts_copies_show_as_one_line_per_blueprint():
+    """EVE lists every copy in a contract as its own item; the contract window adds them up."""
+    from types import SimpleNamespace as I
+    from app.services import cherry_contracts as cc
+    items = [I(type_id=5, quantity=1) for _ in range(30)] + [I(type_id=9, quantity=2), I(type_id=9, quantity=1)]
+    assert cc._merged(items, {5: "Capital Cargo Bay Blueprint", 9: "Armor Plates Blueprint"}) == [
+        (cc._nice("Armor Plates Blueprint"), 3, 9), (cc._nice("Capital Cargo Bay Blueprint"), 30, 5)]

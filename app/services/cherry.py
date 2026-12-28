@@ -704,7 +704,8 @@ def report(db: Session, marked: bool = False) -> str:
              "head": f"### 🔵 ATTENTION — parts ≤ {th['parts'][0]}, hulls ≤ {th['hulls'][0]}"}
     words = {"out": "out", "crit": "low", "warn": "warn", "head": "attention"}
     lines = [f"## Cherry Orchard stock report — {utcnow():%Y-%m-%d %H:%M} UTC",
-             "### " + " · ".join(f"{len(levels[k])} {words[k]}" for k in words)]
+             "### " + " · ".join(f"{len(levels[k])} {words[k]}" for k in words),
+             "─" * 24]                          # a rule under the headline, before the levels
     for key in ("out", "crit", "warn", "head"):
         items = sorted(levels[key], key=lambda x: (x[1], x[2], x[0].lower()))
         if not items:

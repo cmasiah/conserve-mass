@@ -336,7 +336,7 @@ def stock_contract(request: Request, contract_id: int, _m: OrchardMember = Depen
     d = cc.detail(db, contract_id)
     if d is None:
         return Response(status_code=404)
-    return _page(request, "cherry_contract.html", c=d, now=utcnow(), admin=False)
+    return _page(request, "cherry_contract.html", c=d, now=utcnow(), admin=False, moves=cc.history_by_contract(db, contract_id))
 
 
 @app.post("/stock/settings")

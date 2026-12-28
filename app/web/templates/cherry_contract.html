@@ -13,10 +13,8 @@
   <div class="ch-h-lines">{% for ln in h.lines %}<div class="ch-h-ln"><img src="/img/types/{{ ln.type_id }}/bpc?size=32" width="22" height="22" alt="" loading="lazy" decoding="async"><span class="ch-h-nm">{{ ln.name }}</span><b class="{{ 'ch-pos' if ln.delta > 0 else 'ch-neg' }}">{{ '+' if ln.delta > 0 else '−' }}{{ ln.delta | abs }}</b><span class="ch-h-st">{{ '{:,}'.format(ln.before) }} → {{ '{:,}'.format(ln.after) }}</span></div>{% endfor %}</div>
   {% endfor %}
   {% else %}
-  <table class="ore-t" data-nosort>
-    <thead><tr><th>Item</th><th class="num">Copies</th></tr></thead>
-    <tbody>{% for n, q in c['items'] %}<tr><td>{{ n }}</td><td class="num">{{ q }}</td></tr>{% endfor %}</tbody>
-  </table>
+  {#- No stock change on record for it (yet): what it holds, one line per blueprint. -#}
+  <div class="ch-h-lines">{% for n, q, tid in c['items'] %}<div class="ch-h-ln"><img src="/img/types/{{ tid }}/bpc?size=32" width="22" height="22" alt="" loading="lazy" decoding="async"><span class="ch-h-nm">{{ n }}</span><b class="{{ 'ch-neg' if c.counted else 'ch-dim' }}">{{ '−' if c.counted else '' }}{{ '{:,}'.format(q) }}</b><span class="ch-h-st"></span></div>{% endfor %}</div>
   {% endif %}
   <div class="ore-foot"><span>Contract {{ c.id }}</span><span>Price {{ '{:,.0f}'.format(c.price) }} ISK</span><span>Issued {{ c.issued | delta(now) }}</span>{% if c.accepted %}<span>Finished {{ c.accepted | delta(now) }}</span>{% endif %}{% if c.title %}<span>“{{ c.title }}”</span>{% endif %}</div>
   {% if admin is defined and not admin %}{% elif c.undone %}<form method="post" action="/cherry/contracts/{{ c.id }}/redo" class="dock-row"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-preset">Count it again</button><span class="small muted">Undone: its copies are back in the stock.</span></form>
