@@ -257,6 +257,25 @@ def test_counting_running_jobs_never_moves_another_builds_numbers(client, seeded
     assert figures(True)[2] == {PART: 5} and not figures(False)[2]
 
 
+def test_a_job_bigger_than_one_build_needs_carries_on_to_the_next(client, seeded, monkeypatch):
+    """Two committed builds needing twenty plates each, and one job of thirty: the older build
+    counts twenty of its runs, the newer one the other ten. Its fee is shared the same way."""
+    from app.services import planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "One"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})
+    _job(seeded, 801, PART, 30)
+    assert planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    one, two = planner.started(seeded)
+    assert one["seen"] == {"801": [PART, 20]} and two["seen"] == {"801": [PART, 10]}
+    assert planner.jobs_held(seeded) == {801: 30} and planner.jobs_held(seeded, two["id"]) == {801: 20}
+    assert not planner.observe(seeded)                           # nothing more to count
+
+
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
     for name in PAGES:
         f = APP / "templates" / name

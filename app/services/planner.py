@@ -591,7 +591,8 @@ def _uncount_cancelled(db: Session, everything: dict) -> bool:
 
 def observe(db: Session) -> bool:
     """Count newly installed jobs towards the started builds (every account's; oldest build
-    first; a job counts once per account). Jobs are remembered by id, so a delivered job stays
+    first; a job's runs count once per account, and a job bigger than one build needs carries on to
+    the next). Jobs are remembered by id, so a delivered job stays
     counted; a cancelled one stops counting. Runs with each jobs sync and when the Planner
     opens. True when something changed."""
     everything = _all(db)                 # a look first, with no lock: most of the time nothing has changed
@@ -614,7 +615,10 @@ def _count_jobs(db: Session, everything: dict) -> bool:
     jobs.sort(key=lambda j: _aware(j.start_date))
     changed = uncounted
     for builds in everything.values():
-        taken = {j for b in builds for j in b["seen"]}
+        used: dict[str, int] = {}                # runs of each job the builds have counted so far
+        for b in builds:
+            for k, (_t, runs) in b["seen"].items():
+                used[k] = used.get(k, 0) + int(runs)
         for b in builds:
             if b["done"]:
                 continue
@@ -622,14 +626,15 @@ def _count_jobs(db: Session, everything: dict) -> bool:
             have = installed(b)
             for j in jobs:
                 key, t = str(j.job_id), str(j.product_type_id)
-                if key in taken or t not in b["steps"] or _aware(j.start_date) < since:
+                if key in b["seen"] or t not in b["steps"] or _aware(j.start_date) < since:
                     continue
-                room = b["steps"][t]["runs"] - have.get(t, 0)
-                if room <= 0:
+                # A job bigger than the oldest build needs: the runs left over go to the next build.
+                take = min((j.runs or 0) - used.get(key, 0), b["steps"][t]["runs"] - have.get(t, 0))
+                if take <= 0:
                     continue
-                b["seen"][key] = [j.product_type_id, min(j.runs or 0, room)]
-                have[t] = have.get(t, 0) + min(j.runs or 0, room)
-                taken.add(key)
+                b["seen"][key] = [j.product_type_id, take]
+                have[t] = have.get(t, 0) + take
+                used[key] = used.get(key, 0) + take
                 changed = True
             if all(have.get(t, 0) >= d["runs"] for t, d in b["steps"].items()):
                 b["done"] = True
