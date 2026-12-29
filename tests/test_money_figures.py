@@ -1,4 +1,6 @@
 """Money figures: the real extra on each buy line, and contract sales in a build's actual profit."""
+import re
+
 import pytest
 
 from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
@@ -122,7 +124,6 @@ def test_a_hull_sold_by_contract_reaches_its_builds_actual_profit(client, seeded
     page = client.get("/industry/build/sell").text
     assert "Sold off the market" in page and "Hull Buyer" in page and "2 sales" in page
     assert 'value="3,100,000,000"' in page and "Two Naglfars · auto" in page
-    assert "Sold off the market" in client.get("/industry/planner").text                  # the old tab shows it too
 
     # Not a build's sale: it stops counting. Back to automatic: it counts again.
     sid = row.id
@@ -146,7 +147,10 @@ def test_a_hull_sold_by_contract_reaches_its_builds_actual_profit(client, seeded
     assert [x["id"] for x in builds] == [b["id"]] and builds[0].get("closed")
     assert acts[b["id"]]["sold_units"] == 2 and acts[b["id"]]["profit"] == pytest.approx(pl["profit"] + 0.05e9)
     page = client.get("/industry/build/sell").text
-    assert ">Profit</th>" in page and "By contract" in page and "Against the plan" in page
+    assert ">Profit</th>" in page and "Against plan" in page
+    # the hovers carry the figures: what was paid against what was planned, never a sentence
+    past = page.split('id="pl-past"')[1].split("</details>")[0].replace("&#34;", '"')
+    assert '["Contract", "' in past and '["Planned profit", "' in past and re.search(r'\["Job fees", "[^"]+", "(paid|planned)"\]', past)
 
     # A second build of the same hull: a later sale goes to it, since the first has none left.
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two more"})
@@ -220,7 +224,7 @@ def test_the_extra_changes_every_list_at_once_and_typed_amounts_can_be_reset(cli
         page = client.get("/industry/build/buy").text
         amount = int(re.search(rf'aria-label="Amount of {re.escape(name)} to buy"', page) and
                      re.search(rf'name="qty" value="([\d,]+)" inputmode="numeric" aria-label="Amount of {re.escape(name)} to buy"', page).group(1).replace(",", ""))
-        everything = re.search(r'data-copy="([^"]*)">Copy everything', page).group(1)
+        everything = re.search(r'data-copy="([^"]*)" [^>]*>Copy everything', page).group(1)
         exact = re.search(r'data-copy="([^"]*)" [^>]*>Copy exact', page).group(1)
         return page, amount, everything, exact
     page, amount, everything, exact = shown(0)
@@ -238,7 +242,9 @@ def test_the_extra_changes_every_list_at_once_and_typed_amounts_can_be_reset(cli
     # An amount typed by hand stays whatever the %, and says so; one click resets them all.
     client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": tid, "qty": "12345"})
     page, amount, everything, _exact = shown(0)
-    assert amount == 12345 and f"{name} 12345" in everything and "1 typed · reset" in page and "your own amount" in page
+    assert amount == 12345 and f"{name} 12345" in everything and "1 typed · reset" in page and "typed amount" in page
+    # the reset's hover is what it puts back: the typed amount → the worked-out one
+    assert re.search(rf'\["{name}", "12,345 (?:→|\\u2192) {mfg.buffered(need, 0, rule):,}", ""\]', page.replace("&#34;", '"'))
     client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "clear": "1"})
     page, amount, _e, _x = shown(0)
     assert amount == mfg.buffered(need, 0, rule) and "typed · reset" not in page
@@ -308,7 +314,7 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
 
     # A part that is also on the build list in its own right: Buy switches both, so both count.
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": GEL, "units": "400", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": GEL, "units": "2", "me": "0", "te": "0"})   # two runs: 400
     res, data = now()
     row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == GEL)
     assert row["units"] == 435                                                 # 35 for the plates and the 400 listed
@@ -447,7 +453,7 @@ def test_the_buy_step_lists_what_was_bought_by_contract_against_jita_buy(client,
     html = client.get("/industry/build/buy").text
     panel = html.split('id="bw-bought"')[1].split("</section>")[0]
     assert "Mineral Mate" in panel and "Two Naglfars" in panel and ">98%</i>" in panel
-    assert "Left over" in panel and f"{500:,}" in panel                     # more than the build planned to buy
+    assert '["Not counted", "500", ""]' in panel.replace("&#34;", '"')        # more than the build planned to buy
     assert "title=" not in panel and "<p" not in panel
     act = planner.actuals(seeded, [b])[b["id"]]
     assert act["bought_contract_units"] == want and act["bought_contract"] == pytest.approx(want * jbv * 0.98)
@@ -555,7 +561,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     assert not data["rows"] and "build_id" not in data and planner.parked(seeded) is None
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
     bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
     assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and 'name="to" value="%s"' % first["id"] in bar
 
@@ -590,7 +596,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
 
     # A plan set aside is never lost: not when Projects empties the list while it waits...
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]})            # 7 hulls set aside
     client.post("/industry/manufacturing/clear", data={"csrf": csrf})                          # New build, from the drawer
     seeded.expire_all()
@@ -602,7 +608,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     assert planner.parked(seeded)["rows"][0]["units"] == 7
     # ...and not when another plan is set aside on top of it: the older one is kept as a project
     client.post("/industry/manufacturing/clear", data={"csrf": csrf})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "9", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "9", "me": "0", "te": "0"})
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]})
     seeded.expire_all()
     from sqlalchemy import select
@@ -665,7 +671,7 @@ def test_items_added_to_a_committed_build_are_not_tracked_until_update(client, s
     seeded.commit()
     assert 'id="bw-untracked"' not in client.get("/industry/build/plan").text
 
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
     for step in ("plan", "buy", "build"):
         page = client.get(f"/industry/build/{step}").text
         note = page.split('id="bw-untracked"')[1].split("</div>")[0]
@@ -695,7 +701,7 @@ def test_items_added_to_a_committed_build_are_not_tracked_until_update(client, s
     assert 'id="bw-untracked"' not in page and "Not updated" not in page
 
     # a change that is dropped: the list goes back to what was committed
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
     assert "+1 × Naglfar" in client.get("/industry/build/plan").text
     client.post("/industry/planner/revert", data={"csrf": csrf})
     seeded.expire_all()
@@ -736,3 +742,66 @@ def test_a_delivered_jobs_output_counts_until_a_newer_hangar_read_has_it(client,
     seeded.get(JobHistory, 7001).closed_at = now - timedelta(hours=4)
     seeded.commit()
     assert runs() == need
+
+
+def test_update_and_discard_say_exactly_what_they_change(client, seeded, monkeypatch):
+    """The hover on Update build is the list of differences between the committed build and
+    the list on screen, as values (2 → 5, Build → Buy), and Discard's is the same turned
+    round. No sentence about what the button does in general."""
+    import re
+    from app.services import mfg, planner
+    from tests.test_manufacturing import HULL, PART, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
+    seeded.expire_all()
+    mine, data = planner.started(seeded)[0], mfg.project_data(mfg.draft(seeded))
+    rows = planner.changes(seeded, mine["list"], data)
+    assert rows == [["Naglfar", "2 → 5", "+3"], ["Capital Armor Plates", "Build → Buy", ""]]
+    assert planner.changes(seeded, data, mine["list"]) == [["Naglfar", "5 → 2", "−3"], ["Capital Armor Plates", "Buy → Build", ""]]
+    assert planner.changes(seeded, data, data) == [] and planner.changes(seeded, {}, {}) == []
+    # choices for the whole list are named too, and anything a list may hold later still gets a row
+    other = {**data, "use_jobs": False, "stock_mode": "pasted", "stock_manual": "Tritanium 5", "slot_off": [1], "something_new": 3}
+    got = {r[0]: r[1] for r in planner.changes(seeded, data, other)}
+    assert got["Running jobs"] == "Counted → Left out" and got["Stock counted"] == "Watched places → Pasted list only"
+    assert got["Pasted list"] == "0 → 1" and got["Something new"] == "changed" and "In → Left out" in got.values()
+
+    page = client.get("/industry/build/plan").text
+    note = page.split('id="bw-untracked"')[1].split("</div>")[0]
+    assert "+3 × Naglfar" in note and "Capital Armor Plates · Build → Buy" in note
+    assert 'data-tip-head="Update Hulls"' in note and 'data-tip-head="Back to Hulls"' in note
+    assert re.search(r'Naglfar(&#34;|"), ?(&#34;|")2 (→|\\u2192) 5(&#34;|"), ?(&#34;|")\+3', note)          # Update: what it takes
+    assert re.search(r'Naglfar(&#34;|"), ?(&#34;|")5 (→|\\u2192) 2', note)                                     # Discard: what comes back
+    for old in ("the list as it is now", "installed so far", "everything counted so far", "goes back"):
+        assert old not in page
+    bar = page.split('id="bw-builds"')[1].split("</div>")[0]
+    assert "Not updated" in bar and re.search(r'Not updated(&#34;|"), ?2, ?(&#34;|")changes', bar)                # the chip: how many
+
+
+def test_build_hovers_carry_figures_never_an_explanation(client, seeded, monkeypatch):
+    """What a hover on the Build steps holds is this build's own figures: what Commit would
+    take, how far a committed build is, which builds still have units to sell. The sentences
+    that used to say what a button is for are gone (tests/test_hover_law.py holds the rule)."""
+    import re
+    from tests.test_manufacturing import _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    q = lambda page: page.replace("&#34;", '"')
+
+    plan = q(client.get("/industry/build/plan").text)
+    commit = plan.split('id="bw-start"')[1].split("</section>")[0]
+    assert 'data-tip-head="Commit build"' in commit and '["Products", 1, ""]' in commit
+    assert re.search(r'\["Jobs", \d+, "tracked"\], \["Still to buy", "[^"]+", "tracked"\]', commit)
+
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    build = q(client.get("/industry/build/build").text)
+    pill = build.split('id="bw-start"')[1].split("</section>")[0]
+    assert re.search(r'data-tip-head="Hulls" data-tip-rows=\'\[\["Runs installed", "0 of \d+", "0%"\], \["Job fees paid", ', pill)
+
+    sell = q(client.get("/industry/build/sell").text)
+    sold = sell.split('id="bw-sold"')[1].split("</section>")[0]
+    assert '>None seen</i>' in sold and 'data-tip-head="Unsold" data-tip-rows=\'[["Hulls", "2", "of 2 unsold"]]\'>Add a sale</button>' in sold
+    for old in ("a sale the app never saw", "older than a week", "a character that is not linked", "the oldest build",
+                "it is tracked", "is held from other builds", "for the receipts", "never read on its own"):
+        assert old not in plan + build + sell, old
+

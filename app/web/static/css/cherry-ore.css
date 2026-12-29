@@ -571,3 +571,6 @@
 .ore-hud .ch-hq-l .ch-req-n.ch-neg { color: var(--red); } .ore-hud .ch-hq-l .ch-req-n.ch-pos { color: var(--green); }
 .ore-hud .ch-dlg-hist .ch-hq-t td.ch-when { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: .88rem; }
 .ore-hud .ch-rep-opt { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; cursor: pointer; }
+.ore-hud .ch-rep-pick { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: 0 0 .6rem; }
+.ore-hud .ch-rep-pick button:disabled { opacity: .35; cursor: default; }
+.ore-hud .ch-rep-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 .3rem; }

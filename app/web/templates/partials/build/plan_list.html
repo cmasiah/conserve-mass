@@ -1,12 +1,9 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/planner_list.html" import add_form, build_list with context %}
-{% set L = ladder %}{% set sc = stock_choice %}
-{% set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length %}
-{% set jobs_on = data.get('use_jobs', True) %}
 {#- The build list: folded away once there is a plan, one click to change it. -#}
 <details class="ore-panel pn-fold" id="pn-list">
   <summary><b>Build list</b>
-    <span class="pn-chips">{% for tid, n in units.items() %}<i class="hv-pill">{{ '{:,}'.format(n) }} × {{ names.get(tid, tid) }}</i>{% endfor %}</span>
+    <span class="pn-prods">{% for tid, n in units.items() %}<span class="pn-prod"><img class="ore-ic" src="/img/types/{{ tid }}/icon?size=64" width="28" height="28" alt="" loading="lazy" data-img-broken="hide"><b class="num">{{ '{:,}'.format(n) }}</b><i>×</i><em>{{ names.get(tid, tid) }}</em></span>{% endfor %}</span>
     <span class="pn-hint">Add or change</span></summary>
   <div class="pn-fold-b">
     {{ add_form() }}

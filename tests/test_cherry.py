@@ -274,6 +274,34 @@ def test_report_lists_outages_critical_warning_and_heads_up(db, sde):
     assert "None" not in text
 
 
+def test_the_report_is_built_from_the_levels_switched_on_with_muted_items_on_request(db, sde, client):
+    """The report pop-up builds its text from pieces: any level can be left out, muted items can
+    be added (tagged), and the counts line follows what is in."""
+    from app.services import cherry
+    _fill(db, "Box", "Ladar-FTL Interlink Communicator\t35\nR-O Trigger Neurolink Conduit\t5\nNaglfar Blueprint\t1")
+    trigger = next(p for p in cherry.parts(db) if p["name"].startswith("R-O Trigger"))
+    full = cherry.report(db)
+    only = cherry.report(db, levels={"out", "head"})
+    assert "🟠 LOW" in full and "🟠 LOW" not in only and "🔵 ATTENTION" in only
+    assert only.split("\n")[1] == "### 1 out · 1 attention"                    # the headline counts only what is in
+    cherry.mute_item(db, trigger["type_id"])
+    db.commit()
+    quiet, loud = cherry.report(db), cherry.report(db, muted=True)
+    assert "R-O Trigger" not in quiet and "* R-O Trigger Neurolink Conduit (5) (muted)" in loud
+    assert quiet.split("\n")[1].startswith("### 1 out · 1 low") and loud.split("\n")[1].startswith("### 1 out · 2 low")
+    # the pieces the page builds from: each level both ways, and the page puts them together the same
+    parts = client.get("/cherry/report.json").json()
+    low = next(lv for lv in parts["levels"] if lv["key"] == "crit")
+    assert [lv["label"] for lv in parts["levels"]] == ["OUT", "LOW", "WARN", "ATTENTION"]
+    assert (low["n"], low["n_muted"]) == (1, 1) and "(muted)" in low["text_muted"] and "(muted)" not in low["text"]
+    assert parts["marked"] == {"n": 0, "text": ""}
+    body = "\n".join([parts["title"], "### " + " · ".join(f"{lv['n']} {lv['word']}" for lv in parts["levels"]), parts["rule"]]
+                     + [lv["text"] for lv in parts["levels"] if lv["text"]]) + "\n"
+    assert body.split("\n")[1:] == quiet.split("\n")[1:]
+    page = client.get("/cherry").text
+    assert 'id="rep-pick"' in page and "report.json" in page and 'id="rep-marked"' not in page
+
+
 def test_part_copies_come_off_stock_and_a_bpc_note_forces_copies(db, sde):
     from datetime import datetime, timedelta, timezone
     from app.models import CherryContract, CherryContractItem

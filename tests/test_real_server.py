@@ -17,7 +17,7 @@ from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
 from tests.test_manufacturing import _as_logged_in_pilot   # noqa: F401  (pages run as the test pilot)
 
 PAGES = ["/", "/industry/build/plan", "/industry/build/buy", "/industry/build/build", "/industry/build/sell",
-         "/hauling-v2", "/contracts", "/industry/assets", "/industry/manufacturing", "/cherry", "/characters",
+         "/hauling-v2", "/contracts", "/industry/assets", "/industry/build/haul", "/cherry", "/characters",
          "/industry/slots", "/wallet", "/system", "/jump", "/industry/planner/reactions"]
 
 

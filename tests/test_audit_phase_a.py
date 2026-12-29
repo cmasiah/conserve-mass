@@ -1,4 +1,6 @@
 """Audit phase A (security and wrong numbers): what was fixed stays fixed."""
+import re
+
 import pytest
 
 from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
@@ -159,7 +161,7 @@ def test_a_cancelled_job_stops_counting_towards_a_started_build(client, seeded, 
     a = planner.actuals(seeded, [b])[b["id"]]
     assert (a["jobs"], a["cancelled"]) == (2, 1) and a["fees"] == pytest.approx(900_000 + 50_000 + 4_000_000)
     assert seeded.scalar(select(JobHistory.build_id).where(JobHistory.job_id == 503)) == b["id"]     # the fee stays with the build
-    assert "Cancelled in game" in client.get("/industry/planner").text
+    assert "Cancelled in game" in client.get("/industry/build/build").text
     assert not planner.observe(seeded)                              # and nothing moves a second time
 
     # The list had only come back short: the job is there again, and counts again.
@@ -217,7 +219,6 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     assert "1 material with no price" in client.get("/").text                             # Home's "Needs you" list
     prices_page = client.get("/industry/build/prices").text
     assert "1 with no price" in prices_page and "Counted as 0" in prices_page
-    assert "1 material with no price" in client.get("/industry/manufacturing").text      # never "set a sale price"
 
     s = mfg.settings(seeded)
     mfg.save_settings(seeded, {"fixed_buy": {**(s.get("fixed_buy") or {}), f"t{GAS}": 60.0}})
@@ -242,13 +243,13 @@ def test_the_build_page_says_how_old_its_prices_are(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
     fresh = client.get("/industry/build/buy").text
     assert " old</a>" not in fresh                       # every price in use was read this hour: no warning
-    assert '"Prices", "' in fresh.replace("&#34;", '"') and "the oldest Jita price used" in fresh      # the age is on the hover
+    assert re.search(r'\["Oldest price", "\d+m old", "Jita"\]', fresh.replace("&#34;", '"'))       # the age is on the hover, as a figure
     seeded.get(MarketPrice, TRIT).updated_at = utcnow() - timedelta(days=3, hours=2)
     seeded.commit()
     mfg.clear_caches()
     for step in ("plan", "buy", "sell"):
         page = client.get(f"/industry/build/{step}").text
-        assert "prices 3d old" in page and "Oldest Jita price" in page and "3d 2h ago" in page, step
+        assert "prices 3d old" in page and "Oldest price" in page and "3d 2h ago" in page, step
     seeded.get(MarketPrice, TRIT).updated_at = utcnow() - timedelta(hours=5)
     seeded.commit()
     mfg.clear_caches()

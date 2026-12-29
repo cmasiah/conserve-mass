@@ -1,7 +1,7 @@
-// Industry › Planner › Plan: the tree you work from. Every item is one tile; a click opens
+// Industry › Build › Plan: the tree you work from. Every item is one tile; a click opens
 // what it takes, in place; a right-click (or its dots) changes it with the app's own
-// choices. The model comes from the page (#pn-model); every change posts to the same
-// routes the Manufacturing page uses and the page is read again.
+// choices. The model comes from the page (#pn-model); every change posts a form and the
+// page is read again.
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const root = $('.ore-hud.plan');
@@ -11,19 +11,12 @@
     set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* private mode */ } },
   };
 
-  // ---- folded panels remember being open; a pop-up closes on Esc or a click outside
+  // ---- the folded build list remembers being open
   const list = $('#pn-list');
   if (list) {
     if (mem.get('pn-list', false)) list.open = true;
     list.addEventListener('toggle', () => mem.set('pn-list', list.open));
   }
-  const pop = $('#pn-stock-pop');
-  if (pop) {
-    if (mem.get('pn-stock', false)) { pop.open = true; mem.set('pn-stock', false); }
-    pop.addEventListener('submit', () => mem.set('pn-stock', true), true);
-    document.addEventListener('click', e => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
-  }
-
   const src = $('#pn-model'), tree = $('#pn-tree');
   if (!src || !tree) return;
   const M = JSON.parse(src.textContent), T = M.tiles, finals = M.finals;
@@ -66,7 +59,7 @@
   // ---- what a tile says
   // The amount still short is for the whole build, so it is only printed beside a whole-build
   // amount; beside one product's part of an item the tile says what is left to do in words.
-  // What a tile says comes from the model (planner.says), the same for the Build tab's tree.
+  // What a tile says comes from the model (planner.says).
   const state = (t, whole) => [t.state, whole ? t.says : t.says_part];
   const isSet = t => !!(t.set_buy || t.picked || t.moved || (t.own && !t.fixed));
   const covered = t => t.covered || 0;
@@ -112,21 +105,28 @@
     return out.join('');
   }
 
-  // A row of tiles; an open tile's panel sits under the line the tile is on.
+  // A row of tiles; an open tile's panel sits under the line the tile is on. Which line that
+  // is can only be told once everything around it is on the page (a column narrows when the
+  // next one is added beside it), so open panels wait in a queue until the tree is laid out.
+  const waiting = [];
   function row(host, items, base, f, animate) {
     host.classList.add('pn-row');
     const els = items.map(([key, qty]) => host.appendChild(tile(key, base + '/' + key, qty)));
     requestAnimationFrame(() => els.forEach(fitName));
-    for (const el of els) if (st.open.has(el.dataset.path)) sub(host, el, f, animate === el.dataset.path);
+    for (const el of els) if (st.open.has(el.dataset.path)) waiting.push([host, el, f, animate === el.dataset.path]);
   }
+  function settle() { while (waiting.length) sub(...waiting.shift()); }
   function sub(host, el, f, animate) {
     const t = T[el.dataset.key], path = el.dataset.path;
     const mates = [...host.children].filter(x => x.classList.contains('pn-tile') && x.offsetTop === el.offsetTop);
     const box = document.createElement('div');
     box.className = 'pn-sub' + (animate ? ' is-in' : ''); box.dataset.of = path;
-    box.innerHTML = `<div class="pn-sub-i"><div class="pn-sub-b"><div class="pn-sub-h"><b>${esc(t.name)}</b><button type="button" class="ore-chip pn-sub-x" data-change>Change</button>
+    box.innerHTML = `<div class="pn-sub-i"><div class="pn-sub-b"><div class="pn-sub-h"><img class="ore-ic" src="/img/types/${t.id}/icon?size=64" width="22" height="22" alt="" loading="lazy" data-img-broken="hide"><b>${esc(t.name)}</b>
+      <button type="button" class="ore-chip pn-sub-x" data-change>Change</button><button type="button" class="ore-chip dim pn-sub-c" data-close aria-label="Close ${esc(t.name)}">Close</button>
       <span class="pn-facts">${facts(t)}</span></div><div data-kids></div></div></div>`;
     mates[mates.length - 1].after(box);
+    // a notch on the panel's top edge, under the tile it belongs to
+    box.style.setProperty('--at', (el.offsetLeft + el.offsetWidth / 2 - box.offsetLeft) + 'px');
     const kids = $('[data-kids]', box);
     if (t.ins.length) {
       // what this item takes of each input; with one product picked, that product's part of it
@@ -140,6 +140,11 @@
   function draw(animate) {
     closeMenu();
     tree.textContent = '';
+    waiting.length = 0;
+    paint(animate);
+    settle();
+  }
+  function paint(animate) {
     for (const b of document.querySelectorAll('#pn-view [data-view]')) b.setAttribute('aria-pressed', b.dataset.view === st.view ? 'true' : 'false');
     $('#pn-view').hidden = finals.length < 2;
     const column = (f, keys, one) => {
@@ -203,7 +208,7 @@
     }
     if (el.classList.contains('is-whole')) return;
     // a product among the others: a click shows it alone, with everything it takes
-    if (el.classList.contains('k-final')) { st.view = 'one'; st.which = el.dataset.key; save(); draw(false); return; }
+    if (el.classList.contains('k-final')) { st.view = 'one'; st.which = el.dataset.key; st.open.clear(); save(); draw(false); return; }
     if (st.open.has(path)) {
       for (const p of [...st.open]) if (p === path || p.startsWith(path + '/')) st.open.delete(p);
       save();
@@ -215,6 +220,7 @@
     st.open.add(path); save();
     el.classList.add('is-open'); el.setAttribute('aria-expanded', 'true');
     sub(el.parentElement, el, el.closest('.pn-one') ? st.which : null, true);
+    settle();
   }
 
   // ---- the change menu: the app's own choices, one click each
@@ -261,8 +267,8 @@
         h += opt('Automatic', !t.own && !t.fixed, [step, { source: 'auto' }], t.own ? '' : t.src, t.home_auto ? 'pos' : '');
         h += fly('Other', t.own && !t.fixed, t.own ? src : '', prices(t.own));
       }
-      if (t.fixed) h += `<div class="pn-menu-n">Fixed buy price ${isk(t.price)} is used. Change it under Prices.</div>`;
-      else if (t.never) h += '<div class="pn-menu-n">On your Never build list.</div>';
+      if (t.fixed) h += `<a class="pn-menu-n" href="/industry/build/prices">Fixed buy price · ${isk(t.price)}</a>`;
+      else if (t.never) h += '<a class="pn-menu-n" href="/industry/build/settings#st-buying">Never build list</a>';
     }
     if (t.kind === 'final') {
       h += '<div class="pn-menu-l">Sold by</div>';
@@ -345,7 +351,12 @@
 
   // ---- events
   tree.addEventListener('click', e => {
-    const dots = e.target.closest('.pn-dots'), change = e.target.closest('[data-change]');
+    const dots = e.target.closest('.pn-dots'), change = e.target.closest('[data-change]'), shut = e.target.closest('[data-close]');
+    if (shut) {
+      const of = shut.closest('.pn-sub').dataset.of, el = [...tree.querySelectorAll('.pn-tile')].find(x => x.dataset.path === of);
+      if (el) { toggle(el); el.focus({ preventScroll: true }); }
+      e.stopPropagation(); return;
+    }
     if (dots) { const r = dots.getBoundingClientRect(); openMenu(dots.closest('.pn-tile'), r.left, r.bottom + 4); e.stopPropagation(); return; }
     if (change) {
       const of = change.closest('.pn-sub').dataset.of, el = [...tree.querySelectorAll('.pn-tile')].find(x => x.dataset.path === of);
@@ -377,13 +388,12 @@
     }
     if (b) { send(b); return; }
     const v = e.target.closest('#pn-view [data-view]');
-    if (v) { st.view = v.dataset.view; save(); draw(false); }
+    if (v && v.dataset.view !== st.view) { st.view = v.dataset.view; st.open.clear(); save(); draw(false); }   // the other view starts with nothing open
   });
   document.addEventListener('click', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.pn-dots, [data-change]')) closeMenu(); });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (menu) { const p = menu.dataset.path; closeMenu(); const el = [...tree.querySelectorAll('.pn-tile')].find(x => x.dataset.path === p); if (el) el.focus(); }
-    else if (pop && pop.open) pop.open = false;
   });
   let timer = 0, width = innerWidth;
   addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => { if (innerWidth !== width) { width = innerWidth; draw(false); } }, 150); });

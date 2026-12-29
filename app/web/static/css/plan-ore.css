@@ -10,7 +10,14 @@
 .ore-hud .pn-fold > summary::-webkit-details-marker { display: none; }
 .ore-hud .pn-fold > summary b { font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); white-space: nowrap; }
 .ore-hud .pn-fold > summary:hover .pn-hint { color: var(--amber); }
-.ore-hud .pn-chips { display: flex; flex-wrap: wrap; gap: .3rem; min-width: 0; }
+/* What is being built, on the folded list: its icon, how many (amber) and its name (green), sized to be read first */
+.ore-hud .pn-prods { display: flex; flex-wrap: wrap; gap: .45rem; min-width: 0; }
+.ore-hud .pn-prod { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .7rem .2rem .3rem; border: 1px solid rgba(16, 185, 129, .45); border-radius: 2px;
+  background: rgba(16, 185, 129, .07); white-space: nowrap; }
+.ore-hud .pn-prod img { width: 28px; height: 28px; border-radius: 2px; }
+.ore-hud .pn-fold > summary .pn-prod b { color: var(--amber); font: 700 1.05rem "JetBrains Mono", monospace; letter-spacing: 0; }
+.ore-hud .pn-prod i { color: var(--steel); font-style: normal; }
+.ore-hud .pn-prod em { color: var(--green); font: 700 1.02rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .07em; text-transform: uppercase; }
 .ore-hud .pn-hint { margin-left: auto; color: var(--steel); font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .ore-hud .pn-hint::after { content: " ▸"; }
 .ore-hud .pn-fold[open] .pn-hint::after { content: " ▾"; }
@@ -19,21 +26,8 @@
 .ore-hud .pn-fold-b .pl-list { margin: .9rem 0 0; padding: 0; border: 0; background: none; overflow-x: auto; }
 
 /* Stock line and its pop-up */
-.ore-hud .pn-stock { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; padding: .6rem 1.1rem; overflow: visible; }   /* its pop-up hangs below the panel */
-.ore-hud .pn-stock > b { font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
-.ore-hud .pn-stock-now { display: flex; flex-wrap: wrap; gap: .3rem; }
-.ore-hud .pn-pop { position: relative; margin-left: auto; }
-.ore-hud .pn-pop > summary { list-style: none; cursor: pointer; }
-.ore-hud .pn-pop > summary::-webkit-details-marker { display: none; }
-.ore-hud .pn-pop-b { position: absolute; right: 0; top: calc(100% + 6px); z-index: 45; display: flex; flex-direction: column; gap: .45rem; width: 19rem; margin: 0; padding: .8rem .9rem;
-  background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 10px 28px rgba(0, 0, 0, .55); }
-.ore-hud .pn-pop-l { margin-top: .3rem; color: var(--steel); font: 600 .74rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
-.ore-hud .pn-pop-l:first-of-type { margin-top: 0; }
-.ore-hud .pn-pop-b .ore-check { text-transform: none; letter-spacing: 0; font: 400 .9rem inherit; color: var(--bone); overflow-wrap: anywhere; }
 
 /* Tree head */
-.ore-hud .pn-foot { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); font-size: .85rem; }
-.ore-hud .pn-foot .ore-preset { margin-left: auto; text-decoration: none; }
 
 /* Everything together: one column a product, then what they share */
 .ore-hud .pn-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; align-items: start; }
@@ -48,9 +42,16 @@
 .ore-hud .pn-band > h3 { justify-content: center; }
 /* One at a time: the products in a row, the picked one lit, what it takes under it */
 .ore-hud .pn-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
-.ore-hud .pn-tile.is-pick { opacity: .55; transition: opacity .12s, border-color .12s, background-color .12s; }
-.ore-hud .pn-tile.is-pick:hover, .ore-hud .pn-tile.is-pick:focus-visible { opacity: .9; }
-.ore-hud .pn-tile.is-picked { opacity: 1; border-color: var(--amber); background: #17191e; box-shadow: 0 0 0 1px var(--amber); cursor: default; }
+/* (the products not picked sit back: no amber band, no back light, greyed; the picked one is lit harder) */
+.ore-hud .pn-strip .pn-tile.is-pick { opacity: .5; filter: saturate(.35); border-top-color: #5b6272; background: var(--panel); box-shadow: none;
+  transition: opacity .12s, filter .12s, border-color .12s, background-color .12s; }
+.ore-hud .pn-strip .pn-tile.is-pick .pn-l b { color: var(--bone); }
+.ore-hud .pn-strip .pn-tile.is-pick:hover, .ore-hud .pn-strip .pn-tile.is-pick:focus-visible { opacity: .85; filter: saturate(.7); }
+.ore-hud .pn-strip .pn-tile.is-picked, .ore-hud .pn-strip .pn-tile.is-picked:hover { opacity: 1; filter: none; cursor: default; border-color: var(--amber); border-top: 2px solid var(--amber);
+  background: linear-gradient(180deg, rgba(245, 158, 11, .2), rgba(245, 158, 11, .03) 70%), #17191e;
+  box-shadow: 0 0 0 1px var(--amber), 0 10px 26px -10px rgba(245, 158, 11, .95); }
+.ore-hud .pn-strip .pn-tile.is-picked .pn-n { color: #fff; }
+.ore-hud .pn-strip .pn-tile.is-picked .pn-l b { color: var(--amber); }
 .ore-hud .pn-none { display: block; padding-top: .8rem; border-top: 1px solid var(--line); text-align: center; color: var(--steel); font-size: .85rem; }
 
 /* A tile: one fixed size, long names cut (the whole name is on hover) */
@@ -58,7 +59,10 @@
   width: 13.75rem; height: 3.6rem; padding: .4rem 1.5rem .55rem .5rem; overflow: hidden; cursor: pointer; user-select: none;
   background: var(--panel); border: 1px solid var(--line); border-radius: 2px; transition: border-color .12s, background-color .12s; }
 .ore-hud .pn-tile:hover, .ore-hud .pn-tile:focus-visible { border-color: #4b5160; outline: none; }
-.ore-hud .pn-tile.is-open { border-color: var(--amber); background: #17191e; }
+/* An open tile is lit, and the others on its line sit back, so what is open reads at a glance. */
+.ore-hud .pn-tile.is-open { border-color: var(--amber); background: linear-gradient(180deg, rgba(245, 158, 11, .16), rgba(245, 158, 11, .05)), #17191e; box-shadow: 0 0 0 1px var(--amber); }
+.ore-hud .pn-tile.is-open .pn-n { color: var(--amber); }
+.ore-hud .pn-row:has(> .pn-tile.is-open) > .pn-tile:not(.is-open):not(:hover):not(.is-menu) { opacity: .6; }
 /* What the build is for: larger, lit along the top, the name in the display face. */
 .ore-hud .pn-tile.k-final { width: 18rem; height: 4.9rem; grid-template-columns: 46px minmax(0, 1fr); column-gap: .7rem; padding: .55rem 1.6rem .6rem .7rem;
   border-color: #5b6272; border-top: 2px solid var(--amber); background: linear-gradient(180deg, rgba(245, 158, 11, .10), rgba(245, 158, 11, 0) 60%), var(--panel);
@@ -103,13 +107,20 @@
 .ore-hud .pn-sub { flex: 0 0 100%; display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows .18s ease, opacity .18s ease; }
 .ore-hud .pn-sub.is-in { grid-template-rows: 0fr; opacity: 0; }
 .ore-hud .pn-sub-i { min-height: 0; overflow: hidden; }
-.ore-hud .pn-sub-b { margin: .1rem 0 .3rem; padding: .7rem .8rem .8rem; border: 1px solid var(--line); border-left: 2px solid var(--amber); border-radius: 2px; background: #0f1114; }
-.ore-hud .pn-sub-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem 1rem; margin-bottom: .6rem; }
-.ore-hud .pn-sub-h > b { font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--bone); }
-.ore-hud .pn-sub-h .pn-facts { grid-column: 1 / 3; }
+/* The panel is its own box, apart from the tree: an amber frame on a darker ground, a notch
+   on its top edge under the tile it belongs to, and that item's name on a bar across the top. */
+.ore-hud .pn-sub-b { position: relative; margin: .6rem 0 .5rem; padding: 0 .8rem .8rem; border: 1px solid rgba(245, 158, 11, .55); border-radius: 2px; background: #0b0d10;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .5), 0 8px 22px -14px rgba(0, 0, 0, .9); }
+.ore-hud .pn-sub-b::before { content: ""; position: absolute; top: -8px; left: var(--at, 50%); width: 0; height: 0; transform: translateX(-50%);
+  border: 8px solid transparent; border-top: 0; border-bottom-color: var(--amber); }
+.ore-hud .pn-sub-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .3rem .6rem; margin: 0 -.8rem .7rem; padding: .45rem .8rem .5rem;
+  border-bottom: 1px solid rgba(245, 158, 11, .3); background: rgba(245, 158, 11, .08); }
+.ore-hud .pn-sub-h > b { font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--amber); }
+.ore-hud .pn-sub-h .pn-facts { grid-column: 1 / -1; }
 .ore-hud .pn-facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--steel); font-size: .8rem; }
 .ore-hud .pn-facts span b { color: var(--bone); font-weight: 400; font-family: "JetBrains Mono", monospace; }
-.ore-hud .pn-sub-x { grid-column: 2; grid-row: 1; }
+.ore-hud .pn-sub-x { grid-column: 3; grid-row: 1; }
+.ore-hud .pn-sub-c { grid-column: 4; grid-row: 1; }
 
 /* The change menu */
 .ore-hud .pn-menu { position: absolute; z-index: 60; width: 16rem; padding: .35rem 0;
@@ -126,6 +137,8 @@
 .ore-hud .pn-menu button.pn-opt small.pos { color: var(--green); }
 .ore-hud .pn-menu button.pn-opt:disabled { color: var(--steel); cursor: default; }
 .ore-hud .pn-menu-n { padding: .3rem .8rem; color: var(--steel); font-size: .8rem; }
+.ore-hud a.pn-menu-n { display: block; text-decoration: none; }
+.ore-hud a.pn-menu-n:hover { color: var(--amber); }
 .ore-hud .pn-menu-f { padding: 0 .8rem .3rem 1.9rem; font-family: "JetBrains Mono", monospace; font-size: .72rem; }
 /* pilots: a box to type in and five names at a time */
 .ore-hud .pn-who { padding: .3rem .8rem .2rem; }

@@ -5,7 +5,6 @@ from app.services import mfg_supply as supply
 from app.services import owner
 from app.utils import parse_amount
 from app.web.templating import flash
-from datetime import timedelta
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
@@ -44,8 +43,9 @@ def _back(request: Request, tab: str = "", anchor: str = "") -> RedirectResponse
     came = step_of(request.headers.get("referer") or "")
     if came:                                   # saved from a step of the build workspace: back to it
         return RedirectResponse(came, status_code=303)
-    url = BASE + (f"?tab={tab}" if tab else "") + (f"#{anchor}" if anchor else "")
-    return RedirectResponse(url, status_code=303)
+    # No page to go back to was named (no referer): the Build page, or its Settings or Prices.
+    from app.web.routes.manufacturing.page import MOVED
+    return RedirectResponse(MOVED.get(tab, "/industry/build") + (f"#{anchor}" if anchor and tab in MOVED else ""), status_code=303)
 
 
 def _int(v, default=None):
@@ -86,9 +86,6 @@ def too_big(request: Request, db: Session, data: dict) -> bool:
         flash(request, msg, "error")
         db.rollback()
     return bool(msg)
-
-
-PRICE_MAX_AGE = timedelta(hours=1)
 
 
 def _spawn(loop: asyncio.AbstractEventLoop, make_coro) -> None:

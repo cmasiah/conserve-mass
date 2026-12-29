@@ -1,19 +1,19 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
     {% if res.fountain_bought %}{% set fb = res.fountain_bought %}{% set fsec = gate.shop | selectattr('key', 'equalto', 'fountain') | first %}
-    <details class="pl-gx">
-      <summary class="pl-g" data-tip-head="Bought in the Fountain market" data-tip-rows='{{ fb_rows(fb) }}' data-tip="Listed there for less than your usual price">
+    <details class="pl-gx" id="bw-fountain">
+      <summary class="pl-g" data-tip-head="Bought in Fountain" data-tip-rows='{{ fb_rows(fb) }}'>
         <i class="hv-pill hv-pill-ok">Fountain</i><span>{{ fb | length }} item{{ 's' if fb | length != 1 }} bought there · saves {{ fb | sum(attribute='saves') | isk }}</span>
         {% if fsec %}<button type="button" class="ore-chip" data-copy="{{ fsec.text }}">Copy</button>{% else %}<i></i>{% endif %}</summary>
       <table class="ore-t sortable pl-gx-f" data-sort-key="planner-fountain-buy"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Saves</th><th></th></tr></thead>
-        <tbody>{% for f in fb %}<tr><td class="pl-gx-n" data-v="{{ f.name }}" {{ tc(f.name, [['In Fountain', '{:,}'.format(f.units), 'at ' ~ (f.avg | isk)], ['Elsewhere', '{:,}'.format(f.rest), 'the usual way'], ['Saves', f.saves | isk, '']]) }}>{{ ic(f.type_id) }} <span data-copy="{{ f.name }}">{{ f.name }}</span></td>
+        <tbody>{% for f in fb %}<tr><td class="pl-gx-n" data-v="{{ f.name }}" {{ tc(f.name, [['In Fountain', '{:,}'.format(f.units), 'at ' ~ (f.avg | isk)], ['Elsewhere', '{:,}'.format(f.rest), 'usual market'], ['Saves', f.saves | isk, '']]) }}>{{ ic(f.type_id) }} <span data-copy="{{ f.name }}">{{ f.name }}</span></td>
           <td class="num" data-v="{{ f.units }}">{{ '{:,}'.format(f.units) }}</td><td class="num pos" data-v="{{ f.saves }}">{{ f.saves | isk }}</td>
           <td class="num">{% if f.auto %}<form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="buy">
-            <button class="ore-chip" data-tip="Buy it at JBV instead">Not there</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+            <button class="ore-chip" {{ tc(f.name, [['Bought at', 'Fountain → JBV', ''], ['Saving lost', f.saves | isk, '']]) }}>Not there</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
     </details>{% endif %}
     {% if res.fountain_cheaper %}{% set fc = res.fountain_cheaper %}
     <details class="pl-gx">
-      <summary class="pl-g" data-tip-head="Cheaper in the Fountain market" data-tip-rows='{{ fc_rows(fc) }}' data-tip="Buy there takes the orders under your price; the rest is bought as now">
+      <summary class="pl-g" data-tip-head="Cheaper in Fountain" data-tip-rows='{{ fc_rows(fc) }}'>
         <i class="hv-pill">Fountain</i><span>{{ fc | length }} item{{ 's' if fc | length != 1 }} partly cheaper there · would save {{ fc | sum(attribute='saves') | isk }}</span><i></i></summary>
       <table class="ore-t sortable pl-gx-f" data-sort-key="planner-fountain"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Saves</th><th></th></tr></thead>
         <tbody>{% for f in fc %}<tr><td class="pl-gx-n" data-v="{{ f.name }}" {{ tc(f.name, [['You buy', '{:,}'.format(f.qty), 'at ' ~ (f.usual | isk) ~ ' · ' ~ f.source], ['Listed cheaper', '{:,}'.format(f.units), 'at ' ~ (f.avg | isk)], ['Cheapest order', f.top | isk, '{:,}'.format(f.listed) ~ ' listed in all'], ['Saves', f.saves | isk, '']]) }}>{{ ic(f.type_id) }} <span data-copy="{{ f.name }}">{{ f.name }}</span></td>

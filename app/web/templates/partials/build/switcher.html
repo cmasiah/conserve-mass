@@ -8,7 +8,7 @@
 <div class="bw-builds" id="bw-builds" role="navigation" aria-label="Builds">
   <span class="bw-builds-l">Builds</span>
   {% for b in B.builds %}
-  {% set card = tc(b.name, [['Committed', 'tracked', 'jobs, fees, purchases, sales'], ['Jobs installed', b.pct ~ '%', ''], ['List', b.holds or '—', '']] + ([['Changes', 'waiting for Update', 'not tracked yet']] if b.waiting else [])) %}
+  {% set card = tc(b.name, [['Committed', (b.at or '')[:10], ''], ['Runs installed', '{:,}'.format(b.installed) ~ ' of ' ~ '{:,}'.format(b.runs), b.pct ~ '%']] + ([['Not updated', b.changes, 'change' ~ ('s' if b.changes != 1 else '')]] if b.waiting and b.changes else []) + b.lines) %}
   {% if b.here %}
   <span class="bw-chip is-here" aria-current="true" {{ card }}><b>{{ b.name }}</b><i class="hv-pill hv-pill-ok">{{ 'Done' if b.done else b.pct ~ '%' }}</i>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}</span>
   {% else %}
@@ -18,16 +18,21 @@
   {% endfor %}
   {% if B.plan.here %}
   {#- The plan on screen: one click, on any step, opens the box that commits it. -#}
-  <button type="button" class="bw-chip is-here is-plan" aria-current="true" data-open-dialog="bw-commit-dlg" {{ tc('Plan', [['Not committed', 'nothing is tracked', ''], ['Click', 'to commit it', 'name it, confirm'], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>
+  <button type="button" class="bw-chip is-here is-plan" aria-current="true" data-open-dialog="bw-commit-dlg" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>
   {% elif B.plan.blank and B.plan.empty %}
   {#- an empty list on screen, and no plan set aside: nothing to offer -#}
   {% else %}
   <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="plan">
-    {% if B.plan.empty %}<button class="bw-chip is-new" {{ tc('New build', [['Opens', 'an empty plan', 'your settings stay'], ['The build on screen', 'keeps running', 'it stays in this bar']]) }}>+ New build</button>
-    {% else %}<button class="bw-chip is-plan" {{ tc('Plan', [['Set aside', 'while a build is on screen', ''], ['Not committed', 'nothing is tracked', ''], ['List', B.plan.holds, '']]) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
+    {% if B.plan.empty %}<button class="bw-chip is-new">+ New build</button>
+    {% else %}<button class="bw-chip is-plan" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
   {% endif %}
   {% if proj is defined and proj %}<span class="bw-builds-r">
-    <button type="button" class="ore-chip" data-open-dialog="bw-projects-dlg" {{ tc('Projects', [['Saved lists', proj.rows | length, ''], ['Save', 'the list on screen', 'or update a project with it'], ['Open', 'a saved list', 'as a plan']]) }}>Projects{% if proj.rows %} · {{ proj.rows | length }}{% endif %}{% if proj.current.unsaved %} <i class="hv-pill hv-pill-front">{{ 'Changed' if proj.current.source else 'Not saved' }}</i>{% endif %}</button></span>{% endif %}
+    {#- its hover: what differs from the project the list came from; else the list nobody saved; else the saved projects -#}
+    {% set pc = proj.current %}{% set pt = namespace(r=[]) %}
+    {% if pc.source and pc.changed %}{% set pt.r = pc.changes[:12] + ([['More', pc.changes | length - 12, 'differences']] if pc.changes | length > 12 else []) %}
+    {% elif pc.unsaved %}{% for name, n in pc.lines[:12] %}{% set pt.r = pt.r + [[name, '{:,}'.format(n), '']] %}{% endfor %}
+    {% else %}{% for p in proj.rows[:8] %}{% set pt.r = pt.r + [[p.name, p.holds, '']] %}{% endfor %}{% endif %}
+    <button type="button" class="ore-chip" data-open-dialog="bw-projects-dlg" {{ tc(('Changed since ' ~ pc.source.name) if pc.source and pc.changed else ('Not saved' if pc.unsaved else 'Projects'), pt.r) }}>Projects{% if proj.rows %} · {{ proj.rows | length }}{% endif %}{% if proj.current.unsaved %} <i class="hv-pill hv-pill-front">{{ 'Changed' if proj.current.source else 'Not saved' }}</i>{% endif %}</button></span>{% endif %}
 </div>
 {% if B.plan.here %}
 <dialog id="bw-commit-dlg" class="ore-hud ore-pop-dlg bw-dlg">
@@ -46,16 +51,20 @@
 {% endif %}
 {% if mine and mine_diff %}
 {% set D = mine_diff %}
+{#- What the list on screen holds that its build has not taken: the products added or dropped,
+    then each choice that differs. Update takes them into the build; Discard puts the list back. -#}
 <div class="bw-untracked" id="bw-untracked" role="status">
   <b>Not tracked yet</b>
   {% for a in D.added %}<i class="hv-pill hv-pill-front">+{{ '{:,}'.format(a.units) }} × {{ a.name }}</i>{% endfor %}
   {% for a in D.removed %}<i class="hv-pill hv-pill-cap">−{{ '{:,}'.format(a.units) }} × {{ a.name }}</i>{% endfor %}
-  {% if D.choices %}<i class="hv-pill hv-pill-front">Choices changed</i>{% endif %}
+  {% set shown = namespace(n=0) %}
+  {% for r in mine_changes if not (r[2][:1] in '+−' and r[2]) %}{% if shown.n < 4 %}<i class="hv-pill hv-pill-front">{{ r[0] }} · {{ r[1] }}</i>{% endif %}{% set shown.n = shown.n + 1 %}{% endfor %}
+  {% if shown.n > 4 %}<i class="hv-pill">+{{ shown.n - 4 }} more</i>{% endif %}
   <span class="bw-untracked-r">
     <form method="post" action="/industry/planner/update" class="pl-inline" data-confirm="Update {{ mine.name }}?"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="ore-preset small bw-update" {{ tc('Update build', [['Takes', 'the list as it is now', 'into ' ~ mine.name], ['Jobs', 'installed so far + still needed', ''], ['Plan', 'the whole list, priced today', 'the plan it had is kept in its history'], ['Keeps', 'everything counted so far', 'jobs, fees, purchases, sales']]) }}>Update build</button></form>
+      <button class="ore-preset small bw-update" {{ tc('Update ' ~ mine.name, mine_changes[:14] + ([['More', mine_changes | length - 14, 'differences']] if mine_changes | length > 14 else [])) }}>Update build</button></form>
     <form method="post" action="/industry/planner/revert" class="pl-inline" data-confirm="Drop the changes?"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="ore-chip dim" {{ tc('Discard changes', [['The list', 'goes back', 'to what ' ~ mine.name ~ ' was committed with']]) }}>Discard changes</button></form>
+      <button class="ore-chip dim" {{ tc('Back to ' ~ mine.name, mine_back[:14] + ([['More', mine_back | length - 14, 'differences']] if mine_back | length > 14 else [])) }}>Discard changes</button></form>
   </span>
 </div>
 {% endif %}

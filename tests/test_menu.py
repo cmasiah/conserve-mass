@@ -19,7 +19,7 @@ def test_the_menu_has_fourteen_entries_and_the_folded_pages_are_tabs(client, see
     menu = _menu(page)
     assert [label for _h, label, _a in menu] == [
         "Home", "Command Center", "Contracts", "Discord", "Cherry Orchard", "Assets",
-        "Slots &amp; Jobs", "Build", "Invention", "Market", "Wallet", "Planets", "Characters", "System"]
+        "Slots &amp; Jobs", "Manufacturing", "Invention", "Market", "Wallet", "Planets", "Characters", "System"]
     assert [m for m in menu if m[2]] == [("/", "Home", True)]
     # The Jump Planner is a tab of Command Center (its menu entry stays lit there); Route study is inside Setup.
     jump = client.get("/jump").text

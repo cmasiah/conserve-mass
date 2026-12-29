@@ -32,7 +32,7 @@
     <td class="num">{% if rx %}<span class="dim">—</span>{% else %}<form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input class="pl-n pl-n-s" name="me" value="{{ r.me }}" inputmode="numeric" aria-label="ME"></form>{% endif %}</td>
     <td class="num">{% if rx %}<span class="dim">—</span>{% else %}<form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input class="pl-n pl-n-s" name="te" value="{{ r.te }}" inputmode="numeric" aria-label="TE"></form>{% endif %}</td>
     <td>{% if rx %}<span class="dim">Formula</span>{% else %}<form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="bpo" value="{{ '0' if r.bpo else '1' }}"><button class="ore-chip {{ '' if r.bpo else 'dim' }}" data-tip="Switch copy / original">{{ 'Original' if r.bpo else 'Copy' }}</button></form>{% endif %}</td>
+      <input type="hidden" name="bpo" value="{{ '0' if r.bpo else '1' }}"><button class="ore-chip {{ '' if r.bpo else 'dim' }}" {{ tc('Blueprint', [['Built from', 'Original → Copy' if r.bpo else 'Copy → Original', '']]) }}>{{ 'Original' if r.bpo else 'Copy' }}</button></form>{% endif %}</td>
     <td class="num"><form method="post" action="/industry/manufacturing/note" class="pl-inline" data-post data-auto><input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="kind" value="sell"><input type="hidden" name="type_id" value="{{ r.type_id }}">
       <input class="pl-n pl-n-w {{ 'warn' if not sv.gross }}" name="value" value="{{ sv.gross | isk if sv.gross else '' }}" placeholder="set price" aria-label="Sale price"
@@ -44,7 +44,7 @@
       <input type="hidden" name="kind" value="bpc"><input type="hidden" name="type_id" value="{{ r.type_id }}">
       {% set inv = (res.bpc_auto or {}).get(r.type_id) if (res is defined and res) else none %}
       <input class="pl-n pl-n-w" name="value" value="{{ bc | isk if bc and not inv else '' }}" placeholder="{{ (inv.per_run | isk) if inv else 'none' }}" aria-label="BPC cost a run"
-        {% if inv %}{{ tc('Invented copy', [['A run', inv.per_run | isk, 'from the Invention page'], ['Decryptor', inv.decryptor | replace(' Decryptor', ''), ''], ['Chance', '%.1f' | format(inv.chance * 100) ~ '%', ''], ['Copy', inv.runs ~ ' runs', 'ME ' ~ inv.me ~ ' · TE ' ~ inv.te]], 'Type a cost to use your own') }}{% endif %}></form>{% endif %}</td>
+        {% if inv %}{{ tc('Invented copy', [['A run', inv.per_run | isk, 'from the Invention page'], ['Decryptor', inv.decryptor | replace(' Decryptor', ''), ''], ['Chance', '%.1f' | format(inv.chance * 100) ~ '%', ''], ['Copy', inv.runs ~ ' runs', 'ME ' ~ inv.me ~ ' · TE ' ~ inv.te]]) }}{% endif %}></form>{% endif %}</td>
     <td class="num"><form method="post" action="/industry/planner/row/{{ loop.index0 }}" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="delete" value="1"><button class="ore-chip dim" aria-label="Remove">✕</button></form></td>
   </tr>
   {% endfor %}

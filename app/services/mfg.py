@@ -54,7 +54,6 @@ DEFAULTS = {
     "builder_picks": {},
     # How many times you switched an item from build to buy by hand (type id as text): the
     # Buy list offers the ones you keep switching.
-    "buy_counts": {},
     # Bought at a price you set (a corp mate's), by group name or "t<type id>".
     "fixed_buy": {"Fuel Block": 15500.0},
     # Shipping to and from Jita.
@@ -108,7 +107,7 @@ def clear_caches() -> None:
 
 def warm_caches() -> None:
     """Load the game-data caches now (blocking: run it in a worker thread), so the first
-    Manufacturing page after a start doesn't wait for them."""
+    Build page after a start doesn't wait for them."""
     try:
         with session_scope() as db:
             recipes(db)
@@ -993,7 +992,6 @@ class Result:
     hangar_leads: dict = None          # {product: [who holds its materials where]}
     auto_in: set = None                # moved by itself because someone holds the materials there
     item_site: dict = None             # {product: structure} for items built away from the build structure
-    window: dict = None                # the window build, if one is set (see window_of)
     split_cmp: dict = None             # splitting jobs vs not (see split_compare)
     bpc_cost_before: float = 0.0       # copies for the whole build, as if nothing were on hand
     unpriced: list = None              # products on the list with no sale price (type ids)
@@ -1143,23 +1141,8 @@ def hangar_leads(db: Session, steps, price: dict[int, float], finals: set[int]) 
     return out
 
 
-def window_of(data: dict) -> dict | None:
-    """The build's window plan: {"hub": system id, "items": [product ids], "at": ISO time or ""}.
-    Items listed run in the window hub; everything under them is built as usual."""
-    w = data.get("window") or {}
-    try:
-        hub = int(w.get("hub") or 0)
-    except (TypeError, ValueError):
-        hub = 0
-    if not hub:
-        return None
-    return {"hub": hub, "items": [int(x) for x in w.get("items") or []], "at": w.get("at") or "",
-            "on": bool(w.get("items"))}
-
-
 # ---- One costing for every page ------------------------------------------------------
-# Manufacturing, the Planner tabs, the money tab and the scale check all cost the same
-# build. It is costed once and kept until something it rests on changes:
+# Every step of the Build page, Home and the scale check cost the same build. It is costed once and kept until something it rests on changes:
 #   * the build list and its choices, the settings, the account    -> part of the key
 #   * anything in the database (prices, stock, jobs, structures…)  -> write_generation()
 #   * the clock (how fresh a price or an order book is)            -> RESULT_TTL
@@ -1395,11 +1378,6 @@ def _compute(db: Session, data: dict) -> Result:
         for t in finals:
             if fgroups.get(t) in SUPER_GROUPS:        # always: a super or a titan cannot be built anywhere else
                 build_in[t] = target
-    # Window build: the items picked run in the window hub (a planning-only hub included).
-    win = window_of(data)
-    if win and win["hub"] in hub_by_id:
-        for t in win["items"]:
-            build_in[t] = win["hub"]
     bp_type = {r.blueprint_type_id: t for t, r in rec.items()}
 
     def facility_for(recipe: calc.Recipe) -> calc.Facility:
@@ -1725,7 +1703,7 @@ def _compute(db: Session, data: dict) -> Result:
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
         coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
-        item_site=item_site, window=win if win and win["hub"] in hub_by_id else None,
+        item_site=item_site,
         no_haul=_left_there(db, left_there, no_haul, tinfo),
         fountain_cheaper=_fountain_cheaper(db, s, p.buy, price, detail, tinfo),
         fountain_bought=_fountain_bought(p.buy, detail, tinfo),

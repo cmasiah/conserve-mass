@@ -5,12 +5,6 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const fmt = n => Math.round(n).toLocaleString('en-US');
-  // A tile's amount: exact up to 99,999, then short (275.6K, 119.2M); the hover card has the
-  // exact number. The same rule as planner.amount on the server.
-  const amt = v => {
-    for (const [d, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;
-    return Math.round(v).toLocaleString('en-US');
-  };
 
   // Keep the scroll position across the reload a save causes.
   const KEY = 'pl-scroll';
@@ -97,70 +91,4 @@
     q.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 120));
     units.addEventListener('input', readout);
   }
-
-  // ---- the one tree
-  const tree = $('#pl-tree');
-  if (!tree) return;
-  const merged = $('#pl-merged'), split = $('#pl-split');
-  const tiles = () => $$('.pl-tile', merged);
-  let focus = '';
-  const share = t => { try { return JSON.parse(t.dataset.share || '{}'); } catch (_) { return {}; } };
-  const paint = () => {
-    tiles().forEach(t => {
-      const s = share(t), mine = focus ? s[focus] : null;
-      t.classList.toggle('is-off', !!focus && !mine);
-      t.classList.toggle('is-pick', !!focus && t.dataset.tile === 'f' + focus);
-      const b = $('[data-q]', t); if (b) b.textContent = amt(focus && mine ? mine : +t.dataset.qty);
-      // the amount still short is for the whole build: beside one product's part, words only
-      const w = $('[data-s]', t); if (w) w.textContent = focus && mine ? t.dataset.saysPart : t.dataset.says;
-    });
-    $$('[data-focus]', tree).forEach(b => b.setAttribute('aria-pressed', String((b.dataset.focus || '') === focus)));
-  };
-  const buildSplit = () => {
-    split.innerHTML = '';
-    const finals = JSON.parse(tree.dataset.finals || '[]');
-    finals.forEach(f => {
-      const head = document.createElement('div'); head.className = 'pl-split-h';
-      const top = $('.pl-tile[data-tile="f' + f + '"]', merged);
-      head.textContent = top ? $('.pl-tn', top).textContent : String(f);
-      split.appendChild(head);
-      $$('.pl-level', merged).forEach(lv => {
-        const row = document.createElement('div'); row.className = lv.className;
-        $$('.pl-tile', lv).forEach(t => {
-          const mine = share(t)[f];
-          if (!mine) return;
-          const c = t.cloneNode(true); c.classList.remove('is-off', 'is-pick', 'is-in', 'is-out');
-          const b = $('[data-q]', c); if (b) b.textContent = amt(mine);
-          const w = $('[data-s]', c); if (w) w.textContent = mine === +t.dataset.qty ? t.dataset.says : t.dataset.saysPart;
-          const form = $('.pl-bb', c); if (form) form.remove();
-          row.appendChild(c);
-        });
-        if (row.children.length) split.appendChild(row);
-      });
-    });
-  };
-  tree.addEventListener('click', e => {
-    const v = e.target.closest('[data-view]');
-    if (v) {
-      const isSplit = v.dataset.view === 'split';
-      $$('[data-view]', tree).forEach(b => b.setAttribute('aria-pressed', String(b === v)));
-      if (isSplit) buildSplit();
-      merged.hidden = isSplit; split.hidden = !isSplit;
-      return;
-    }
-    const f = e.target.closest('[data-focus]');
-    if (f) { focus = f.dataset.focus || ''; paint(); return; }
-    if (e.target.closest('.pl-bb')) return;
-    const t = e.target.closest('#pl-merged .pl-tile.k-final');
-    if (t) { const id = t.dataset.tile.slice(1); focus = focus === id ? '' : id; paint(); }
-  });
-  const mark = (t, onOff) => {
-    const ids = k => (t.dataset[k] || '').split(',').filter(Boolean);
-    ids('ins').forEach(i => { const x = $('.pl-tile[data-tile="' + i + '"]', merged); if (x) x.classList.toggle('is-in', onOff); });
-    ids('outs').forEach(i => { const x = $('.pl-tile[data-tile="' + i + '"]', merged); if (x) x.classList.toggle('is-out', onOff); });
-  };
-  merged.addEventListener('mouseover', e => { const t = e.target.closest('.pl-tile'); if (t) mark(t, true); });
-  merged.addEventListener('mouseout', e => { const t = e.target.closest('.pl-tile'); if (t) mark(t, false); });
-  merged.addEventListener('focusin', e => { const t = e.target.closest('.pl-tile'); if (t) mark(t, true); });
-  merged.addEventListener('focusout', e => { const t = e.target.closest('.pl-tile'); if (t) mark(t, false); });
 })();

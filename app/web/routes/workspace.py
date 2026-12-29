@@ -1,8 +1,8 @@
 """Industry › Build: the one page a build is worked through on, a step at a time
 (Plan, Blueprints, Buy, Haul, Build, Sell). Every step shows the same build and the same
-figures as the Planner's Build tab; this page only decides which of them is in front of you
-and what comes next. Changes post to the routes the Planner and Manufacturing pages use and
-come back to the step they were made on."""
+figures (planner.build_ctx); this page only decides which of them is in front of you and
+what comes next. Changes post to the forms in routes/planner.py and routes/manufacturing/
+and come back to the step they were made on."""
 from __future__ import annotations
 
 import asyncio
@@ -60,8 +60,7 @@ def first_step(request: Request, db: Session = Depends(get_db, scope="function")
 
 def settings_context(db: Session) -> dict:
     """What the Settings page shows: data freshness, the defaults, how things are priced and
-    sold, and every hub with its structures (the same figures the Manufacturing page's
-    Settings tab has)."""
+    sold, and every hub with its structures."""
     from app.services import mfg, mfg_calc as calc, mfg_supply as supply, sde
     from app.web.routes.manufacturing.money import _price_ctx
     s = mfg.settings(db)
@@ -142,13 +141,22 @@ def projects_view(db: Session, data: dict, projects: list) -> dict:
         shown = " · ".join(f"{n:,} × {name}" for name, n in lines[:4])
         return shown + (f" · +{len(lines) - 4} more" if len(lines) > 4 else "")
     src = next(((p, d) for p, d in saved if p.id == data.get("project_id")), None)
-    now = holds(data.get("rows"))
     changed = bool(src) and not same_build(data, src[1])
+
+    def delta(lines: list[tuple[str, int]], same: bool) -> list[list[str]]:
+        """What updating a project with the list changes in it, product by product (hover rows)."""
+        was, to = dict(lines), dict(now)
+        out = [[n, f"{was.get(n, 0):,} → {to.get(n, 0):,}", ""] for n in dict.fromkeys([*was, *to]) if was.get(n, 0) != to.get(n, 0)]
+        return out[:14] or ([] if same else [["Choices", "differ", ""]])
+    now = holds(data.get("rows"))
     rows = [{"id": p.id, "name": p.name, "saved": p.updated_at, "lines": holds(d.get("rows")),
              "holds": words(holds(d.get("rows"))) or "Empty", "current": bool(src) and p.id == src[0].id,
-             "same": same_build(data, d)} for p, d in saved]
+             "same": same_build(data, d), "delta": delta(holds(d.get("rows")), same_build(data, d))} for p, d in saved]
+    from app.services import planner
     return {"current": {"lines": now, "empty": not now, "source": {"id": src[0].id, "name": src[0].name} if src else None,
-                        "changed": changed, "unsaved": bool(now) and (src is None or changed)},
+                        "changed": changed, "unsaved": bool(now) and (src is None or changed),
+                        # what differs from the project it came from, difference by difference
+                        "changes": planner.changes(db, src[1], data) if changed else []},
             "rows": rows}
 
 
@@ -161,9 +169,7 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
     if not res:
         return
     if step == "plan":
-        from app.web.routes.manufacturing.plan import _buy_list
         ctx["advice"] = mfg.build_or_buy(db, res, data)
-        ctx["buy_list"] = _buy_list(db, res, data, ctx.get("slots"), ctx["s"])     # nobody can build it, or usually bought
     if step == "blueprints":
         ctx["orchard_ask"] = orchard_ask(db)
     if step in ("plan", "blueprints"):   # the copies and invention to run first, and how long they take
@@ -215,8 +221,9 @@ def _needs_you(db: Session) -> dict:
 
 
 def _tasks(db: Session, ctx: dict) -> None:
-    """The task list of the build on screen, brought in step with its plan first (the same
-    tasks the Manufacturing page keeps): to tick off on any step of the Build page."""
+    """The task list of the build on screen, brought in step with its plan (no page lists it
+    since the Manufacturing page went; it is kept in step until that is decided), and the
+    saved projects for the Projects pop-up."""
     from app.services import mfg_supply, mfg_tasks
     ctx["projects"] = _projects(db)
     data = ctx.get("data") or {}

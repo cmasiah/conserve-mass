@@ -1,12 +1,14 @@
-"""Industry › Planner: the new take on planning a build, beside Manufacturing (which stays
-as it is). Both pages work on the same build and the same engine (mfg.compute), so a build
-costs the same in either; only this page holds back what your started builds still need.
+"""Industry › Build and the tools beside it, on one engine (mfg.compute): what the build
+on your list costs, with what your started builds still need held back from it.
 
-    /industry/planner              Build: the order on your list, as money, one tree and waves
-    /industry/planner/plan         Plan: is it worth building, and the tree you work from
+    /industry/build/<step>         the Build page (app/web/routes/workspace.py) draws from build_ctx here
     /industry/planner/reactions    Reactions: which reactions to run in your slots
     /industry/planner/window       Window: long jobs for a hub that opens once a month
     /industry/planner/finder       Finder: what else is worth building
+    /industry/planner/...          the Build page's forms (add, start, update, switch, sales, targets)
+
+The old Planner tabs (Build at /industry/planner, Plan at /industry/planner/plan) are gone;
+their addresses go to the Build page.
 """
 import asyncio
 import json
@@ -42,17 +44,13 @@ PRICE_MAX_AGE_H = 1
 
 
 def _back(tab: str = "", request: Request | None = None) -> RedirectResponse:
-    """Back to a Planner page. A save made from the Plan tab goes back to the Plan tab, and
-    one made from a step of the build workspace goes back to that step."""
+    """Back to where a save was made: the step of the Build page it came from, one of the
+    tool pages (Reactions, Window, Finder) when it names one, else the Build page."""
     referer = (request.headers.get("referer") if request is not None else None) or _CAME.get()
     from app.web.routes.workspace import step_of
     if step_of(referer):
         return RedirectResponse(step_of(referer), status_code=303)
-    if request is not None and not tab:
-        came = referer.split("?")[0].split("#")[0].rstrip("/")
-        if came.endswith(BASE + "/plan"):
-            tab = "plan"
-    return RedirectResponse(BASE + (f"/{tab}" if tab else ""), status_code=303)
+    return RedirectResponse(f"{BASE}/{tab}" if tab in ("reactions", "window", "finder") else "/industry/build", status_code=303)
 
 
 def _draft(db: Session):
@@ -63,9 +61,14 @@ def _draft(db: Session):
 # ------------------------------------------------------------------ the Build page
 
 @router.get("")
-async def build_page(request: Request, db: Session = Depends(get_db, scope="function")):
-    loop = asyncio.get_running_loop()
-    return await run_in_threadpool(_build_page, loop, request, db)
+def old_build_tab():
+    """The old Planner › Build tab: Industry › Build took its place."""
+    return RedirectResponse("/industry/build", status_code=308)
+
+
+@router.get("/plan")
+def old_plan_tab():
+    return RedirectResponse("/industry/build/plan", status_code=308)
 
 
 def _slot_use(res: mfg.Result, db: Session) -> dict:
@@ -106,10 +109,11 @@ def _waves(res: mfg.Result, order: list[list[dict]], slots=None) -> list[dict]:
                 takes = [[res.names.get(m, str(m)), f"{q:,}", ""] for m, q in sorted(
                     calc.job_materials(st.recipe.materials, [big], st.modifier).items(),
                     key=lambda kv: -kv[1] * res.price.get(kv[0], 0))[:8]]
-            jobs_text = " + ".join(f"{sum(1 for st in sts for r in st.jobs if r == size)}×{size:,}" for size in sizes)
-            rows.append({**it, "sizes": jobs_text, "takes": takes, "big": sizes[0] if sizes else 0,
+            # how the runs are cut into jobs: [[jobs, runs each], ...], the biggest first
+            split = [[sum(1 for st in sts for r in st.jobs if r == size), size] for size in sizes]
+            rows.append({**it, "split": split, "takes": takes, "big": sizes[0] if sizes else 0,
                          "made": sum(st.runs * st.recipe.units_per_run for st in sts),
-                         "fee": sum(st.fee.total for st in sts if st.fee)})
+                         "fee": sum(st.fee.total for st in sts if st.fee)})        # (for what a wave ties up, on Sell)
         out.append({"n": n, "rows": rows, "seconds": seconds,
                     "jobs": sum(r["jobs"] for r in rows)})
     return out
@@ -144,17 +148,17 @@ def _price_note(res: mfg.Result, stale: set[int], deep: set[int], now) -> dict:
             "stale": len(stale), "deep": len(deep)}
 
 
-def _build_page(loop, request: Request, db: Session, template: str = "planner_build.html", extra: dict | None = None,
+def _build_page(loop, request: Request, db: Session, template: str = "industry_build.html", extra: dict | None = None,
                 more=None, lean: bool = False):
-    """The Build tab, and (with another template) the build workspace: one set of figures for
-    both (build_ctx)."""
+    """A step of the Build page, drawn from the one set of figures every page about the build
+    shares (build_ctx)."""
     return render(request, template, **build_ctx(loop, request, db, extra, more, lean))
 
 
 def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, more=None, lean: bool = False,
               fetch: bool = True) -> dict:
-    """Everything a page about the build on your list is drawn from: the Build tab, the build
-    workspace, and Home's "Needs you" list. more(db, ctx): adds what only one page needs,
+    """Everything a page about the build on your list is drawn from: the Build page's steps
+    and Home's "Needs you" list. more(db, ctx): adds what only one page needs,
     once the build is costed. lean: the page draws neither the tree's tiles nor the hub
     comparison, so they are not worked out (no "model", "plan_view", "elsewhere" or
     "hub_plans" for it). fetch=False: nothing is asked of Jita or ESI in the background; the
@@ -183,6 +187,9 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
            "mine_diff": (planner.difference(mine, data, mfg.names(db, {int(r["type_id"]) for r in data["rows"]}
                                                                     | {int(i["type_id"]) for i in mine.get("items") or []}))
                          if mine and planner.pending(mine, data) else None),
+           # the same, difference by difference: what Update takes, and (turned round) what Discard puts back
+           "mine_changes": planner.changes(db, mine["list"], data) if mine and planner.pending(mine, data) else [],
+           "mine_back": planner.changes(db, data, mine["list"]) if mine and planner.pending(mine, data) else [],
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
@@ -270,7 +277,7 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
                 return rows, elsewhere, mfg.hub_plans(db, res, data, rows, flows)
             cmp_rows, ctx["elsewhere"], ctx["hub_plans"] = mfg.kept_part(kept, "hubs", hub_parts)
             lap("hubs")
-            # The tree's tiles say exactly what the Plan tab's say: one model for both ("m" on a tile).
+            # The tree is drawn from one model: what every tile says ("m" on a tile).
             hub_cmp = {c["type_id"]: c for c in cmp_rows}
             view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
             model = ctx["model"] = _plan_model(db, s, res, data, rec, view, hub_cmp, tree)
@@ -279,7 +286,7 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
         units: dict[int, int] = {}
         for r in data["rows"]:
             units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
-        # what the Plan step of the workspace draws (the same things the Plan tab does)
+        # what the Plan step draws
         ctx.update(units=units, fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
                    jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
         ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
@@ -308,12 +315,14 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
 
 def _bought_for(b: dict, a: dict) -> dict:
     """The Buy step's line on what was bought for the committed build on screen: since when
-    purchases count, and how much came from the market and by contract so far."""
+    purchases count (beside the day it was committed), how much came from the market and by
+    contract so far, and what the plan priced those purchases at."""
     try:
         when = planner._opened(b)
     except (KeyError, ValueError):
         when = None
-    return {"name": b["name"], "since": when,
+    return {"name": b["name"], "since": when, "at": str(b.get("at") or ""),
+            "planned": (b.get("plan") or {}).get("buy") or 0.0,
             "market": (a.get("bought") or 0.0) - (a.get("bought_contract") or 0.0),
             "market_units": (a.get("bought_units") or 0) - (a.get("bought_contract_units") or 0),
             "contract": a.get("bought_contract") or 0.0, "contract_units": a.get("bought_contract_units") or 0}
@@ -329,33 +338,43 @@ def _holds(db: Session, rows: list, limit: int = 2) -> str:
     return shown + (f" · +{len(units) - limit} more" if len(units) > limit else "")
 
 
+def _lines(db: Session, rows: list, limit: int = 12) -> list[list]:
+    """A list as hover rows: [product, how many, ""], and one row for what does not fit."""
+    units: dict[int, int] = {}
+    for r in rows or []:
+        units[int(r["type_id"])] = units.get(int(r["type_id"]), 0) + int(r.get("units") or 0)
+    names = mfg.names(db, set(units)) if units else {}
+    out = [[names.get(t) or str(t), f"{n:,}", ""] for t, n in list(units.items())[:limit]]
+    return out + ([["More", str(len(units) - limit), "products"]] if len(units) > limit else [])
+
+
 def _builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict) -> dict:
     """The switcher over every step: each committed build (the one on screen marked, and
     whether it has changes waiting for Update), and the plan: on screen, set aside, or none."""
     aside = planner.parked(db)
-    chips = [{"id": b["id"], "name": b["name"], "pct": planner.progress(b)["pct"], "done": b["done"],
-              "here": mine is not None and b["id"] == mine["id"],
-              "waiting": bool(b.get("work")) or (mine is not None and b["id"] == mine["id"] and planner.pending(b, data)),
-              "holds": _holds(db, planner.list_of(b).get("rows"), 3)} for b in builds]
+    chips = []
+    for b in builds:
+        p, here = planner.progress(b), mine is not None and b["id"] == mine["id"]
+        work = data if here else b.get("work")            # its list with changes it has not taken yet
+        waiting = bool(b.get("work")) or (here and planner.pending(b, data))
+        chips.append({"id": b["id"], "name": b["name"], "pct": p["pct"], "done": b["done"], "here": here, "waiting": waiting,
+                      "at": b.get("at"), "installed": p["installed"], "runs": p["runs"],
+                      "changes": len(planner.changes(db, b.get("list"), work)) if waiting and b.get("list") and work else 0,
+                      "holds": _holds(db, planner.list_of(b).get("rows"), 3), "lines": _lines(db, planner.list_of(b).get("rows"))})
     here = mine is None and bool(data["rows"])        # an empty list is not a plan yet: one set aside can come back
     rows = data["rows"] if here else (aside or {}).get("rows") or []
-    return {"builds": chips, "plan": {"here": here, "empty": not rows, "holds": _holds(db, rows),
+    return {"builds": chips, "plan": {"here": here, "empty": not rows, "holds": _holds(db, rows), "lines": _lines(db, rows),
                                       "blank": mine is None and not data["rows"]}}
 
 
 # ------------------------------------------------------------------ the Plan page
 
-@router.get("/plan")
-async def plan_page(request: Request, db: Session = Depends(get_db, scope="function")):
-    loop = asyncio.get_running_loop()
-    return await run_in_threadpool(_plan_page, loop, request, db)
-
 
 def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict,
                 tree: dict | None = None) -> dict:
-    """What the trees are drawn from: every item once (planner.merged_tree), with what
-    each one takes of its inputs, where it stands (planner.says: the same words, bar and
-    hover card on the Plan tab and the Build tab), and the choices that can be set on it."""
+    """What the tree is drawn from: every item once (planner.merged_tree), with what each
+    one takes of its inputs, where it stands (planner.says: words, bar and hover card), and
+    the choices that can be set on it."""
     tree = tree or planner.merged_tree(res, data, rec)
     takes: dict[str, dict[str, int]] = {}
     for st in res.before.steps:
@@ -407,47 +426,6 @@ def _plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vi
                      for ix in [mfg.cost_index(db, o["system_id"], act)]]}
         tiles[t["key"]].update(planner.says(tiles[t["key"]]))
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
-
-
-def _plan_page(loop, request: Request, db: Session):
-    s = mfg.settings(db)
-    st = sde.status(db)
-    row, data = _draft(db)
-    held = planner.held_for(db, data)
-    ctx = {"tab": "plan", "s": s, "sde": st, "data": data, "now": utcnow(),
-           "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
-           "recipes": {r["type_id"]: mfg.recipes(db).get(r["type_id"]) for r in data["rows"]},
-           "stockpiles": supply.stockpiles(db), "stock_choice": supply.stock_choice(data)}
-    stale: set[int] = set()
-    deep: set[int] = set()
-    if data["rows"] and st.get("blueprints"):
-        data["_reserved"] = held                       # this page only: never saved with the build
-        res = mfg.compute(db, data, compare_split=False)
-        rec = mfg.recipes(db)
-        slots = mfg_slots.plan_slots(
-            db, res.plan, res.names, set(data.get("slot_off") or []),
-            {x.type_id for x in res.plan.steps if mfg.is_t2(res.types.get(x.type_id))},
-            reserve=bool(s.get("slot_reserve", True)), prefer=_prefer(res, data, s),
-            ready=mfg_slots.ready_after(res.plan, res.jobs_running, rec, utcnow()))
-        hub_cmp = {c["type_id"]: c for c in mfg.hub_compare(db, res, data)}
-        view = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
-        units: dict[int, int] = {}
-        for r in data["rows"]:
-            units[r["type_id"]] = units.get(r["type_id"], 0) + r["units"]
-        ctx.update(res=res, ladder=planner.ladder(res, data), sell=res.sell, slots=slots, units=units,
-                   fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
-                   model=_plan_model(db, s, res, data, rec, view, hub_cmp),
-                   jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
-        from datetime import timedelta
-        stale = supply.unpriced(db, res.all_ids, timedelta(hours=PRICE_MAX_AGE_H))
-        deep = supply.depth_wanted(db, set(res.before.need) | set(res.plan.buy), s)
-        ctx["pricing"] = bool(stale or deep)
-        fetch_home_orders(loop, db, res, s)
-    db.commit()
-    _refresh_prices(loop, stale)
-    if deep:
-        _fetch_once(loop, "depth", deep, lambda mine: supply.ensure_depth(mine))
-    return render(request, "planner_plan.html", **ctx)
 
 
 @router.get("/item")

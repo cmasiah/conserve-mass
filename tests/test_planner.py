@@ -25,7 +25,13 @@ def _no_market_history(monkeypatch):
         return 0
     monkeypatch.setattr(planner_jobs, "ensure_volumes", nothing)
 
-PAGES = ["industry_build.html", "industry_overview.html", "industry_settings.html", "industry_prices.html", "planner_build.html", "planner_plan.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+PAGES = ["industry_build.html", "industry_settings.html", "industry_prices.html", "planner_reactions.html", "planner_window.html", "planner_finder.html"]
+
+
+def _steps(client, *steps):
+    """The Build page's steps as one text. Each shows its own part of the build, so a check
+    on "the build page" reads them together."""
+    return "\n".join(client.get(f"/industry/build/{s}").text for s in (steps or ("plan", "blueprints", "buy", "haul", "build", "sell")))
 
 
 def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
@@ -39,25 +45,22 @@ def _job(db, job_id, product, runs, minutes_ago=0, activity=1):
     db.commit()
 
 
-def test_build_page_shows_the_same_build_and_money_as_manufacturing(client, seeded, monkeypatch):
+def test_the_build_page_shows_the_build_and_the_money_the_costing_gives(client, seeded, monkeypatch):
     from app.services import mfg, planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
     seeded.expire_all()
-    page = client.get("/industry/planner").text
-    assert 'class="ore-hud pl"' in page and "planner-ore.css" in page and "/static/css/ore.css" in page
-    for label in ("Profit", "Materials to buy", "Slots"):
+    page = _steps(client)
+    assert 'class="ore-hud pl plan bw"' in page and "planner-ore.css" in page and "/static/css/ore.css" in page
+    for label in ("Profit", "Sells for", "Costs", "Still to buy"):
         assert f'k-l">{label}</span>' in page
-    assert "Before wave 1" in page and "Wave 3" in page and 'data-view="split"' in page
-    # the same numbers the Manufacturing page works from
+    assert "Wave 1" in page and "Wave 3" in page
+    # the same numbers the costing gives
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
     lad = planner.ladder(res, data)
     assert lad["sale"] == res.sell_gross and abs(lad["profit"] - res.profit) < 1e-6
     assert abs(lad["cost"] - res.total_before) < 1e-6          # contract sale: no fees, no shipping
-    # the old page is untouched and still shows the build
-    old = client.get("/industry/manufacturing").text
-    assert "Naglfar" in old and "Product Tree" in old
 
 
 def test_one_tree_adds_shared_parts_and_splits_them_per_product(client, seeded, monkeypatch):
@@ -79,8 +82,8 @@ def test_one_tree_adds_shared_parts_and_splits_them_per_product(client, seeded, 
     assert abs(sum(gel["share"].values()) - gel["qty"]) <= 1 and gel["share"][HULL] > gel["share"][PART]
     assert abs(sum(trit["share"].values()) - trit["qty"]) <= 1
     assert set(gel["outs"]) == {f"f{PART}", PART} and by[f"f{HULL}"]["ins"] == sorted([PART, TRIT])
-    page = client.get("/industry/planner").text
-    assert page.count('data-tile="%d"' % GEL) == 1 and page.count('data-tile="f%d"' % PART) == 1 and "its share" in page
+    tiles = _model(_steps(client, "plan"))["tiles"]                       # one tile an item on the page, each with its share
+    assert set(tiles[str(GEL)]["share"]) == {str(HULL), str(PART)} and f"f{PART}" in tiles and str(PART) in tiles
 
 
 def test_reactions_are_added_in_runs(client, seeded, monkeypatch):
@@ -94,7 +97,7 @@ def test_reactions_are_added_in_runs(client, seeded, monkeypatch):
     seeded.expire_all()
     rows = mfg.project_data(mfg.draft(seeded))["rows"]
     assert rows[0]["units"] == 50_000 and rows[0]["kind"] == "reaction"
-    page = client.get("/industry/planner").text
+    page = _steps(client)
     assert "runs · 50,000 u" in page
     client.post("/industry/planner/row/0", data={"csrf": csrf, "units": "500"})
     seeded.expire_all()
@@ -127,7 +130,7 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     assert mfg.compute(seeded, dict(data)).plan.from_jobs.get(PART) == 10            # Manufacturing: as before
     data["_reserved"] = planner.reserved(seeded)
     assert not mfg.compute(seeded, data).plan.from_jobs.get(PART)                    # Planner: held back
-    page = client.get("/industry/planner").text
+    page = _steps(client)
     assert "First two" in page and "kept for started builds" in page
     assert "_reserved" not in mfg.project_data(mfg.draft(seeded))                    # never saved with the build
     # an old job from before the start never counts; the rest go in and the build is done
@@ -265,7 +268,7 @@ def test_one_strip_leads_round_the_workspace_and_the_old_pages_are_folded_into_b
         assert f'href="{me}" aria-pressed="true"' in page, url
         assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 5, url
         assert 'href="/industry/overview"' not in page, url
-        assert 'data-tip="Manufacturing"' not in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
+        assert 'data-tip="Build"' not in page and 'data-tip="Planner"' not in page and page.count('data-tip="Manufacturing"') == 1, url     # one entry, named Manufacturing on the menu only
 
 
 def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, monkeypatch):
@@ -279,7 +282,7 @@ def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, m
     rows = {r["type_id"]: r for r in planner.targets_view(seeded, pj.settings(seeded)["targets"])}
     assert rows[PART]["coming"] == 12 and rows[PART]["short"] == 18 and not rows[PART]["reaction"]
     assert rows[GEL]["short"] == 1000 and rows[GEL]["reaction"] and rows[GEL]["runs"] == 5      # 200 a run
-    page = client.get("/industry/planner").text
+    page = _steps(client)
     assert "Stock to keep" in page and "2 short" in page and "Plan it" in page
     # the reaction planner makes the short reaction stock first
     assert "own use" in client.get("/industry/planner/reactions").text
@@ -306,7 +309,7 @@ def test_fee_check_compares_the_predicted_job_fee_with_what_was_paid(client, see
     seeded.commit()
     out = planner.fee_check(seeded)
     assert out["jobs"] == 1 and abs(out["predicted"] - want) < 1e-6 and abs(out["off_pct"] + 4.76) < 0.01
-    assert "Fee check" in client.get("/industry/planner").text
+    assert 'id="bw-feecheck-dlg"' in _steps(client, "sell")
     # an old job is left out: the index and CCP's prices have moved since
     _job(seeded, 901, PART, 20, minutes_ago=60 * 48)
     seeded.get(IndustryJob, 901).cost = 1.0
@@ -331,18 +334,18 @@ def _model(page):
     return json.loads(re.search(r'id="pn-model">(.*?)</script>', page, re.S).group(1))
 
 
-def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, seeded, monkeypatch):
+def test_the_plan_step_shows_the_verdict_and_one_tree_for_the_whole_build(client, seeded, monkeypatch):
     from app.services import mfg, planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "10", "te": "20"})
     # a hull sold on contract has no price until you set one: no profit, and the page names it
-    page = client.get("/industry/planner/plan").text
+    page = _steps(client, "plan")
     assert "Naglfar has no sale price" in page and 'k-v dim">—' in page
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
-    page = client.get("/industry/planner/plan").text
+    page = _steps(client, "plan")
     assert "has no sale price" not in page
-    assert 'class="ore-hud pl plan"' in page and "plan-ore.css" in page and "/static/plan.js" in page
-    assert 'href="/industry/build" aria-pressed="true"' in page                 # the old tab lights up Build in the strip
+    assert 'class="ore-hud pl plan bw"' in page and "plan-ore.css" in page and "/static/plan.js" in page
+    assert 'href="/industry/build" aria-pressed="true"' in page                 # Build is lit in the strip
     for label in ("Profit", "Sells for", "Costs", "Still to buy"):
         assert f'k-l">{label}</span>' in page
     seeded.expire_all()
@@ -364,19 +367,20 @@ def test_plan_tab_shows_the_verdict_and_one_tree_for_the_whole_build(client, see
     assert gel["takes"] and all(k in T for k in gel["ins"])
     assert T[str(PART)]["made"] and not T[str(TRIT)]["made"] and T[str(TRIT)]["source"] in ("buy", "depth", "depth+ship")
     assert [h["name"] for h in T[str(PART)]["hubs"]][0] == "AC2E-3" and T[str(PART)]["hubs"][0]["cur"]
-    # the same build list as the Build tab, with the sale channel and the copy cost on it
-    for tab in ("/industry/planner/plan", "/industry/planner"):
-        p = client.get(tab).text
-        assert 'action="/industry/planner/add"' in p and 'name="channel"' in p and "BPC a run" in p, tab
-    # today's Manufacturing page is untouched
-    old = client.get("/industry/manufacturing").text
-    assert "Naglfar" in old and "Product Tree" in old and "pn-model" not in old
+    # the build list, with the sale channel and the copy cost on it
+    assert 'action="/industry/planner/add"' in page and 'name="channel"' in page and "BPC a run" in page
+    # the old pages' addresses land on the Build page
+    for old, new in (("/industry/manufacturing", "/industry/build"), ("/industry/manufacturing?tab=settings", "/industry/build/settings"),
+                     ("/industry/manufacturing?tab=prices", "/industry/build/prices"), ("/industry/planner", "/industry/build"),
+                     ("/industry/planner/plan", "/industry/build/plan")):
+        r = client.get(old, follow_redirects=False)
+        assert r.status_code == 308 and r.headers["location"] == new, old
 
 
-def test_plan_tab_with_nothing_on_the_list_offers_the_add_box(client, seeded, monkeypatch):
+def test_the_plan_step_with_nothing_on_the_list_offers_the_add_box(client, seeded, monkeypatch):
     _setup(seeded, monkeypatch)
-    page = client.get("/industry/planner/plan").text
-    assert "Start a plan" in page and 'id="pl-q"' in page and "pn-model" not in page
+    page = _steps(client, "plan")
+    assert "Plan a build" in page and 'id="pl-q"' in page and "pn-model" not in page
 
 
 def test_a_price_choice_is_set_in_one_click(client, seeded, monkeypatch):
@@ -393,7 +397,7 @@ def test_a_price_choice_is_set_in_one_click(client, seeded, monkeypatch):
     assert r.status_code == 200 and r.json() == {"ok": True}
     data, srcs = now()
     assert PART in data["buy"] and srcs[str(PART)] == "depth+ship"
-    T = _model(client.get("/industry/planner/plan").text)["tiles"]
+    T = _model(_steps(client, "plan"))["tiles"]
     assert T[str(PART)]["kind"] == "buy" and T[str(PART)]["set_buy"] and T[str(PART)]["source"] == "depth+ship"
     client.post(step % TRIT, data={"csrf": csrf, "source": "depth"})
     data, srcs = now()
@@ -403,18 +407,18 @@ def test_a_price_choice_is_set_in_one_click(client, seeded, monkeypatch):
     client.post(step % PART, data={"csrf": csrf, "buy": "0"})                 # Build it
     data, _ = now()
     assert PART not in data["buy"]
-    assert _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]["kind"] == "made"
+    assert _model(_steps(client, "plan"))["tiles"][str(PART)]["kind"] == "made"
 
 
-def test_changes_made_on_the_plan_tab_come_back_to_it(client, seeded, monkeypatch):
+def test_changes_made_on_a_step_come_back_to_it(client, seeded, monkeypatch):
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    plan = {"Referer": "http://testserver/industry/planner/plan"}
+    plan = {"Referer": "http://testserver/industry/build/plan"}
     r = client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5"}, headers=plan, follow_redirects=False)
-    assert r.headers["location"] == "/industry/planner/plan"
+    assert r.headers["location"] == "/industry/build/plan"
     r = client.post("/industry/planner/row/1", data={"csrf": csrf, "units": "7"}, headers=plan, follow_redirects=False)
-    assert r.headers["location"] == "/industry/planner/plan"
+    assert r.headers["location"] == "/industry/build/plan"
     r = client.post("/industry/planner/row/1", data={"csrf": csrf, "delete": "1"}, follow_redirects=False)
-    assert r.headers["location"] == "/industry/planner"
+    assert r.headers["location"] == "/industry/build"                    # no page named: the Build page, on its last step
 
 
 def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seeded, monkeypatch):
@@ -427,7 +431,7 @@ def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seede
     from tests.test_manufacturing import _skills
     from app.models import Character
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "units": "10"})
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "units": "10"})
     for cid in CHARS:                                     # two builders, five manufacturing slots each
         seeded.get(Character, cid).track_slots = True
         _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 4, "Reactions": 5,
@@ -490,7 +494,7 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
     carried = {r["type_id"]: r["qty"] for r in haul["items"]}
     assert carried[PART] == 10 and carried[TRIT] == 500 and not res.no_haul
     buy0, plates0 = res.plan.buy.get(TRIT, 0), res.plan.from_stock[PART]
-    page = client.get("/industry/planner").text
+    page = _steps(client)
     row = page[page.index('<details class="pl-gx">'):]
     assert f"{haul['label']} → {haul['to_label']}" in row and "2 items" in row      # the line: place to place
     assert 'class="hv-pill pl-ship' in row and haul["ship"] in ("Blockade runner", "Jump freighter", "Freighter", "Deep space transport")   # the ship that flies it, first
@@ -505,7 +509,7 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
     assert {r["type_id"] for r in haul["items"]} == {PART}
     assert res.plan.buy[TRIT] == buy0 + 500 and res.plan.from_stock[PART] == plates0
     assert [(b["type_id"], b["site_id"], b["qty"], b["system"]) for b in res.no_haul] == [(TRIT, FAR, 500, "R3W-XU")]
-    page = client.get("/industry/planner").text
+    page = _steps(client)
     assert "Tritanium · 500 left in R3W-XU" in page and "Haul again" in page
     # the whole haul at once, then back again
     client.post("/industry/manufacturing/haul/buy", data={"csrf": csrf, "type_id": [str(TRIT), str(PART)], "site_id": str(FAR), "on": "1"})
@@ -525,33 +529,29 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
 def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
     """They used to print the raw owner keys: ('corp', 98000001) → ('char', 90000001)."""
     from app.web.routes import planner as route
-    _naglfar_x2(client, seeded, monkeypatch)
     move = {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "before",
             "from": ("corp", 98000001), "to": ("char", 90000001), "from_label": "Test Corp", "to_label": "Test Pilot's hangar",
             "items": [{"type_id": TRIT, "name": "Tritanium", "qty": 7, "value": 31.5, "m3": 0.07, "for": ["Capital Armor Plates"]}],
             "value": 31.5, "m3": 0.07, "key": "hand:1"}
     monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
-    page = client.get("/industry/planner").text
+    _naglfar_x2(client, seeded, monkeypatch)                  # (after the stand-in: adding to the list draws the page)
+    page = _steps(client, "haul")
     assert re.search(r"<b>Test Corp</b> <i[^>]*>→</i> <b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
     assert "Corp member contracts to Test Pilot." in page and "for Capital Armor Plates" in page
 
 
 def test_plan_tiles_say_where_an_item_is_built_and_what_each_hub_costs(client, seeded, monkeypatch):
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    T = _model(client.get("/industry/planner/plan").text)["tiles"]
+    T = _model(_steps(client, "plan"))["tiles"]
     part = T[str(PART)]
     assert part["at"] == "" and not part["moved"]
     assert all(isinstance(h["idx"], float) for h in part["hubs"]) and part["hubs"][0]["idx"] > 0
     other = next(h for h in part["hubs"] if not h["home"])
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": str(PART), "system_id": str(other["id"])})
-    part = _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]
+    part = _model(_steps(client, "plan"))["tiles"][str(PART)]
     assert part["at"] == other["name"] and part["moved"]
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": str(PART), "system_id": ""})
-    assert _model(client.get("/industry/planner/plan").text)["tiles"][str(PART)]["at"] == ""
-    # the tabs sit in the same place on every Planner page: Manufacturing is to their left
-    for url in ("/industry/planner", "/industry/planner/plan"):
-        head = client.get(url).text.split('<header class="ore-head">')[1].split("</header>")[0]
-        assert head.index('href="/industry/manufacturing"') < head.index('class="ore-seg pl-tabs"')
+    assert _model(_steps(client, "plan"))["tiles"][str(PART)]["at"] == ""
 
 
 def test_a_job_starts_when_its_own_inputs_are_ready_not_when_the_whole_level_is(client, seeded, monkeypatch):
@@ -603,21 +603,9 @@ def test_a_job_starts_when_its_own_inputs_are_ready_not_when_the_whole_level_is(
                 assert sum(1 for o in js if o["start"] < j["end"] and o["end"] > j["start"]) <= cap
 
 
-def _build_tiles(page):
-    """The Build tab's tree as it is drawn: {tile key: {state, says, says_part, bar, card}}."""
-    import html
-    out = {}
-    for m in re.finditer(r'<div class="pl-tile k-\w+ s-(\w+)[^"]*" data-tile="([^"]+)"[^>]*?data-says="([^"]*)" data-says-part="([^"]*)"'
-                         r"[^>]*?data-tip-rows='([^']*)'>(.*?)</div>", page, re.S):
-        bar = re.findall(r'class="m-(?:stock|jobs)" style="width:([\d.]+)%"', m.group(6))
-        out[m.group(2)] = {"state": m.group(1), "says": html.unescape(m.group(3)), "says_part": html.unescape(m.group(4)),
-                           "card": json.loads(html.unescape(m.group(5))), "bar": [float(x) for x in bar]}
-    return out
-
-
-def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monkeypatch):
-    """The Plan tab's tree and the Build tab's tree are drawn from one model: the same words,
-    bar and hover card for every item, running jobs included. Need is for the whole build as
+def test_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monkeypatch):
+    """The tree is drawn from one model: words, bar and hover card for every item, running
+    jobs included. Need is for the whole build as
     if nothing were on hand; with parts already in stock, the minerals those parts would have
     taken are never needed, so the bar is full and the card says how much is already covered."""
     from datetime import timedelta
@@ -637,8 +625,7 @@ def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    plan_page, build_page = client.get("/industry/planner/plan").text, client.get("/industry/planner").text
-    model = _model(plan_page)["tiles"]
+    model = _model(_steps(client, "plan"))["tiles"]
     # The plates: 20 needed, 12 in stock, 8 in a running job, none left to make.
     part = next(t for t in model.values() if t["id"] == PART)
     assert (part["qty"], part["have"], part["used"], part["coming"], part["short"]) == (20, 12, 12, 8, 0)
@@ -650,23 +637,15 @@ def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left
     assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
     assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
     assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
-    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "by parts made or in stock"],
+    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "parts already made"],
                                 ["In stock", "2,000", "uses 1,898"]]
     # Something really short says how much, and its bar stops there.
     seeded.get(Asset, 2).quantity = 1000
     seeded.commit()
-    plan_page, build_page = client.get("/industry/planner/plan").text, client.get("/industry/planner").text
-    model = _model(plan_page)["tiles"]
+    model = _model(_steps(client, "plan"))["tiles"]
     trit = next(t for t in model.values() if t["id"] == TRIT)
     assert (trit["short"], trit["state"], trit["says"], trit["says_part"]) == (898, "buy", "Buy 898", "To buy")
     assert trit["bar"] == [round((2752 - 898) * 100 / 2752, 2), 0.0] and trit["covered"] == 854
-    # The Build tab's tree shows exactly that, tile for tile.
-    drawn = _build_tiles(build_page)
-    assert set(drawn) == set(model) and len(drawn) >= 4
-    for key, t in model.items():
-        d = drawn[key]
-        assert (d["state"], d["says"], d["says_part"], d["card"]) == (t["state"], t["says"], t["says_part"], t["card"]), t["name"]
-        assert d["bar"] == ([] if t["kind"] == "final" else t["bar"]), t["name"]
     assert planner.says(dict(model[str(TRIT)]))["card"] == trit["card"]            # one function decides it
     # On the face of a tile big numbers are shortened the same way everywhere; the card keeps them exact.
     assert [planner.amount(x) for x in (865, 99_999, 275_595, 34_757_799, 119_223_949, 2_100_000_000)] == \
@@ -686,18 +665,15 @@ def test_both_trees_say_the_same_and_a_tile_is_only_short_when_something_is_left
     assert "prefers-reduced-motion" in css.split("@keyframes pn-fill")[1]                       # still, for those who ask for it
     assert "${t.part ? ' is-part' : ''}" in Path("app/web/static/plan.js").read_text()
     assert "Building, still short" in client.get("/industry/build/plan").text
-    assert trit["face"] == "2,752" and '<b data-q>2,752</b> <i data-s>Buy 898</i>' in build_page
-    for f in ("plan.js", "planner.js"):
-        assert "if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;" in Path("app/web/static/" + f).read_text()
+    assert trit["face"] == "2,752"
+    assert "if (Math.abs(v) >= Math.max(d, 1e5)) return (v / d).toFixed(1) + u;" in Path("app/web/static/plan.js").read_text()
     js = Path("app/web/static/plan.js").read_text()
     assert "t.qty - t.short" not in js and "t.bar" in js and "t.card" in js        # the Plan tab draws the model, no sums of its own
-    # Hover cards on both trees open upward, so the parts under a tile stay in view; Bought is centred.
-    assert 'id="pn-tree" data-csrf=' in plan_page and plan_page.count('data-tip-side="top"') == 1
-    assert 'id="pl-tree" data-tip-side="top"' in build_page
+    # Hover cards on the tree open upward, so the parts under a tile stay in view.
+    plan_page = client.get("/industry/build/plan").text
+    assert re.search(r'id="pn-tree" data-csrf="[^"]*" data-tip-side="top"', plan_page)
     tips = Path("app/web/static/tips.js").read_text()
     assert "side === 'top'" in tips and '[data-tip-side="top"]' in tips
-    css = Path("app/web/static/css/planner-ore.css").read_text()
-    assert ".pl-level.is-buys { border-top: 0; }" in css and "flex-start" not in css.split(".pl-level.is-buys")[1].split("\n")[0]
     assert ".pn-sub .pn-row" not in Path("app/web/static/css/plan-ore.css").read_text()   # opened rows are centred like the rest
 
 
@@ -759,8 +735,8 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     assert a["jobs"] == 2 and a["fees"] == pytest.approx(900_000 * 20 / 30 + 4_000_000)     # only the build's share of the plates job
     assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
     assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
-    page = client.get("/industry/planner").text
-    assert "Job fees paid" in page and "of it by contract" in page and "Past builds" not in page
+    page = _steps(client)
+    assert "Job fees paid" in page and '["By contract", "' in page.replace("&#34;", '"') and "Past builds" not in page
     # Released: it is a past build, with the same figures.
     client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
     seeded.expire_all()
@@ -768,7 +744,7 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     old = planner.past(seeded)
     assert [x["id"] for x in old] == [b["id"]] and old[0]["closed"] and old[0]["plan"]["profit"] == pytest.approx(res.profit)
     assert planner.actuals(seeded, old)[b["id"]]["fees"] == pytest.approx(a["fees"])
-    page = client.get("/industry/planner").text
+    page = _steps(client)
     assert "Past builds · 1" in page and "Two Naglfars" in page and "Fees paid" in page
     # A build started before plans were kept still shows its fees.
     assert planner.actuals(seeded, [{**old[0], "plan": None}])[b["id"]]["bought"] == 0
@@ -811,7 +787,7 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     assert "Materials from stock" in stock and 'data-filter-v="raw" aria-pressed="true"' in stock and "Stock before" not in stock
     assert 'data-filter-v="reaction"' in fees and "data-filter-q" in fees
     # The tree is the Plan tab's own, from the same model.
-    assert _model(pages["plan"]) == _model(client.get("/industry/planner/plan").text)
+    assert _model(pages["plan"]) == _model(_steps(client, "plan"))
     # The track: the first step with something waiting is marked as next; Back and Next walk in order.
     assert re.search(r'class="bw-step is-next[^"]*" href="/industry/build/blueprints"', pages["plan"])       # no blueprint is owned here
     assert "Next: Blueprints" in pages["plan"] and "Back:" not in pages["plan"]
@@ -830,7 +806,7 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     assert r.status_code == 303 and r.headers["location"] == "/industry/build/build"
     assert "Pair" in client.get("/industry/build/build").text                                  # the started build shows on Build
     r = client.post("/industry/planner/start", data={"csrf": csrf, "name": "Old way"}, follow_redirects=False)
-    assert r.headers["location"] == "/industry/planner"                                        # the Planner still returns to itself
+    assert r.headers["location"] == "/industry/build"                                          # no page named: the Build page
     assert workspace.step_of("http://x/industry/build/sell?x=1") == "/industry/build/sell" and workspace.step_of("http://x/industry/build/zz") is None
     # An empty list: no steps, just the way to start one.
     for i in (1, 0):
@@ -923,7 +899,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.plan.demand[PART] == 30 and res.plan.more == {PART: 10} and st.excess >= 10
     assert res.plan.buy[TRIT] > base.plan.buy[TRIT] and res.material_cost > base.material_cost   # the spare's materials are bought
     assert res.spare_value >= st.excess * res.price[PART] > 0                        # and the spare counts as stock made
-    page = client.get("/industry/planner/plan").text
+    page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
     assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
     assert tile["card"][0] == ["Need", "30", "20 for the build"]
@@ -941,9 +917,9 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
     kept, _ = now()
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
-    page = client.get("/industry/planner/plan").text
+    page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
-    assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["spare"] == "keep"
+    assert ["Spare", "10", "kept as stock"] in tile["card"] and tile["spare"] == "keep"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "jsv"})
     sold, _ = now()
     jsv = float(seeded.get(MarketPrice, PART).jita_sell)
@@ -1003,7 +979,7 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     from app.config import get_settings
     cfg = get_settings()
     if cfg.orchard_ready:
-        assert f'href="{cfg.orchard_root}"' in chip and 'target="_blank" rel="noopener"' in chip and "the Orchard website" in chip and "↗" in chip
+        assert f'href="{cfg.orchard_root}"' in chip and 'target="_blank" rel="noopener"' in chip and "Orchard website" in chip and "↗" in chip
     else:
         assert 'href="/cherry"' in chip and "target=" not in chip
 
@@ -1146,13 +1122,21 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     seeded.add(Character(character_id=9001, name="Slot Tester"))
     seeded.add(CharacterSkill(character_id=9001, skill_id=3380, trained_level=5, active_level=5))
     seeded.commit()
+    # Characters: a card for each one with jobs in this build (a click opens their jobs); the
+    # others are only in "Who builds", where anyone can be left out of this build or brought back.
     page = client.get("/industry/build/build").text
-    assert 'id="bw-people"' in page and "Slot Tester" in page and "Leave out</button>" in page and "left out" not in page
+    cards, who = page.split('id="bw-people"')[1].split("</section>")[0], page.split('id="bw-who-dlg"')[1].split("</dialog>")[0]
+    assert "Slot Tester" in who and 'data-open-dialog="bw-who-dlg"' in cards
+    assert cards.count('class="bw-char"') == page.count('<dialog id="bw-jobs-') <= who.count('name="character_id"')
+    assert 'aria-pressed="true">In</button>' in who and "Left out</button>" not in who and "1 left out" not in page
+    for pe in re.findall(r'data-open-dialog="bw-jobs-(\d+)"', cards):                  # every card has its jobs pop-up
+        assert f'<dialog id="bw-jobs-{pe}"' in page
+    assert re.findall(r'data-open-dialog="bw-jobs-(\d+)"', cards)
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": ""})
     page = client.get("/industry/build/build").text
-    assert "1 left out" in page and "Bring back</button>" in page
+    assert "1 left out" in page and 'aria-pressed="false">Left out</button>' in page
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": "1"})
-    assert "left out" not in client.get("/industry/build/build").text
+    assert "1 left out" not in client.get("/industry/build/build").text
     # Projects: save this build, see it on the overview, open it again.
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Two Naglfars"})
     over = client.get("/industry/build/plan").text
@@ -1222,10 +1206,11 @@ def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch
     client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "0"})
     buy = client.get("/industry/build/buy").text
     assert "0 of 1 compressed" in buy and "0 of 1 unrefined" in buy and not res().gas[0]["use"] and not res().alchemy[0]["use"]
-    # Plan: a part switched to buy by hand shows under Often bought, with Clear buys.
+    # Plan: parts switched to buy by hand can all be built again from Build or buy (its hover names them).
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
     plan = client.get("/industry/build/plan").text
-    assert 'id="bw-often"' in plan and "Clear buys" in plan and 'action="/industry/manufacturing/buy-bulk"' in plan
+    assert 'id="bw-often"' not in plan and "Build all · 1 bought" in plan and 'action="/industry/manufacturing/buy-bulk"' in plan
+    assert re.search(r'Capital Armor Plates(&#34;|"), ?(&#34;|")Buy (→|\\u2192) Build', plan)          # the hover: what the click changes
     client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "clear": "1"})
     assert PART not in mfg.project_data(mfg.draft(seeded)).get("buy", []) or not res().plan.buy.get(PART)
     # Build: characters are tiles with a dot per slot; a group of jobs can go to one of them.
@@ -1411,7 +1396,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
         return {p.name: mfg.project_data(p) for p in seeded.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False)))}
     d = drawer()
     assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
-    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "the list is not saved" in d
+    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "list not saved" in d
     # Projects is a pop-up now, opened from the builds bar on every step; it comes back open after a save
     assert 'data-open-dialog="bw-projects-dlg"' in client.get("/industry/build/buy").text
     assert "bw-pj-open" in Path("app/web/static/build-projects.js").read_text()
@@ -1424,9 +1409,12 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     assert f"/projects/{pid}/load" not in d                     # it is what the list holds: nothing to open
 
     # The list changes: the drawer says so and offers to put the list into the project.
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Winter Order" in d and "the list has changed" in d and "Update Winter Order</button>" in d
+    assert "Changed since Winter Order · 1" in d and "1 changed since Winter Order" in d and "Update Winter Order</button>" in d
+    # the pill and the Update button say what differs, as values: the plates went from none to five
+    assert d.count('data-tip-head="Changed since Winter Order"') == 1 and 'data-tip-head="Update Winter Order"' in d
+    assert re.search(r'Capital Armor Plates(&#34;|"), ?(&#34;|")0 (→|\\u2192) 5(&#34;|"), ?(&#34;|")\+5', d)
     assert "On the list · changed" in d and "Open again</button>" in d
     assert [r["type_id"] for r in saved()["Winter Order"]["rows"]] == [HULL]
     page = client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "project_id": str(pid)},
@@ -1436,7 +1424,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     assert "Saved as Winter Order" in drawer()
 
     # Saving under a name already saved updates that project: never two with one name.
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": GEL, "units": "100", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": GEL, "units": "100", "me": "0", "te": "0"})
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "  winter order "})
     now = saved()
     assert list(now) == ["Winter Order"] and [r["type_id"] for r in now["Winter Order"]["rows"]] == [HULL, PART, GEL]
@@ -1444,9 +1432,9 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
 
     # A second project, then a change nobody saved: opening the first keeps the changed list.
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Spring Order"})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Spring Order" in d and "kept as a project first" in d
+    assert "Changed since Spring Order" in d and "saved as a project" in d        # (what Open does with the unsaved list)
     page = client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf},
                        headers={"referer": "http://testserver/industry/build/plan"}).text
     assert "Opened “Winter Order”. The list you had is kept as “Spring Order (kept " in page
@@ -1475,7 +1463,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     page = client.get("/industry/build/plan").text
     d = page.split('id="bw-projects"')[1].split("</details>")[0]
     assert "Empty</i>" in d and "Save as new" not in d and d.count("Open</button>") == 2 and "Update</button>" not in d
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
     page = client.post("/industry/manufacturing/clear", data={"csrf": csrf},
                        headers={"referer": "http://testserver/industry/build/plan"}).text
     assert "New build. The list you had is kept as “Unsaved list (kept " in page and len(saved()) == 3
@@ -1526,7 +1514,9 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     plan = client.get("/industry/build/plan").text
     advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
     assert '<span data-copy="Capital Armor Plates">Capital Armor Plates</span></td><td class="num" data-v="20">20</td>' in advice
-    assert "Titanium Carbide" not in advice and "1 cheaper built" in advice     # cheaper to build: counted, not listed
+    # cheaper to build: counted, not listed; the count's hover names it and what buying would add
+    assert "Titanium Carbide" not in advice.split("<table")[1] and "1 cheaper built" in advice
+    assert re.search(r'\["Titanium Carbide", "[^"]+", "dearer bought"\]', advice.replace("&#34;", '"'))
     # "Bought at" is a choice on the row: it prices the part another way without switching it to Buy
     assert '<option value="buy" selected>JBV</option>' in advice.replace("selected >", "selected>")
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "price_at": "depth"})
@@ -1566,7 +1556,7 @@ def test_homes_list_is_rebuilt_by_a_change_it_rests_on_and_not_by_a_write_elsewh
     seeded.commit()
     client.get("/")
     assert len(built) == 2                                        # a price the build rests on
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "3", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "3", "me": "0", "te": "0"})
     client.get("/")
     assert len(built) == 3                                        # the build itself
     kept = next(iter(needs_you._kept.values()))
@@ -1584,3 +1574,28 @@ def test_the_tile_menus_fly_out_does_not_share_a_class_with_the_trees_boxes():
     assert "pn-flyout" in js and "box.className = 'pn-sub'" in js
     for rule in re.findall(r"([^{}]*\.pn-sub\b[^{}]*)\{([^}]*)\}", css):
         assert ".pn-fly" not in rule[0] and "display: none" not in rule[1].replace("display:none", "display: none"), rule[0]
+
+
+def test_the_tree_starts_clean_on_a_view_swap_and_puts_panels_under_their_own_tile():
+    """An open panel used to be placed while its column still spanned the page, so in
+    Everything together it landed under the last tile of the column, far from its own; and
+    what was opened in one view stayed open in the other. Panels now wait until the tree is
+    laid out, a view swap closes them all, and a panel closes from its own header."""
+    js = Path("app/web/static/plan.js").read_text()
+    assert "waiting.push([host, el, f" in js and "function settle()" in js and "settle();" in js
+    assert js.count("st.open.clear()") == 2                 # swapping views, and picking a product among the others
+    assert "data-close" in js and "'--at'" in js            # Close on the panel; the notch under its tile
+    css = Path("app/web/static/css/plan-ore.css").read_text()
+    assert ".pn-sub-b::before" in css and ".pn-row:has(> .pn-tile.is-open)" in css
+    # one at a time: the picked product is lit, the others lose the amber band and the back light
+    assert ".pn-strip .pn-tile.is-picked" in css and "border-top-color: #5b6272" in css
+
+
+def test_waves_list_the_job_then_how_its_runs_are_cut_into_jobs(client, seeded, monkeypatch):
+    """Job, Jobs, Item, Runs, Makes (then where and how long): a box a job with its runs, and
+    no fee column (fees are on Sell)."""
+    _naglfar_x2(client, seeded, monkeypatch)
+    waves = client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Job", "Jobs", "Item", "Runs", "Makes", "Where", "Time"]
+    assert '<b class="num">2</b><i class="pl-job">1</i><i class="pl-job">1</i>' in waves        # two hull copies: two jobs of one run
+    assert "Fee" not in waves

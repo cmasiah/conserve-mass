@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
 {% if elsewhere or moved or hub_plans %}
 <section class="ore-panel" id="pl-where">
   <div class="pl-th"><h2>Where to build{% set worth = elsewhere | selectattr('worth') | list %}{% if worth %} <span class="ore-tag">{{ worth | sum(attribute='save') | isk }} to save</span>{% endif %}</h2>
@@ -8,7 +8,7 @@
   {% if moved %}
   <div class="pl-moved" aria-label="Moved by you">
     {% for m in moved %}<form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ m.type_id }}"><input type="hidden" name="system_id" value="">
-      <span class="pl-mv">{{ ic(m.type_id) }} {{ m.name }} <i class="hv-pill hv-pill-front">{{ m.hub }}</i><button class="ore-chip dim" {{ tc('Move back', [['Now built in', m.hub, 'your choice'], ['Goes back to', 'the build system', '']]) }}>Move back</button></span></form>{% endfor %}
+      <span class="pl-mv">{{ ic(m.type_id) }} {{ m.name }} <i class="hv-pill hv-pill-front">{{ m.hub }}</i><button class="ore-chip dim" {{ tc('Move back', [['Built in', m.hub ~ ' → automatic', '']]) }}>Move back</button></span></form>{% endfor %}
   </div>
   {% endif %}
   {% if hub_plans %}
@@ -19,7 +19,7 @@
         <td class="num {{ 'dim' if r.now }}">{% if r.now %}{{ r.jobs | isk }}{% else %}{{ ('+' if r.delta > 0 else '−') ~ (r.delta | abs | isk) if r.delta | abs > 0.5 else 'same' }}{% endif %}</td>
         <td class="num">{{ r.m3 | m3 if r.m3 >= 1 else '—' }}</td>
         <td class="num">{{ r.trips or ('—' if r.haul is not none else '?') }}</td>
-        <td class="num">{% if r.haul is none %}<span class="dim" {{ tc('Not priced', [['Needs', 'a jump pilot', 'Jump Planner'], ['And', 'a route', 'between the hubs']]) }}>not priced</span>{% else %}{{ r.haul | isk if r.haul > 0.5 else '—' }}{% endif %}</td>
+        <td class="num">{% if r.haul is none %}<span class="dim" {{ tc('Jump fuel', [['Not priced', 'no pilot or route', 'Jump Planner']]) }}>not priced</span>{% else %}{{ r.haul | isk if r.haul > 0.5 else '—' }}{% endif %}</td>
         <td class="num {{ 'pos' if r.net < -0.5 else ('neg' if r.net > 0.5 else 'dim') }}">{% if r.now %}—{% else %}{{ ('+' if r.net > 0 else '−') ~ (r.net | abs | isk) if r.net | abs > 0.5 else 'same' }}{% endif %}</td>
         <td class="num">{% if not r.now %}<form method="post" action="/industry/manufacturing/hubs" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
           {% if r.split %}<input type="hidden" name="build_hub" value="{{ r.parts_in }}"><input type="hidden" name="all_here" value="1"><input type="hidden" name="products_in" value="{{ r.system_id }}"><button class="ore-chip">Do this</button>

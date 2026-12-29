@@ -135,13 +135,19 @@
 .ore-hud .bw-av { border-radius: 2px; border: 1px solid var(--line); flex: none; }
 /* Characters as tiles: who, how many jobs, a dot per slot, leave out. */
 .ore-hud .bw-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .5rem; }
-.ore-hud .bw-char { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "av n b" "d d d"; align-items: center; gap: .35rem .6rem; padding: .55rem .65rem; background: rgba(255, 255, 255, .02); border: 1px solid var(--line); border-radius: 2px; }
+/* A character on this build: a card that is a button (it opens that character's jobs). */
+.ore-hud .bw-char { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "av n b" "d d d"; align-items: center; gap: .35rem .6rem; padding: .6rem .7rem;
+  width: 100%; text-align: left; font: inherit; color: var(--bone); cursor: pointer; background: rgba(255, 255, 255, .02); border: 1px solid var(--line); border-radius: 2px;
+  transition: border-color .12s, background-color .12s, transform .12s; }
+.ore-hud .bw-char:hover, .ore-hud .bw-char:focus-visible { border-color: var(--amber); background: rgba(245, 158, 11, .06); outline: none; }
+.ore-hud .bw-char-go { grid-area: b; padding: .1rem .5rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .bw-char:hover .bw-char-go, .ore-hud .bw-char:focus-visible .bw-char-go { border-color: var(--amber); color: var(--amber); }
+.ore-hud .bw-char-n small .hv-pill { font-size: .62rem; }
 .ore-hud .bw-char.is-out { opacity: .55; }
 .ore-hud .bw-char > .bw-av { grid-area: av; }
 .ore-hud .bw-char-n { grid-area: n; min-width: 0; display: flex; flex-direction: column; }
 .ore-hud .bw-char-n b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ore-hud .bw-char-n small { color: var(--steel); font-size: .8rem; }
-.ore-hud .bw-char > form { grid-area: b; }
 .ore-hud .bw-dots { grid-area: d; display: flex; flex-wrap: wrap; gap: .2rem .9rem; }
 .ore-hud .bw-dots span { display: inline-flex; align-items: center; gap: .18rem; }
 .ore-hud .bw-dots em { font-style: normal; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: var(--steel); margin-right: .2rem; }
@@ -149,10 +155,17 @@
 .ore-hud .bw-dot.is-used { background: var(--amber); border-color: var(--amber); }
 .ore-hud .bw-dot.is-busy { background: var(--steel); }
 .ore-hud .bw-dot.is-kept { border-style: dashed; border-color: var(--amber); }
-.ore-hud .bw-who > summary { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; }
 .ore-hud .bw-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .55rem; color: var(--steel); font-size: .8rem; }
 .ore-hud .bw-legend span { display: inline-flex; align-items: center; gap: .3rem; }
-.ore-hud .bw-who > summary .hv-pill { justify-self: start; }
+/* Who builds, and a character's jobs: tables inside a pop-up that scrolls by itself */
+.ore-hud .bw-pop-scroll { max-height: 66vh; overflow-y: auto; margin-top: .6rem; }
+.ore-hud .bw-who-t { margin-bottom: 1rem; }
+.ore-hud .bw-who-t td { vertical-align: middle; }
+.ore-hud .bw-who-t tr.is-out td { opacity: .55; }
+.ore-hud .bw-who-c { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.ore-hud .bw-who-c .ore-chip, .ore-hud .bw-who-t .ore-chip { display: inline-flex; align-items: center; gap: .3rem; }
+.ore-hud .bw-who-c .ore-chip small { color: var(--steel); }
+.ore-hud .ore-pop-h h3 .bw-av { vertical-align: -5px; margin-right: .3rem; }
 
 /* ISK tied up: one block per wave, as wide as it runs and as tall as the money held. */
 .ore-hud .bw-tied { display: flex; align-items: flex-end; gap: 2px; height: 6.5rem; padding-top: .4rem; border-bottom: 1px solid var(--line); }
@@ -249,3 +262,22 @@
 .ore-hud .bw-pop-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .7rem 0; }
 .ore-hud .bw-pop-tools .ore-find { width: 15rem; }
 .ore-hud .bw-pop-tools [data-filter-n] { margin-left: auto; }
+/* Waves: how an item's runs are cut into jobs. One box a job (its runs), or "n × runs" when there are many. */
+.ore-hud .pl-jobs { white-space: nowrap; }
+.ore-hud .pl-jobs > b { display: inline-block; min-width: 1.6rem; margin-right: .45rem; color: var(--bone); font-size: 1rem; }
+.ore-hud .pl-job { display: inline-block; min-width: 1.9rem; margin: 0 .2rem .1rem 0; padding: .02rem .35rem; border: 1px solid #3a3f4b; border-radius: 2px; background: #15181d;
+  color: var(--bone); font: 400 .8rem "JetBrains Mono", monospace; font-style: normal; text-align: center; }
+.ore-hud .pl-job.is-many { color: var(--bone); }
+.ore-hud .pl-wave-t th:nth-child(1) { width: 5rem; }
+/* Stockpiles: the header's button (amber when the build is not counting everything) and its pop-up */
+.ore-hud #bw-stockb i { margin-left: .3rem; font-style: normal; font-family: "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; }
+.ore-hud .bw-stockb-off { border-color: var(--amber); color: var(--amber); }
+.ore-hud .bw-su { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: .9rem 1rem; margin-top: .9rem; align-items: start; }
+.ore-hud .bw-su-l { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; padding-top: .1rem; color: var(--steel); font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .bw-su-v { display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.ore-hud .bw-su-v .ore-check { text-transform: none; letter-spacing: 0; font: 400 .92rem inherit; color: var(--bone); }
+.ore-hud .bw-su-places { max-height: 14rem; overflow-y: auto; padding-right: .3rem; }
+.ore-hud .bw-su-places .ore-check { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+.ore-hud .bw-su-places .ore-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .bw-su-v textarea { width: 100%; }
+.ore-hud .bw-su-bad { color: var(--steel); font-size: .82rem; overflow-wrap: anywhere; }

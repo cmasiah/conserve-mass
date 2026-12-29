@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
 {% set L = ladder %}{% set su = slot_use %}
 <section class="ore-panel" id="pl-money">
   <h2>Money</h2>
@@ -7,7 +7,7 @@
     <div class="pl-lr is-top"><span>Sale</span><b class="num">{{ L.sale | isk if L.sale else '—' }}</b><i class="pl-bar"><i style="width:100%"></i></i></div>
     {% for st in L.steps %}
     {% set pop = {'Job fees': 'bw-fees-dlg', 'Materials from stock': 'bw-stock-dlg'}.get(st.label) %}
-    <div class="pl-lr{{ ' is-pop' if pop }}" {% if pop %}data-open-dialog="{{ pop }}" role="button" tabindex="0"{% endif %} {{ tc(st.label, [['Amount', '{:,.0f}'.format(st.isk), 'ISK'], ['Of the sale', '%.1f' | format(st.pct) ~ '%', '']] + ([['Click', 'for every line', '']] if pop else [])) }}><span>− {{ st.label }}</span><b class="num">{{ st.isk | isk }}</b><i class="pl-bar neg"><i style="width:{{ [st.pct, 100] | min }}%"></i></i></div>
+    <div class="pl-lr{{ ' is-pop' if pop }}" {% if pop %}data-open-dialog="{{ pop }}" role="button" tabindex="0"{% endif %} {{ tc(st.label, [['Amount', '{:,.0f}'.format(st.isk), 'ISK'], ['Of the sale', '%.1f' | format(st.pct) ~ '%', '']]) }}><span>− {{ st.label }}</span><b class="num">{{ st.isk | isk }}</b><i class="pl-bar neg"><i style="width:{{ [st.pct, 100] | min }}%"></i></i></div>
     {% endfor %}
     <div class="pl-lr is-sum"><span>Profit</span><b class="num {{ 'neg' if L.profit is not none and L.profit < 0 else 'pos' }}">{{ L.profit | isk if L.profit is not none else '—' }}</b>
       <i class="pl-pct num">{{ ('%.1f' | format(L.margin) ~ '% over cost') if L.margin is not none else 'set a sale price' }}</i></div>

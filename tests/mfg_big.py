@@ -52,9 +52,8 @@ def big_build(client, seeded, monkeypatch) -> str:
             db.add(SdeMaterial(blueprint_type_id=bp, activity=act, type_id=m, quantity=q))
     db.commit()
     mfg.clear_caches()
-    client.post("/industry/manufacturing/row/0", data={"csrf": csrf, "delete": "1"})
-    for t, n in zip(HULLS, (5, 5, 3)):
-        client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": t, "units": str(n), "me": "0", "te": "0"})
-        client.post(f"/industry/manufacturing/price-skip/{t}", data={"csrf": csrf})     # no sale-price prompt
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "delete": "1"}, follow_redirects=False)
+    for t, n in zip(HULLS, (5, 5, 3)):                 # (redirects not followed: each would draw the whole page)
+        client.post("/industry/planner/add", data={"csrf": csrf, "type_id": t, "units": str(n), "me": "0", "te": "0"}, follow_redirects=False)
     db.expire_all()
     return csrf

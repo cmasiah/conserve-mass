@@ -1,4 +1,5 @@
 """Copies and invention a build needs first: what the science slots run before its jobs."""
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -81,7 +82,7 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     plan = client.get("/industry/build/plan").text
     kpi = plan.split('<span class="k-l">Finishes in</span>')[1].split("</div>")[0]
     assert "copies first" in kpi and 'href="/industry/build/blueprints#bw-science"' in kpi
-    assert "Copies and invention first" in plan
+    assert re.search(r'\["Science first", "[^"]+", "\d+ jobs"\]', plan.replace("&#34;", '"'))
     # Planned on the original itself (one job, no copies): nothing to copy.
     cov_orig = [dict(d, bpo_planned=True, uncovered=[]) for d in res.coverage]
     assert science_plan.plan(seeded, SimpleNamespace(coverage=cov_orig, names=res.names, bpc_auto={}))["rows"] == []

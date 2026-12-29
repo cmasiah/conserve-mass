@@ -1,21 +1,22 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
-{% set L = ladder %}{% set su = slot_use %}
+{% from "partials/build/_macros.html" import ic with context %}
+{#- The build in waves: what can be installed together. A row is one item: the kind of job,
+    how its runs are cut into jobs (one box a job, or "n × runs" when there are many), then
+    what it is and what comes out. Fees are on the Sell step's Job fees. -#}
 <section class="ore-panel" id="pl-waves">
   <h2>Waves <span class="ore-tag">{{ waves | sum(attribute='jobs') }} jobs</span></h2>
   {% for w in waves %}
   <details class="ore-drawer pl-wave" {{ 'open' if loop.first }}><summary>Wave {{ w.n }} <span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></summary>
-  <table class="ore-t sortable" data-sort-key="planner-wave-{{ w.n }}">
-    <thead><tr><th data-sort="text">Item</th><th data-sort="text">Job</th><th class="num" data-sort="num">Runs</th><th data-sort="text">Jobs</th><th class="num" data-sort="num">Makes</th><th data-sort="text">Where</th><th class="num" data-sort="num">Time</th><th class="num" data-sort="num">Fee</th></tr></thead>
+  <table class="ore-t sortable pl-wave-t" data-sort-key="planner-wave-{{ w.n }}">
+    <thead><tr><th data-sort="text">Job</th><th data-sort="num">Jobs</th><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Makes</th><th data-sort="text">Where</th><th class="num" data-sort="num">Time</th></tr></thead>
     <tbody>{% for r in w.rows %}
-      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}" {{ tc(r.name ~ ' · ' ~ '{:,}'.format(r.big) ~ ' runs takes', r.takes) }}>{{ r.name }}</span></td>
-        <td data-v="{{ r.activity }}"><i class="hv-pill {{ 'hv-pill-react' if r.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i></td>
+      <tr><td data-v="{{ r.activity }}"><i class="hv-pill {{ 'hv-pill-react' if r.activity == 'reaction' else 'hv-pill-ok' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i></td>
+        <td class="pl-jobs" data-v="{{ r.jobs }}" {{ tc('{:,}'.format(r.big) ~ ' runs take', r.takes) }}><b class="num">{{ r.jobs }}</b>{% if r.jobs <= 8 %}{% for n, size in r.split %}{% for _ in range(n) %}<i class="pl-job">{{ '{:,}'.format(size) }}</i>{% endfor %}{% endfor %}{% else %}{% for n, size in r.split %}<i class="pl-job is-many">{{ n }} × {{ '{:,}'.format(size) }}</i>{% endfor %}{% endif %}</td>
+        <td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td>
         <td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
-        <td class="num" data-v="{{ r.sizes }}">{{ r.sizes }}</td>
         <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) }}</td>
         <td class="dim" data-v="{{ r.where }}">{{ r.where }}</td>
-        <td class="num" data-v="{{ r.seconds }}" {{ tc('Time', [['With your slots', r.seconds | duration, 'first job to last'], ['In one slot', r.one_slot | duration, 'one after another']]) }}>{{ r.seconds | duration }}</td>
-        <td class="num" data-v="{{ r.fee }}">{{ r.fee | isk }}</td></tr>{% endfor %}
+        <td class="num" data-v="{{ r.seconds }}" {{ tc('Time', [['Your slots', r.seconds | duration, ''], ['One slot', r.one_slot | duration, '']]) }}>{{ r.seconds | duration }}</td></tr>{% endfor %}
     </tbody></table>
   </details>
   {% endfor %}
