@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from tests.test_characters import client  # noqa: F401 (fixture)
 from tests.test_db_locking import seeded  # noqa: F401 (fixture)
+from tests.conftest import step_for
 
 
 @pytest.fixture(autouse=True)
@@ -204,10 +205,10 @@ def test_build_list_plan_and_settings(client, seeded, monkeypatch):
 
     # Capital components are built by default and valued at build cost.
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert PART not in res.plan.buy and res.plan.step_for(PART) is not None and PART in res.always
+    assert PART not in res.plan.buy and step_for(res.plan, PART) is not None and PART in res.always
     assert res.price_detail[PART]["short"] == "Build" and res.price_detail[PART]["ship"] == 0
     assert res.price[PART] == pytest.approx(mfg.build_costs(res.before, res.price, {PART})[PART])
-    part = res.before.step_for(PART)
+    part = step_for(res.before, PART)
     assert res.price[PART] * part.runs > sum(q * res.price[m] for m, q in part.materials.items() if m == TRIT)
     # ...but can be flipped to Buy, and back.
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
@@ -493,7 +494,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.plan.from_stock[PART] == 3 and res.plan.from_jobs[PART] == 2
-    assert res.plan.step_for(PART).units_needed == plates - 5
+    assert step_for(res.plan, PART).units_needed == plates - 5
     assert res.plan.from_stock.get(TRIT, 0) == min(1000, res.before.need.get(TRIT, trit))
     assert res.material_cost < res.material_cost_before and res.job_cost < res.job_cost_before
     assert res.stock_used == pytest.approx(3 * res.price[PART] + res.plan.from_stock[TRIT] * 4.5)
@@ -514,7 +515,7 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert not res.plan.from_jobs and res.plan.step_for(PART).units_needed == plates - 3
+    assert not res.plan.from_jobs and step_for(res.plan, PART).units_needed == plates - 3
     # A new build starts on every watched place.
     assert mfg.compute(seeded, {**mfg.project_data(mfg.draft(seeded)), "stock_mode": None}).plan.from_stock[PART] == 3
     # Unticking the place leaves its goods out.
@@ -605,7 +606,7 @@ def test_blueprint_coverage_and_copy_costs(client, seeded, monkeypatch):
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     hull_bp = res.plan.steps[0].recipe.blueprint_type_id
-    part_bp = res.plan.step_for(PART).recipe.blueprint_type_id
+    part_bp = step_for(res.plan, PART).recipe.blueprint_type_id
     cov = {c["blueprint_type_id"]: c for c in res.coverage}
     assert cov[hull_bp]["status"] == "missing" and cov[hull_bp]["copies"] == 2
     # One 1-run hull copy owned: short by a run. An original for the plates.
@@ -747,7 +748,7 @@ def test_slot_plan_uses_each_characters_skills_and_slots(client, seeded, monkeyp
     assert len(hulls) == 2 and not [j for j in by[b].jobs if j["type_id"] == HULL]
     # Stages: reaction, then plates, then hulls; the two hulls run side by side in 2 slots.
     assert [s["label"] for s in sp.stages] == ["Reactions", "Components", "Build list"]
-    hull_step = res.plan.step_for(HULL) or next(s for s in res.plan.steps if s.type_id == HULL)
+    hull_step = step_for(res.plan, HULL) or next(s for s in res.plan.steps if s.type_id == HULL)
     one = mfg_calc_time(hull_step) * 0.80 * 0.85
     assert sp.stages[2]["seconds"] == pytest.approx(one)
     assert sp.total_seconds == pytest.approx(sum(s["seconds"] for s in sp.stages))
@@ -995,7 +996,7 @@ def test_watched_container_elsewhere_covers_made_items_with_a_build_place(client
                                                 "label": "For sale", "back": "/industry/assets"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert res.hauling and res.plan.from_stock[PART] == 20 and res.plan.step_for(PART) is None
+    assert res.hauling and res.plan.from_stock[PART] == 20 and step_for(res.plan, PART) is None
     assert res.hauls and res.hauls[0]["places"] == ["For sale"] and res.hauls[0]["site_id"] == SALE
 
 
@@ -1010,7 +1011,7 @@ def test_stock_that_covers_a_part_leaves_nothing_to_make(client, seeded, monkeyp
     seeded.commit()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     need = res.before.demand[PART]
-    assert res.plan.from_stock[PART] == need and res.plan.step_for(PART) is None        # nothing left to make
+    assert res.plan.from_stock[PART] == need and step_for(res.plan, PART) is None        # nothing left to make
     # the tree's tile says the same: all of it in stock, nothing short
     page = client.get("/industry/build/plan").text
     tile = json.loads(re.search(r'id="pn-model">(.*?)</script>', page, re.S).group(1))["tiles"][str(PART)]
@@ -1904,7 +1905,7 @@ def test_jobs_wait_for_their_own_parts_still_in_production(client, seeded, monke
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    assert res.plan.from_jobs[PART] == plates and res.plan.step_for(PART) is None
+    assert res.plan.from_jobs[PART] == plates and step_for(res.plan, PART) is None
     hull = next(st for st in res.plan.steps if PART in st.materials)
     ready = mfg_slots.ready_after(res.plan, res.jobs_running, mfg.recipes(seeded), utcnow())
     w = ready[hull.type_id]

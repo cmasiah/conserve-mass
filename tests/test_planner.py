@@ -12,6 +12,7 @@ from tests.test_manufacturing import (GAS, GEL, HULL, PART, TRIT, _as_logged_in_
                                       _csrf, _naglfar_x2, _setup)
 
 import pytest
+from tests.conftest import step_for
 
 APP = Path("app/web")
 
@@ -1476,7 +1477,7 @@ def test_covered_blueprints_sit_under_a_green_bar_that_says_how_many(client, see
     from app.services import mfg
     _naglfar_x2(client, seeded, monkeypatch)
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    part_bp = res.plan.step_for(PART).recipe.blueprint_type_id
+    part_bp = step_for(res.plan, PART).recipe.blueprint_type_id
     seeded.add(Blueprint(item_id=51, owner_type="corporation", owner_id=2, type_id=part_bp, location_id=1,
                          location_flag="CorpSAG1", quantity=-1, material_efficiency=10, time_efficiency=20, runs=-1))
     seeded.commit()

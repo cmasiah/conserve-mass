@@ -5,6 +5,7 @@ import pytest
 
 from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
 from tests.test_manufacturing import _as_logged_in_pilot   # noqa: F401  (pages run as the test pilot)
+from tests.conftest import step_for
 
 
 # ------------------------------------------------------------------ L3: the extra you set against the extra you buy
@@ -295,7 +296,7 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
         before, _d = now()
         client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "1"})
         after, _d = now()
-        assert after.before.step_for(r["type_id"]) is None and after.before.buy[r["type_id"]] == r["units"]   # off the build, on the buy list
+        assert step_for(after.before, r["type_id"]) is None and after.before.buy[r["type_id"]] == r["units"]   # off the build, on the buy list
         assert before.total_before - after.total_before == pytest.approx(r["saves"], abs=1.0)
         assert after.profit - before.profit == pytest.approx(r["saves"], abs=1.0)
         client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "0"})

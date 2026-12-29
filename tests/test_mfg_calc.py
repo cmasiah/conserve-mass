@@ -4,6 +4,7 @@ import pytest
 from app.services.mfg_calc import (Facility, Recipe, Settings, breakpoints, job_fee,
                                    job_materials, job_quantity, job_time, material_modifier, plan,
                                    security_band, skill_multiplier, split_runs)
+from tests.conftest import step_for
 
 NPC = Facility(structure="NPC", band="high", me_rig="none", te_rig="none", rigged=False)
 
@@ -80,10 +81,10 @@ def test_plan_adds_up_intermediates_and_splits_copies():
              _recipes(), {3001: Settings(me=10, te=20)}, lambda r: fac, {}, {})
     hulls = [s for s in p.steps if s.type_id == 2001]
     assert [h.runs for h in hulls] == [2, 3]
-    parts = p.step_for(3001)
+    parts = step_for(p, 3001)
     assert parts.units_needed == 50 and parts.jobs == [40, 10]              # one 40-run copy + 10
     assert parts.materials[34] == job_quantity(50, 40, 0.9) + job_quantity(50, 10, 0.9)
-    gel = p.step_for(4001)
+    gel = step_for(p, 4001)
     assert gel.runs == 1 and gel.excess == 200 - parts.materials[4001]
     assert p.buy[34] == 500 + parts.materials[34] and p.buy[16634] == 100
     assert 2001 in p.uses[3001]
@@ -92,7 +93,7 @@ def test_plan_adds_up_intermediates_and_splits_copies():
 def test_buying_an_intermediate_cuts_its_tree():
     fac = Facility("NPC", "high", "none", "none", rigged=False)
     p = plan([{"type_id": 2001, "units": 1}], _recipes(), {}, lambda r: fac, {}, {}, buy={3001})
-    assert p.step_for(3001) is None and p.buy[3001] == 9 and 16634 not in p.buy   # ME 10 default
+    assert step_for(p, 3001) is None and p.buy[3001] == 9 and 16634 not in p.buy   # ME 10 default
 
 
 def test_breakpoint_ignores_runs_that_are_just_more_output():
