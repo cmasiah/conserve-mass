@@ -137,6 +137,9 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     admin = client.get("/cherry?tab=requests").text
     assert '<div class="ch-wrap"' not in admin and "Note and reply" in admin
     assert 'id="rq-q"' in admin and 'data-rq="pending"' in admin and 'data-st="pending"' in admin and "data-hay=" in admin
+    # each blueprint has a box to cross it off: this browser only, so nothing posts and nothing is saved
+    assert f'<td class="ch-req-bp" data-order="{o.id}">' in admin and admin.count('class="ch-req-tk"') == len(o.lines) > 0
+    assert "'cherry.rq.done'" in admin and "localStorage" in admin and 'class="hv-pill ch-req-cnt" hidden' in admin
     # status with only a decline (contracted and delivered follow the contracts on their own)
     assert 'value="declined"' in admin and 'data-tip="Decline"' in admin and 'value="contracted"' not in admin and 'value="delivered"' not in admin
     assert 'id="requests"' in admin and "Mate One" in admin and "2×</b> Genetic Lock Preserver" in admin

@@ -568,3 +568,13 @@
 .ore-hud .ch-rep-pick { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: 0 0 .6rem; }
 .ore-hud .ch-rep-pick button:disabled { opacity: .35; cursor: default; }
 .ore-hud .ch-rep-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 .3rem; }
+
+/* Requests: cross a blueprint off as you go (kept in this browser only). */
+.ore-hud .ch-req-row { display: flex; align-items: center; gap: .45rem; margin: 0 0 .2rem; }
+.ore-hud .ch-req-bp .ch-req-row .ch-req-l { margin: 0; }
+.ore-hud .ch-req-tk:not(#_) { flex: none; box-sizing: border-box; width: 1.15rem; height: 1.15rem; min-width: 0; min-height: 0; padding: 0; border: 1px solid #4b5563; border-radius: 2px; background: #0b0c0e; cursor: pointer; display: grid; place-items: center; }
+.ore-hud .ch-req-tk:not(#_):hover { border-color: #f59e0b; background: rgba(245, 158, 11, .12); }
+.ore-hud .ch-req-tk:not(#_)[aria-pressed="true"] { border-color: #10b981; background: rgba(16, 185, 129, .18); }
+.ore-hud .ch-req-tk[aria-pressed="true"]::after { content: ""; width: .28rem; height: .58rem; margin-top: -.12rem; border: solid #10b981; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ore-hud .ch-req-done .ch-req-l { opacity: .45; text-decoration: line-through; }
+.ore-hud .ch-req-cnt { margin-top: .2rem; }
