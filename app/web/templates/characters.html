@@ -45,7 +45,7 @@
       </details>
     </fieldset>
     {% endfor %}
-    <label class="scope-row game-opt" data-tip-head="Four more scopes" data-tip-rows='{{ [["Set destination", "on a jump or haul step", ""], ["Open in market", "on a buy line", ""], ["Notifications", "fuel, attacks, moon extractions", "in Needs you"], ["Mining ledger", "with Wallet", ""], ["First", "tick them on your EVE developer app", "or the sign-in fails"]] | tojson }}'>
+    <label class="scope-row game-opt" data-tip-head="Four more scopes" data-tip-rows='{{ [["Set destination", "jump and haul steps", ""], ["Open in market", "buy lines", ""], ["Notifications", "fuel · attacks · moons", "Needs you"], ["Mining ledger", "Wallet", ""], ["Needed first", "ticked on developer app", ""]] | tojson }}'>
       <input type="checkbox" name="game" value="1" {{ 'checked' if game_ok }}><span>In-game buttons, notifications and mining</span>
       <code>{{ 'on for every link' if game_ok else 'off until one sign-in grants them' }}</code></label>
     <button class="eve-sso" aria-label="Log in with EVE Online"><img src="/static/eve-login.png" width="270" height="45" alt="Log in with EVE Online"></button>
@@ -96,7 +96,7 @@
       <td>{% if c.corporation_id == orchard_corp_id or c.copy_jobs %}
         <form method="post" action="/corporations/{{ c.corporation_id }}/copy-jobs">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if c.copy_jobs else '1' }}">
-          <button class="tgl {{ 'on' if c.copy_jobs else 'off' }}" role="switch" aria-checked="{{ 'true' if c.copy_jobs else 'false' }}" data-tip="Copy jobs for the Cherry Orchard tiles only"><i></i>{{ 'Reading' if c.copy_jobs else 'Off' }}</button>
+          <button class="tgl {{ 'on' if c.copy_jobs else 'off' }}" role="switch" aria-checked="{{ 'true' if c.copy_jobs else 'false' }}" data-tip="Orchard tiles only"><i></i>{{ 'Reading' if c.copy_jobs else 'Off' }}</button>
         </form>
         {% if c.copy_jobs and not c.is_tracked and not directors %}<i class="hv-pill hv-pill-cap" data-tip="Link a Director+ of this corp">No Director+</i>{% endif %}
         {% else %}<span class="muted">—</span>{% endif %}</td>
@@ -126,7 +126,7 @@
   {%- set a = accel.get(ch.character_id) -%}
   {%- set poller = corp and corp.sync_character_id == ch.character_id -%}
   {%- if a or extra or ch.is_admin or ch.character_id == main_id or ch.character_id in alpha_ids or poller -%}
-  <span class="who-tags">{{ accel_badge(a) }}{{ extra }}{% if ch.character_id == main_id %}<span class="pill small main-pill" data-tip="Your main: the character this app treats as you">main</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small" data-tip="Can sign in to this app">admin</span>{% endif %}{% if poller %}<span class="pill small poller-pill" data-tip="Reads the home corp's courier contracts">poller</span>{% endif %}{% if ch.character_id in alpha_ids %}<span class="pill warn small" data-tip="Alpha clone: skills above its cap are inactive">alpha</span>{% endif %}</span>
+  <span class="who-tags">{{ accel_badge(a) }}{{ extra }}{% if ch.character_id == main_id %}<span class="pill small main-pill">main</span>{% endif %}{% if ch.is_admin %}<span class="pill ok small" data-tip="Can sign in to this app">admin</span>{% endif %}{% if poller %}<span class="pill small poller-pill" data-tip="Reads the home corp's courier contracts">poller</span>{% endif %}{% if ch.character_id in alpha_ids %}<span class="pill warn small" data-tip="Skills above the cap inactive">alpha</span>{% endif %}</span>
   {%- endif -%}
 {%- endmacro %}
 {% macro who(ch) -%}
@@ -137,7 +137,7 @@
 {% if tab == 'list' %}
 <table class="chars-table sortable" data-sort-key="characters-0" data-csrf="{{ csrf }}">
   <thead><tr>
-    <th data-sort="text" data-tip="Right-click a row: make main, make poller">Character</th>
+    <th data-sort="text" data-tip-head="Right-click menu" data-tip-rows='{{ [["Make main", "", ""], ["Make poller", "", ""]] | tojson }}'>Character</th>
     <th data-sort="text">Corp</th>
     <th data-sort="text" data-tip="Director+ also reads its corp">Role</th>
     <th data-sort="text">Tracking</th>
@@ -302,12 +302,12 @@
 {% if tab == 'queues' %}
 <table class="chars-table char-info sortable" data-sort-key="chars-{{ tab }}">
   <thead><tr><th data-sort="text">Character</th><th data-sort="text">Training now</th><th data-sort="num" data-default="asc">Finishes</th><th data-sort="num">Queue</th><th data-sort="num" data-default="asc">Queue ends</th>
-    <th data-sort="num" data-tip="Flag an empty or paused queue here and on Home">Alert</th></tr></thead>
+    <th data-sort="num" data-tip-head="Alert" data-tip-rows='{{ [["Flags", "empty · paused queue", ""], ["Shown", "here · Home", ""]] | tojson }}'>Alert</th></tr></thead>
   <tbody>
   {% for ch in shown %}{% set q = queues[ch.character_id] %}
     <tr id="q{{ ch.character_id }}" data-card="{{ ch.character_id }}" class="char-row {{ 'quiet' if not ch.queue_alerts }}" {% if not ch.queue_alerts %}data-pin="bottom"{% endif %}>
       {{ who(ch) }}
-      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad"{% if ch.queue_alerts %} data-tip="Queue a skill, or turn Alert off"{% endif %}>Queue empty</span></td>
+      {% if q.state == 'empty' %}<td colspan="4" data-v=""><span class="pill qpill small {{ 'bad' if ch.queue_alerts }}" data-lvl="bad">Queue empty</span></td>
       {% else %}
       <td data-v="{{ q.current.name }}" class="q-cell"><span class="q-name">{{ q.current.name }} {{ ROMAN.get(q.current.level, q.current.level) }}</span>
         {% set sp = q.speed %}{% if sp and sp.rate %}{% set low = sp.known and sp.vs_neutral < -0.02 %}
@@ -328,7 +328,7 @@
             {% else %}<span class="tip-para">{{ '{:,.0f}'.format(sp.rate) }} SP/h from the queue's timing. What this skill trains on is looked up on the next skill sync; then it's compared with an even map and the best remap.</span>{% endif %}
           </span></span>{% endif %}
         {% if q.pct is not none %}<div class="meter queue-meter {{ 'meter-soon' if q.soon }}" data-tip="{{ (q.pct * 100) | round(1) }}% of this level trained"><span style="width:{{ (q.pct * 100) | round(1) }}%"></span></div>{% endif %}</td>
-      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" data-tip="Another character on the account may hold the training slot">Paused</span>
+      <td class="small" data-v="{{ q.current.finish.timestamp() if q.current.finish else 9e12 }}">{% if q.paused %}<span class="pill qpill small {{ 'warn' if ch.queue_alerts }}" data-lvl="warn" data-tip="Training slot may be taken">Paused</span>
         {% else %}<span class="fin {{ 'fin-soon' if q.soon }}" style="--p: {{ ((q.pct or 0) * 100) | round(1) }}%">{{ q.current.finish | delta }}</span><div class="muted">{{ q.current.finish | dt }}</div>{% endif %}</td>
       <td class="small" data-v="{{ q.entries | length }}">
         <span class="tip" tabindex="0"><span class="pill info small">{{ q.entries | length }} skill{{ 's' if q.entries | length != 1 }}</span>
@@ -343,7 +343,7 @@
         <form method="post" action="/characters/{{ ch.character_id }}/queue-alerts" class="inline qa-form">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ '0' if ch.queue_alerts else '1' }}">
           <button class="tgl {{ 'on' if ch.queue_alerts else 'off' }}" role="switch" aria-checked="{{ 'true' if ch.queue_alerts else 'false' }}"
-            data-tip="{{ 'Stop' if ch.queue_alerts else 'Start' }} warning on an empty or paused queue"><i></i>{{ 'On' if ch.queue_alerts else 'Off' }}</button>
+            data-tip-head="Queue alert" data-tip-rows='{{ [["Empty or paused", "On → Off" if ch.queue_alerts else "Off → On", ""]] | tojson }}'><i></i>{{ 'On' if ch.queue_alerts else 'Off' }}</button>
         </form></td>
     </tr>
   {% endfor %}

@@ -96,7 +96,7 @@
 </table>
 {% else %}
 <div class="card empty">{{ 'No jobs match.' if counts.all else 'No active jobs' }}
-  <i class="hv-pill" data-tip="Personal jobs need the character's industry scope; corp jobs need Factory Manager">Missing scopes?</i></div>
+  <i class="hv-pill" data-tip-head="Scopes read" data-tip-rows='{{ [["Personal jobs", "industry scope", "each character"], ["Corp jobs", "Factory Manager", "corp role"]] | tojson }}'>Missing scopes?</i></div>
 {% endif %}
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>

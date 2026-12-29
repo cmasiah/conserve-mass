@@ -21,8 +21,8 @@
 <div class="hv-track">
   <span class="k-l">Tracking link</span>
   <span class="hv-track-url" data-clip="{{ track }}">{{ track }}</span>
-  <button type="button" class="ore-chip" data-copy="{{ track }}" data-tip="For the customer: they sign in with EVE and see this job's status, live">Copy link</button>
-  <a class="ore-chip" href="/hauling-v2/preview?key={{ card.key | urlencode }}" target="_blank" rel="noopener" data-tip="Opens their link as they'd see it, read-only">View as customer</a>
+  <button type="button" class="ore-chip" data-copy="{{ track }}">Copy link</button>
+  <a class="ore-chip" href="/hauling-v2/preview?key={{ card.key | urlencode }}" target="_blank" rel="noopener">View as customer</a>
 </div>
 {% endif %}
 {% if card.who and (card.strip or card.error) %}{% set T = {'initiative': 'Initiative', 'cherry': 'CDSY', 'outside': 'Outside'} %}{% set w = card.who %}
@@ -33,17 +33,17 @@
     <span class="k-l">Price as</span>
     <div class="hv-seg" role="radiogroup" aria-label="Price this customer as">
       {% for k, label in (('', 'Auto · ' ~ T.get(w.auto_tier, w.auto_tier)), ('initiative', 'Initiative'), ('cherry', 'CDSY'), ('outside', 'Outside')) %}
-      <label class="hv-seg-b{{ ' on' if w.chosen_tier == k }}" data-tip="{% if k == '' %}Decided for you: CDSY for Cherry Defence Shipyards and groups holding it, Initiative for alliances you serve, Outside for everyone else{% elif k == 'cherry' %}Fixed hub prices between home and each hub, either way; other legs use the formula{% elif k == 'initiative' %}The formula: competitor less the undercut, never under fuel plus minimum profit{% else %}The formula at outside rates{% endif %}"><input type="radio" name="tier" value="{{ k }}"{{ ' checked' if w.chosen_tier == k }}>{{ label }}</label>{% endfor %}
+      <label class="hv-seg-b{{ ' on' if w.chosen_tier == k }}" data-tip-head="{{ label if label is defined else 'Tier' }}" data-tip-rows='{{ ([["Priced by", "who they are", "automatic"]] if k == "" else [["Home ↔ hub", "fixed hub price", ""], ["Other legs", "the formula", ""]] if k == "cherry" else [["Price", "competitor − undercut", ""], ["Floor", "fuel + min profit", ""]] if k == "initiative" else [["Price", "the formula", "outside rates"]]) | tojson }}'><input type="radio" name="tier" value="{{ k }}"{{ ' checked' if w.chosen_tier == k }}>{{ label }}</label>{% endfor %}
     </div>
-    <label class="hv-check" data-tip="Their bulk contracts are taken in by themselves. Doesn't change the price."><input type="checkbox" name="trusted" value="1"{{ ' checked' if w.trusted }}><span>Trusted</span></label>
+    <label class="hv-check" data-tip-head="Trusted" data-tip-rows='{{ [["Bulk contracts", "taken in automatically", ""], ["Price", "unchanged", ""]] | tojson }}'><input type="checkbox" name="trusted" value="1"{{ ' checked' if w.trusted }}><span>Trusted</span></label>
   </div>
-  <div class="hv-rates-for dim">{% if w.group_name %}Saved for customer <b>{{ w.group_name }}</b>{% elif w.kind == 'character' and w.corp_name %}Saves for <b>{{ w.corp_name }}</b> (the whole corp){% else %}Saves for <b>{{ w.name }}</b>{% endif %} · <a href="/hauling-v2/setup#customers">all customers</a>{% if w.group_id %} · <a href="/hauling-v2/preview?gid={{ w.group_id }}" target="_blank" rel="noopener" data-tip="Their page on the hauling site, as they see it (read-only)">customer view</a>{% endif %} <span data-saved></span></div>
+  <div class="hv-rates-for dim">{% if w.group_name %}Saved for customer <b>{{ w.group_name }}</b>{% elif w.kind == 'character' and w.corp_name %}Saves for <b>{{ w.corp_name }}</b> (the whole corp){% else %}Saves for <b>{{ w.name }}</b>{% endif %} · <a href="/hauling-v2/setup#customers">all customers</a>{% if w.group_id %} · <a href="/hauling-v2/preview?gid={{ w.group_id }}" target="_blank" rel="noopener">customer view</a>{% endif %} <span data-saved></span></div>
 </form>
 {% endif %}
 {% if card.strip %}{% set q = card.strip %}
 <section class="hv-quote">
   <div class="hv-price"><span class="k-l" data-q="label">{{ 'Paid' if q.paid else 'Quote' }}</span>{% if q.base is defined and not q.paid %}<s class="num hv-struck hv-base" data-q="base"{{ ' hidden' if not q.job_discount }}>{{ '{:,.0f}'.format(q.base) }}</s>{% endif %}<span data-q="price" class="k-v" data-clip="{{ '{:.0f}'.format(q.paid or q.you) }}">{{ '{:,.0f}'.format(q.paid or q.you) }}</span><span class="hv-per num" data-q="per">{{ (q.paid_m3 or q.you_m3) | per_m3 }}</span>
-    <span class="hv-pills">{% if q.cherry_rate %}<i class="hv-pill hv-pill-cherry">CDSY flat rate</i>{% else %}<i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% endif %}{% for f in q.flags %}<i class="hv-pill hv-pill-cap" {{ tc(f | replace('_', ' ') | capitalize, ([['Price', q.you | isk, 'CDSY fixed hub price' ~ ((' × ' ~ q.loads ~ ' loads') if q.loads > 1 else '')], ['Fuel', q.fuel | isk, 'the whole run'], ['Min profit', q.min_profit | isk, (('× ' ~ q.loads ~ ' loads') if q.loads > 1 else 'once')], ['Floor', q.floor | isk, 'fuel + min profit'], ['Short by', (q.floor - q.you) | isk, '']] if f == 'HUB_PRICE_UNDER_FLOOR' else []), 'The price stands: change the hub price in Setup if it should cover this' if f == 'HUB_PRICE_UNDER_FLOOR' else '') }}>{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
+    <span class="hv-pills">{% if q.cherry_rate %}<i class="hv-pill hv-pill-cherry">CDSY flat rate</i>{% else %}<i class="hv-pill hv-pill-rule">{{ RULES.get(q.rule, q.rule) }}</i>{% endif %}{% for f in q.flags %}<i class="hv-pill hv-pill-cap" {{ tc(f | replace('_', ' ') | capitalize, ([['Price', q.you | isk, 'hub price' ~ ((' × ' ~ q.loads ~ ' loads') if q.loads > 1 else '')], ['Fuel', q.fuel | isk, 'the whole run'], ['Min profit', q.min_profit | isk, (('× ' ~ q.loads ~ ' loads') if q.loads > 1 else 'once')], ['Floor', q.floor | isk, 'fuel + min profit'], ['Short by', (q.floor - q.you) | isk, '']] if f == 'HUB_PRICE_UNDER_FLOOR' else []), 'Hub price kept · Setup changes it' if f == 'HUB_PRICE_UNDER_FLOOR' else '') }}>{{ f | replace('_', ' ') }}</i>{% endfor %}</span></div>
   {% if card.job_id is defined and not q.paid and not q.refusal %}{% with job_id = card.job_id %}{% include 'partials/hv2_discount.html' %}{% endwith %}{% endif %}
   <dl class="hv-strip3">
     <div><dt>You</dt><dd class="num"><span data-q="you" data-clip="{{ '{:.0f}'.format(q.you) }}">{{ q.you | isk }}</span>{% if q.paid %} <b class="{{ 'neg' if q.vs_quote < 0 else 'pos' }}">{{ pct(q.vs_quote) }}</b>{% endif %}<em class="per" data-q="per">{{ q.you_m3 | per_m3 }}</em></dd></div>

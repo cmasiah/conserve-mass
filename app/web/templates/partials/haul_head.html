@@ -6,7 +6,7 @@
     <span class="ore-sub">Fountain Jump Freight</span>
     <div class="hs-who">
       <form method="post" action="/alt/start"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button type="submit" class="hs-btn hs-alt" data-tip-head="Link an alt corp" data-tip="Sign in with a character in that corporation. It is linked once approved.">Link alt corp</button></form>
+        <button type="submit" class="hs-btn hs-alt">Link alt corp</button></form>
       {% for a in alts %}<i class="hs-btn hs-tag-alt">ALT · {{ a.name or a.entity_id }}</i>{% endfor %}
       {% for w in waiting %}<i class="hs-btn hs-tag-wait">WAITING · {{ w.corp_name }}</i>{% endfor %}
       {% if cherry %}<i class="hs-btn hs-cherry">🍒 {{ tier }}</i>{% else %}<i class="hs-btn hs-tier">{{ tier }}</i>{% endif %}

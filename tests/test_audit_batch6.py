@@ -300,5 +300,5 @@ def test_the_old_selling_settings_and_row_switch_are_gone(client, seeded, monkey
     data = mfg.project_data(mfg.draft(seeded))
     assert all("enabled" not in r for r in data["rows"])
     page = client.get("/industry/manufacturing?tab=prices").text
-    assert "the better of Fountain and Jita" in page or "Selling" not in page
+    assert "best of Fountain" in page or "Selling" not in page
 

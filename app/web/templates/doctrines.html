@@ -5,6 +5,7 @@
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/assets.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/hud.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">{% endblock %}
 {% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
+{% macro nrows(rows) %}{% set o = namespace(r=[]) %}{% for r in rows %}{% set o.r = o.r + [[r.name, '{:,}'.format(r.n), '']] %}{% endfor %}{{ o.r | tojson }}{% endmacro %}
 {% set T = st.totals %}
 {% macro isk(v) %}{{ v | isk if v else '—' }}{% endmacro %}
 <div class="hud flat ore dc">
@@ -22,7 +23,7 @@
   <div class="dc-kpi {{ 'bad' if T.hulls_missing }}"><span class="k">Hulls missing</span><b>{{ T.hulls_missing }}</b><span class="s">of {{ T.need }} required</span></div>
   <div class="dc-kpi {{ 'warn' if T.partial }}"><span class="k">Fits off</span><b>{{ T.partial }}</b><span class="s">missing or wrong modules</span></div>
   <div class="dc-kpi {{ 'bad' if T.fit_isk }}"><span class="k">To be ready</span><b>{{ isk(T.fit_isk) }}</b>
-    <span class="s" data-tip="Jita sell{{ ' (Janice)' if st.source == 'janice' else (' (Fuzzwork)' if st.source == 'fuzzwork' else ' (CCP average: estimate)' if st.source == 'esi' else '') }}: missing hulls with their full fit and drones, plus missing modules and drones on hulls you have">hulls, fits, drones</span></div>
+    <span class="s" data-tip-head="Priced at" data-tip-rows='{{ [["Jita sell", ("Janice" if st.source == "janice" else "Fuzzwork" if st.source == "fuzzwork" else "CCP average" if st.source == "esi" else "—"), "estimate" if st.source == "esi" else ""], ["Missing hulls", "hull + fit + drones", ""], ["Hulls you have", "missing modules + drones", ""]] | tojson }}'>hulls, fits, drones</span></div>
   <div class="dc-kpi"><span class="k">Cargo top-up</span><b>{{ isk(T.cargo_isk) }}</b><span class="s">ammo, scripts, spares</span></div>
   <div class="dc-kpi total"><span class="k">All in</span><b>{{ isk(T.fit_isk + T.cargo_isk) }}</b><span class="s">to be fully ready</span></div>
 </div>
@@ -35,25 +36,21 @@
   <details class="dc-row is-{{ sl.state }}" id="{{ 'd-' ~ d.key if loop.first }}">
     <summary>
       <span class="dc-mark" aria-label="{{ sl.state }}">{{ '✓' if sl.state == 'ready' else ('✕' if sl.state == 'missing' else '!') }}</span>
-      <span class="dc-name">{% if d.hull_id %}{{ type_icon(d.hull_id) }}{% endif %}<span>{% if sh and not sl.packaged %}<a href="/industry/assets?site={{ sh.site_id }}&container={{ sh.item_id }}&ships=show" class="fit-open" data-fit="{{ sh.item_id }}" data-fit-doctrine="{{ d.key }}" data-tip="Open the fit like the in-game window"><b>{{ d.name }}</b></a>{% else %}<b>{{ d.name }}</b>{% endif %}{% if d.need > 1 %} <span class="pill small">{{ loop.index }} of {{ d.need }}</span>{% endif %}
+      <span class="dc-name">{% if d.hull_id %}{{ type_icon(d.hull_id) }}{% endif %}<span>{% if sh and not sl.packaged %}<a href="/industry/assets?site={{ sh.site_id }}&container={{ sh.item_id }}&ships=show" class="fit-open" data-fit="{{ sh.item_id }}" data-fit-doctrine="{{ d.key }}"><b>{{ d.name }}</b></a>{% else %}<b>{{ d.name }}</b>{% endif %}{% if d.need > 1 %} <span class="pill small">{{ loop.index }} of {{ d.need }}</span>{% endif %}
         <small>{{ d.hull }} · {{ d.fit_name }}</small></span></span>
       <span class="dc-who">{% if sh %}{{ sh.owner }}{% else %}<span class="muted">—</span>{% endif %}</span>
       <span class="dc-where">{% if sh %}<b>{{ sh.system or '—' }}</b> <small>{{ sh.place }}{% if sh.inside %} › {{ sh.inside }}{% endif %}</small>{% else %}<span class="muted">—</span>{% endif %}</span>
       <span class="dc-fit">
         {% if sl.state == 'missing' %}<span class="dc-tag bad">NO HULL</span>
         {% elif sl.packaged %}<span class="dc-tag warn">PACKAGED</span>
-        {% elif sl.state == 'ready' %}<span class="dc-tag ok">READY</span>{% if sl.upgrades %}<span class="dc-tag up" data-tip="Tech II rigs fitted where the fit asks for Tech I: counted as right (SRP at the Tech I price)">{{ sl.upgrades | sum(attribute='n') }} T2</span>{% endif %}
+        {% elif sl.state == 'ready' %}<span class="dc-tag ok">READY</span>{% if sl.upgrades %}<span class="dc-tag up" data-tip-head="Tech II rigs" data-tip-rows='{{ [["Fit asks", "Tech I", "counted as right"], ["SRP", "Tech I price", ""]] | tojson }}'>{{ sl.upgrades | sum(attribute='n') }} T2</span>{% endif %}
         {% else %}
-          {% if sl.missing %}<span class="dc-tag warn" data-tip="Missing:{% for r in sl.missing %}
-{{ r.n }} × {{ r.name }}{% endfor %}">{{ sl.missing | sum(attribute='n') }} MISSING</span>{% endif %}
-          {% if sl.wrong %}<span class="dc-tag bad" data-tip="Fitted but not in the doctrine:{% for r in sl.wrong %}
-{{ r.n }} × {{ r.name }}{% endfor %}">{{ sl.wrong | sum(attribute='n') }} WRONG</span>{% endif %}
-          {% if sl.drones %}<span class="dc-tag" data-tip="Drones short:{% for r in sl.drones %}
-{{ r.n }} × {{ r.name }}{% endfor %}">{{ sl.drones | sum(attribute='n') }} DRONES SHORT</span>{% endif %}
+          {% if sl.missing %}<span class="dc-tag warn" data-tip-head="Missing" data-tip-rows='{{ nrows(sl.missing) }}'>{{ sl.missing | sum(attribute='n') }} MISSING</span>{% endif %}
+          {% if sl.wrong %}<span class="dc-tag bad" data-tip-head="Not in the doctrine" data-tip-rows='{{ nrows(sl.wrong) }}'>{{ sl.wrong | sum(attribute='n') }} WRONG</span>{% endif %}
+          {% if sl.drones %}<span class="dc-tag" data-tip-head="Drones short" data-tip-rows='{{ nrows(sl.drones) }}'>{{ sl.drones | sum(attribute='n') }} DRONES SHORT</span>{% endif %}
         {% endif %}</span>
-      <span class="dc-cargo">{% if sl.state == 'missing' %}<span class="muted">—</span>{% elif sl.cargo %}<span class="dc-tag" data-tip="Cargo short:{% for r in sl.cargo %}
-{{ '{:,}'.format(r.n) }} × {{ r.name }}{% endfor %}">{{ sl.cargo | length }} SHORT</span>{% else %}<span class="ok-text small">✓</span>{% endif %}</span>
-      <span class="num dc-isk">{% if sl.fit_isk %}<b class="neg">{{ sl.fit_isk | isk }}</b>{% elif sl.state == 'ready' %}<span class="ok-text">ready</span>{% else %}<span class="muted" data-tip="No Jita price yet for what's missing">unpriced</span>{% endif %}{% if sl.cargo_isk %}<small>+ {{ sl.cargo_isk | isk }} cargo</small>{% endif %}</span>
+      <span class="dc-cargo">{% if sl.state == 'missing' %}<span class="muted">—</span>{% elif sl.cargo %}<span class="dc-tag" data-tip-head="Cargo short" data-tip-rows='{{ nrows(sl.cargo) }}'>{{ sl.cargo | length }} SHORT</span>{% else %}<span class="ok-text small">✓</span>{% endif %}</span>
+      <span class="num dc-isk">{% if sl.fit_isk %}<b class="neg">{{ sl.fit_isk | isk }}</b>{% elif sl.state == 'ready' %}<span class="ok-text">ready</span>{% else %}<span class="muted" data-tip="No Jita price yet">unpriced</span>{% endif %}{% if sl.cargo_isk %}<small>+ {{ sl.cargo_isk | isk }} cargo</small>{% endif %}</span>
     </summary>
     <div class="dc-body">
       {% if sl.state == 'missing' %}

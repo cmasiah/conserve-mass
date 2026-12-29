@@ -49,9 +49,9 @@
   <div class="sys-tile {{ 'bad' if esi_usage.errors_last_min >= 50 else '' }}">
     <div class="st-l" {% if esi_usage.since_start %}data-tip="Counting since the app started"{% endif %}>ESI · last hour</div>
     <div class="st-v mono">{{ esi_usage.total }} <small>calls</small></div>
-    <div class="st-s dim"><span data-tip="Unchanged answers: half the cost">{{ esi_usage.cached }} cached</span> ·
+    <div class="st-s dim"><span data-tip="Half cost">{{ esi_usage.cached }} cached</span> ·
       <span class="{{ 'bad-text' if esi_usage.errors }}">{{ esi_usage.errors }} err</span> ·
-      <span data-tip="Worst case per hour with this setup">≤ {{ worst }}/h max</span></div>
+      <span data-tip="Worst case an hour">≤ {{ worst }}/h max</span></div>
     <div class="st-a">
       <form class="inline" method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip" data-tip="Check every feed now">Sync all</button></form>
     </div>
@@ -60,9 +60,7 @@
   <div class="sys-tile">
     <div class="st-l">Backups</div>
     <div class="st-v">{% if backup_at is defined and backup_at %}{{ backup_at | delta(now) }}{% elif backups %}{{ backups | length }}{% else %}<span class="dim">none</span>{% endif %}</div>
-    <div class="st-s dim" {% if backups %}data-tip="In /config/backups:
-{% for b in backups %}{{ b.name }}
-{% endfor %}"{% endif %}>nightly 04:17 · {{ backups | length }} recent</div>
+    <div class="st-s dim" {% if backups %}{% set bk = namespace(r=[]) %}{% for b in backups %}{% set bk.r = bk.r + [[b.name, '', '']] %}{% endfor %}data-tip-head="/config/backups" data-tip-rows='{{ bk.r | tojson }}'{% endif %}>nightly 04:17 · {{ backups | length }} recent</div>
     <div class="st-a">
       <form class="inline" method="post" action="/system/backup-now"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip" data-tip="Copy the database now">Back up now</button></form>
     </div>

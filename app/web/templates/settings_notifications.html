@@ -32,7 +32,7 @@
       {% endfor %}
 
       {% if group == 'Hauling' %}
-        <label class="expiry-row"><span><strong data-tip="Lead time for expiry and delivery alerts">Warning window</strong></span>
+        <label class="expiry-row"><span><strong>Warning window</strong></span>
           <span class="expiry-input"><input type="number" name="expiry_hours" min="1" max="720" value="{{ expiry_hours }}"> hours</span></label>
       {% endif %}
 
@@ -49,7 +49,7 @@
           {% for k, on in watched %}
           <label class="switch-row watch-switch">
             <input type="checkbox" class="switch" name="kind_{{ k.key }}" value="1" {{ 'checked' if on }}>
-            <span><strong data-tip="A job for anything picked below is ready">{{ k.label }}</strong></span>
+            <span><strong>{{ k.label }}</strong></span>
           </label>
           {% endfor %}
           <div class="chip-toggles">

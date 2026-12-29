@@ -14,7 +14,7 @@
 {% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
 <div class="sys-tiles" id="ver-card">{% include "partials/system_tiles.html" %}</div>
 
-{% if not settings.esi_contact %}<div class="ore-bar"><span class="hv-err" data-tip="CCP asks every app for a contact email">Set ESI_CONTACT in .env</span></div>{% endif %}
+{% if not settings.esi_contact %}<div class="ore-bar"><span class="hv-err">Set ESI_CONTACT in .env</span></div>{% endif %}
 
 {#- The updater's help and its last output live in a pop-up (the Host updater tile); here only
     when something is wrong: a stopped updater, or an update that failed. -#}

@@ -33,7 +33,7 @@
     {% for r in rows %}
       <tr class="is-link" data-get="/industry/invention/calc?bp={{ r.bp }}&target={{ r.target }}" data-target="#inv-main" data-nav>
         <td>{{ r.name }}</td><td class="dim">{{ r.t1 }}</td>
-        <td>{% if r.owned == 'BPO' %}<span class="ore-chip" data-tip="You own the original: copy it, then invent from the copy">BPO · copy first</span>{% elif r.owned == 'BPC' %}<span class="ore-chip" data-tip="You hold a copy: ready to invent from">BPC · ready</span>{% else %}<button type="button" class="ore-chip" data-get="/industry/invention/source?bp={{ r.bp }}" data-target="#src-{{ loop.index }}" data-tip="Find the nearest NPC that sells this original">Where to buy</button>{% endif %}</td>
+        <td>{% if r.owned == 'BPO' %}<span class="ore-chip">BPO · copy first</span>{% elif r.owned == 'BPC' %}<span class="ore-chip">BPC · ready</span>{% else %}<button type="button" class="ore-chip" data-get="/industry/invention/source?bp={{ r.bp }}" data-target="#src-{{ loop.index }}">Where to buy</button>{% endif %}</td>
         <td>{{ r.dec | replace(' Decryptor', '') }}</td>
         <td class="num">{{ '%.1f' | format(r.chance * 100) }}%</td><td class="num">{{ r.runs }}</td><td class="num">{{ r.me }}/{{ r.te }}</td>
         <td class="num {{ 'pos' if r.profit_bpc > 0 else 'neg' }}">{{ r.profit_bpc | isk }}</td>

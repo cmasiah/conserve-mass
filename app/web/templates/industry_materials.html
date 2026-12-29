@@ -14,10 +14,10 @@
     <a href="?scope=watched{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope != 'all' }} keep-mode">Manufacturing Stockpiles (Watched) <span class="tab-n">{{ watch_count }}</span></a>
     <a href="?scope=all{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope == 'all' }} keep-mode">All assets</a>
   </div>
-  <span class="mat-total" data-tip="Everything listed below at Jita buy (sell, or CCP's average, where there's no buy order)">
+  <span class="mat-total" data-tip-head="Valued at" data-tip-rows='{{ [["First", "Jita buy", ""], ["No buy order", "Jita sell", "then CCP average"]] | tojson }}'>
     <span class="muted small">Tied up</span> <strong>{{ grand | isk }}</strong>{% if pricing %} <span class="muted small">· updating prices…</span>{% endif %}</span>
   <span class="spacer"></span>
-  <button type="button" class="shop-toggle switch-tg" role="switch" aria-pressed="{{ 'true' if shop_mode else 'false' }}" data-tip="Show min / max, and what to buy or sell"><span class="sw"></span>Min / Max</button>
+  <button type="button" class="shop-toggle switch-tg" role="switch" aria-pressed="{{ 'true' if shop_mode else 'false' }}"><span class="sw"></span>Min / Max</button>
   <a class="btn" href="/industry/assets">← Assets</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/materials", only=["Assets"]) }}
 </div>
@@ -54,7 +54,7 @@
 {# Shopping list: a side panel, like Projects on Manufacturing. #}
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="shop" data-tip="Buy and sell lists, copy buttons and stock levels"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping or selling %}<span class="dock-tab-n">{{ (shopping | length) + (selling | length) }}</span>{% endif %}</button>
+<button type="button" class="dock-tab" data-dock="shop"><span class="dock-tab-l">🛒 Shopping list</span>{% if shopping or selling %}<span class="dock-tab-n">{{ (shopping | length) + (selling | length) }}</span>{% endif %}</button>
 {% endset %}
 {% call dock("Shopping list", dock_tabs) %}
     <section class="dock-pane" data-pane-id="shop">
@@ -63,18 +63,17 @@
       <div class="dock-scroll dock-form">
         <div class="dock-card"><h4>Stock levels</h4>
           <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
-            data-tip="Show min / max and what to buy or sell
-Take 10k, 2.5m, 1b; empty = no target">
+            data-tip-head="Min / Max" data-tip-rows='{{ [["Typed as", "10k · 2.5m · 1b", ""], ["Empty", "no target", ""]] | tojson }}'>
             <span class="on-t">✓ Showing min / max on the table</span><span class="off-t">Show min / max on the table</span></button>
           </div>
-        <div class="dock-card"><h4 data-tip="Below minimum: how much to buy to get back to it">To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
+        <div class="dock-card"><h4 data-tip="Below minimum · up to it">To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
           {% for name, n, place in shopping[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
           {% if shopping | length > 6 %}<div class="small muted">+{{ shopping | length - 6 }} more (all copied)</div>{% endif %}
           <div class="dock-row">{{ copy_button(clip_shop, "Copy buy list", "small primary") }}
             <button type="button" class="small mat-janice-b" data-scope="{{ scope }}" data-csrf="{{ csrf }}"{{ ' disabled' if not clip_shop }}>🔗 Janice link</button>
             <a class="small" href="/industry/materials/export.txt?list=shopping&scope={{ scope }}">text</a></div>
           <div class="small mat-janice" aria-live="polite" hidden></div></div>
-        <div class="dock-card"><h4 data-tip="Above maximum: the excess you could sell">To sell <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span></h4>
+        <div class="dock-card"><h4 data-tip="Above maximum · the excess">To sell <span class="pill {{ 'info' if selling else 'ok' }} small">{{ selling | length }}</span></h4>
           {% for name, n, place in selling[:6] %}<div class="mat-row"><span>{{ name }}{% if place %} <span class="muted small">· {{ place }}</span>{% endif %}</span><span class="num">{{ '{:,}'.format(n) }}</span></div>{% endfor %}
           {% if selling | length > 6 %}<div class="small muted">+{{ selling | length - 6 }} more (all copied)</div>{% endif %}
           <div class="dock-row">{{ copy_button(clip_sell, "Copy sell list", "small primary") }}<a class="small" href="/industry/materials/export.txt?list=sell&scope={{ scope }}">text</a></div></div>
@@ -88,8 +87,7 @@ Take 10k, 2.5m, 1b; empty = no target">
 <form method="post" action="/industry/materials/targets" id="targets">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}">
   <div class="toolbar shop-only">
-    <span class="small muted" data-tip="Take 10k, 2.5m, 1b; empty = no target
-An item in several stockpiles shows all together; open it to set each one">Min / Max</span>
+    <span class="small muted" data-tip-head="Min / Max" data-tip-rows='{{ [["Typed as", "10k · 2.5m · 1b", ""], ["Empty", "no target", ""], ["Several places", "set on each line", ""]] | tojson }}'>Min / Max</span>
     <span class="spacer"></span>
     <button class="primary">Save stock levels</button>
   </div>
@@ -113,9 +111,9 @@ An item in several stockpiles shows all together; open it to set each one">Min /
         <table class="sortable mat-table">
           <thead><tr><th data-sort="text">Item</th><th data-sort="num" class="num">In stock</th>
             <th data-sort="num" class="num" data-tip="Quantity × Jita buy">Value</th>
-            <th data-sort="num" data-tip="Where it is; click an item in more than one place for the breakdown">Where</th>
+            <th data-sort="num">Where</th>
             <th class="num shop-only">Min</th><th class="num shop-only">Max</th>
-            <th data-sort="num" class="shop-only" data-tip="Below Min: how many to buy to get back to it. Above Max: how many you could sell. Within: ok.">Buy / sell</th></tr></thead>
+            <th data-sort="num" class="shop-only" data-tip-head="Buy / sell" data-tip-rows='{{ [["Below Min", "buy up to Min", ""], ["Above Max", "sell the excess", ""], ["Between", "ok", ""]] | tojson }}'>Buy / sell</th></tr></thead>
           {% for ln in lines %}{% set multi = ln.where | length > 1 %}
           <tbody class="grp">
             <tr class="grp-row {{ 'multi' if multi }} {{ 'low' if ln.short else ('high' if ln.excess else '') }}">

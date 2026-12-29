@@ -56,8 +56,10 @@ def test_science_jobs_get_the_structures_own_bonus_on_top_of_its_rigs(client, se
     assert ev["fee"] == pytest.approx(10_000 * 0.02 * (0.0285 * 0.97 * 0.88 + 0.01 + 0.04))
     assert ev["fee_at"]["bonus"] == pytest.approx((1 - 0.97 * 0.88) * 100)
     page = client.get(f"/industry/invention/research?bp={T2BP}&index=2&hub=Jita").text
-    assert "Raitaru −15% time and −3% cost, rigs T2 −24.0% and −12.0%" in page and "(structure, rigs, implants)" in page
-    assert "for the structure and its rigs" in client.get(f"/industry/invention/calc?bp={T1BP}").text
+    q = page.replace("&#34;", '"')
+    q = q.replace("\\u2212", "−")
+    assert '["Hull bonus", "−15% time", "−3% cost"], ["Rigs T2", "−24.0% time", "−12.0% cost"]' in q and "Raitaru" in q and "(structure, rigs, implants)" in page
+    assert "% structure" in client.get(f"/industry/invention/calc?bp={T1BP}").text        # the fee hover shows the bonus
 
     lab.type_id = 35827                                      # a Sotiyo
     seeded.commit()

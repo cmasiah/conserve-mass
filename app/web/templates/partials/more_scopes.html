@@ -4,7 +4,7 @@
 <div class="ore-bar ore-alert">
   <span class="hv-err">{{ what }} needs more ESI scopes</span>
   <span class="dim">{{ scopes.have }} of {{ scopes.have + scopes.missing }} characters have them</span>
-  <i class="hv-pill" data-tip="Tick the wallet, market order and planet scopes (and the corp wallet, corp order and structure market ones) on developers.eveonline.com, save, then relink">Which scopes?</i>
+  <i class="hv-pill" data-tip-head="Scopes to tick" data-tip-rows='{{ [["Character", "wallet · market orders · planets", ""], ["Corporation", "wallet · orders · structure markets", ""], ["Where", "developers.eveonline.com", "then relink"]] | tojson }}'>Which scopes?</i>
   <span class="ore-spacer"></span>
   <a class="ore-preset small" href="/characters/onboard/start?profile=personal&clones=1&more=1">Relink members</a>
   <a class="ore-preset small" href="/characters/onboard/start?profile=industry&clones=1&more=1">Relink directors</a>

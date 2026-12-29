@@ -11,7 +11,7 @@
         <button type="submit" class="ore-preset small">Refresh now</button></form>
     </div>
     <div class="dc-tile-row">
-      <span class="dc-tile-v{{ ' dc-bad-t' if not cmd.online }}" {{ tc('Discord', [['Bot', 'online' if cmd.online else 'offline', ''], ['Heartbeat', (cmd.latency ~ ' ms') if cmd.latency is not none else '—', ''], ['Settings', (cmd.wired | length - cmd.missing | length) ~ ' of ' ~ (cmd.wired | length) ~ ' set', cmd.missing | join(', ') if cmd.missing else 'all in .env'], ['Orders', o.state, o.note or ''], ['Back on', o.back or '—', '']], '' if cmd.online else 'Check DISCORD_BOT_TOKEN and the Logs tab') }}><i class="dc-dot dc-{{ 'ok' if cmd.online else 'bad' }}"></i>{{ 'Online' if cmd.online else 'Offline' }}<small>{{ (' · ' ~ cmd.latency ~ ' ms') if cmd.latency is not none }}</small></span>
+      <span class="dc-tile-v{{ ' dc-bad-t' if not cmd.online }}" {{ tc('Discord', [['Bot', 'online' if cmd.online else 'offline', ''], ['Heartbeat', (cmd.latency ~ ' ms') if cmd.latency is not none else '—', ''], ['Settings', (cmd.wired | length - cmd.missing | length) ~ ' of ' ~ (cmd.wired | length) ~ ' set', cmd.missing | join(', ') if cmd.missing else 'all in .env'], ['Orders', o.state, o.note or ''], ['Back on', o.back or '—', '']], '' if cmd.online else 'DISCORD_BOT_TOKEN · Logs tab') }}><i class="dc-dot dc-{{ 'ok' if cmd.online else 'bad' }}"></i>{{ 'Online' if cmd.online else 'Offline' }}<small>{{ (' · ' ~ cmd.latency ~ ' ms') if cmd.latency is not none }}</small></span>
       {% if cmd.missing %}<a class="dc-tile-m dc-bad-t" href="#settings">{{ cmd.missing | length }} setting{{ 's' if cmd.missing | length != 1 }} missing</a>{% else %}<span class="dc-tile-m">heartbeat</span>{% endif %}
     </div>
     <div class="dc-tile-row dc-orders-line">
@@ -36,7 +36,7 @@
     <div class="dc-st-pop-act"><button type="button" class="ore-preset small dc-st-x">Cancel</button><button type="submit" class="ore-preset small hv-go">Save status</button></div>
   </form>
 
-  <a class="dc-tile{{ ' dc-tile-warn' if cmd.dm_queued else '' }}" href="/discord/logs" {{ tc('Customer DMs and Janice', [['DMs sent this hour', cmd.dm_sent, 'of ' ~ cmd.limits.customer_dms ~ ' allowed'], ['DMs waiting', cmd.dm_queued, 'sent as the hourly budget allows'], ['Janice key', ('ends ' ~ cmd.janice.tail) if cmd.janice.tail else 'none', ''], ['Appraisals, 7 days', cmd.janice.week_appraisals, (cmd.janice.today ~ ' calls today')]], 'Open the Logs tab') }}>
+  <a class="dc-tile{{ ' dc-tile-warn' if cmd.dm_queued else '' }}" href="/discord/logs" {{ tc('Customer DMs and Janice', [['DMs this hour', cmd.dm_sent, 'of ' ~ cmd.limits.customer_dms ~ ' allowed'], ['DMs waiting', cmd.dm_queued, 'next hour'], ['Janice key', ('ends ' ~ cmd.janice.tail) if cmd.janice.tail else 'none', ''], ['Appraisals, 7 days', cmd.janice.week_appraisals, (cmd.janice.today ~ ' calls today')]], 'Open the Logs tab') }}>
     <span class="dc-tile-l">Customer DMs</span>
     <span class="dc-tile-v">{{ cmd.dm_sent }}<small> / {{ cmd.limits.customer_dms }} this hour{{ (' · ' ~ cmd.dm_queued ~ ' waiting') if cmd.dm_queued }}</small></span>
     <span class="dc-tile-m">Janice {{ 'key saved' if cmd.janice.tail else 'no key' }} · {{ cmd.janice.week_appraisals }} appraisal{{ 's' if cmd.janice.week_appraisals != 1 }} in 7 days</span>
