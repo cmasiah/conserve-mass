@@ -5,11 +5,11 @@
 {% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="hud flat ore">
-{{ section_tabs('assets', 'blueprints') }}
-<div class="toolbar">
+<div class="toolbar sec-head">
   <h1 style="margin:0">Blueprint Library</h1>
-  <span class="muted">{{ total }} blueprint{{ 's' if total != 1 }}{% if combine and lines != total %} · {{ lines }} unique{% endif %}</span>
+  <span class="sec-sub">{{ total }} blueprint{{ 's' if total != 1 }}{% if combine and lines != total %} · {{ lines }} unique{% endif %}</span>
   <span class="spacer"></span>
+  {{ section_tabs('assets', 'blueprints') }}
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/blueprints", only=["Blueprints"]) }}
 </div>
 <form method="get" class="toolbar">

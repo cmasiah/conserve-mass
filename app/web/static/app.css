@@ -868,3 +868,13 @@ a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinit
 
 /* Every search field in the app says "Search.." in one quiet look: small, italic, dim, in the plain UI font. */
 input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: #6b7280 !important; opacity: 1 !important; }
+
+/* The title row of the Assets pages, laid out as the Build, Command Center and Wallet headers
+   are: title, what the page holds, then the tabs and the page's buttons on the right. */
+.sec-head { align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: 1rem; padding-bottom: .6rem; border-bottom: 1px solid #272a30; }
+.hud.flat.ore .sec-head h1 { font: 700 1.9rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase; line-height: 1.5; }
+.hud.flat.ore .sec-head .sec-sub { color: #8b93a1; font: 400 1rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+.sec-head .sec-tabs { margin: 0 .4rem 0 0; }
+.hud.flat.ore table td { font-size: .95rem; }
+.hud.flat.ore .sec-head .btn, .hud.flat.ore .mat-total .muted, .hud.flat.ore .sec-head .switch-tg { font-family: "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.hud.flat.ore .sec-head .sec-sub { margin-left: .3rem; }

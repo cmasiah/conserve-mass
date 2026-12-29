@@ -7,7 +7,6 @@
 {% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="hud flat ore">
-{{ section_tabs('assets', 'assets') }}
 {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') -%}
 {#- A place's link: the place, then the filters that are set (worked out once: a tree of 800
     places repeats it 800 times). -#}
@@ -16,11 +15,11 @@
 {%- macro link(site=0, owner='', division='', container=0) -%}
 /industry/assets?site={{ site }}{% if owner %}&owner={{ owner }}{% endif %}{% if division %}&division={{ division }}{% endif %}{% if container %}&container={{ container }}{% endif %}{{ lt.s }}
 {%- endmacro %}
-<div class="toolbar">
+<div class="toolbar sec-head">
   <h1 style="margin:0">Assets</h1>
-  <span class="small muted">{{ total_stacks }} stacks tracked · <span class="watch-count">{{ watch_count }} watched place{{ 's' if watch_count != 1 }}</span></span>
+  <span class="sec-sub">{{ total_stacks }} stacks tracked · <span class="watch-count">{{ watch_count }} watched place{{ 's' if watch_count != 1 }}</span></span>
   <span class="spacer"></span>
-  <a class="btn" href="/industry/materials">Materials →</a>
+  {{ section_tabs('assets', 'assets') }}
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/assets", only=["Assets"]) }}
 </div>
 

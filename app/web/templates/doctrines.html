@@ -9,13 +9,15 @@
 {% set T = st.totals %}
 {% macro isk(v) %}{{ v | isk if v else '—' }}{% endmacro %}
 <div class="hud flat ore dc">
-{{ section_tabs('assets', 'ships') }}
-<div class="toolbar">
+<div class="toolbar sec-head">
   <h1 style="margin:0">Ships</h1>
-  <nav class="tabs dc-tabs"><a href="/industry/ships">All ships</a><a class="active" href="/industry/ships/doctrines">Doctrines</a></nav>
   <span class="spacer"></span>
+  {{ section_tabs('assets', 'ships') }}
   <a class="btn small" href="/industry/ships/doctrines?edit=new#dc-edit">+ Add doctrine</a>
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/ships/doctrines", only=["Assets"]) }}
+</div>
+<div class="toolbar">
+  <nav class="tabs dc-tabs"><a href="/industry/ships">All ships</a><a class="active" href="/industry/ships/doctrines">Doctrines</a></nav>
 </div>
 
 <div class="dc-kpis">
