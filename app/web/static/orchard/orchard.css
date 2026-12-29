@@ -273,7 +273,11 @@ input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-
 .or-rem-pts li.warn b { color: var(--warn); }
 .or-rem-pts span { color: var(--dim); font-size: .92rem; }
 @keyframes or-rem-pt { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
-.or-rem .or-dlg-b { margin-top: 1.1rem; }
-.or-rem .or-rem-ok { padding: .55rem 1.6rem; background: var(--cherry); border-color: var(--cherry-hi); color: #fff; font-size: 1rem; }
+.or-rem .or-rem-lead b { display: block; margin-top: .35rem; }
+.or-rem .or-dlg-b { margin-top: 1.2rem; justify-content: center; }
+.or-rem .or-rem-ok { position: relative; overflow: hidden; min-width: 13rem; padding: .6rem 1.8rem; background: var(--cherry); border-color: var(--cherry-hi); color: #fff; font-size: 1rem; transition: background .25s, color .25s, border-color .25s; }
+.or-rem .or-rem-ok:disabled { opacity: 1; background: var(--panel2); border-color: var(--line); color: var(--dim); cursor: wait; }
+.or-rem .or-rem-ok:disabled::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--cherry-hi); transform-origin: left; animation: or-rem-wait var(--or-rem-wait, 4000ms) linear forwards; }
+@keyframes or-rem-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .or-rem .or-rem-ok:hover:not(:disabled) { background: var(--cherry-hi); border-color: var(--cherry-hi); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .or-rem, .or-rem-art *, .or-rem-pts li { animation: none !important; } .or-rem-pts li, .or-rem-art .or-rem-c0 { opacity: 1; } }

@@ -88,7 +88,7 @@
         <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
         <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="Name not found in EVE">?</b>{% endif %}</td>
         <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
-        {% set lns = fill.lines(o.lines) %}{% set tick = o.status == 'pending' and lns | length >= 3 %}<td class="ch-req-bp"{% if tick %} data-order="{{ o.id }}"{% endif %}>{% for ln in lns %}<span class="ch-req-row">{% if tick %}<button type="button" class="ch-req-tk" data-k="{{ ln.type_id }}:{{ ln.runs }}" aria-pressed="false" aria-label="Done: {{ ln.name }}"></button>{% endif %}<span class="ch-req-l" data-clip="{{ ln.name }}"><b class="ch-req-n">{{ ln.copies }}×</b> {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if ln.asked != ln.runs %} <b class="ch-want" data-tip-head="Asked for" data-tip-rows='{{ [["Runs", "{:,}".format(ln.asked), ""], ["Filled by", "smaller or 1-run copies", ""]] | tojson }}'>wants {{ '{:,}'.format(ln.asked) }}</b>{% endif %}{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span></span>{% endfor %}{% if tick %}<i class="hv-pill ch-req-cnt" hidden></i>{% endif %}</td>
+        {% set lns = fill.lines(o.lines) %}{% set tick = o.status == 'pending' and lns | length >= 3 %}<td class="ch-req-bp"{% if tick %} data-order="{{ o.id }}"{% endif %}>{% set fold = o.status == 'delivered' and lns | length > 3 %}{% for ln in lns %}<span class="ch-req-row{{ ' ch-rq-x' if fold and loop.index > 3 }}">{% if tick %}<button type="button" class="ch-req-tk" data-k="{{ ln.type_id }}:{{ ln.runs }}" aria-pressed="false" aria-label="Done: {{ ln.name }}"></button>{% endif %}<span class="ch-req-l" data-clip="{{ ln.name }}"><b class="ch-req-n">{{ ln.copies }}×</b> {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if ln.asked != ln.runs %} <b class="ch-want" data-tip-head="Asked for" data-tip-rows='{{ [["Runs", "{:,}".format(ln.asked), ""], ["Filled by", "smaller or 1-run copies", ""]] | tojson }}'>wants {{ '{:,}'.format(ln.asked) }}</b>{% endif %}{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span></span>{% endfor %}{% if tick %}<i class="hv-pill ch-req-cnt" hidden></i>{% endif %}{% if fold %}<button type="button" class="ore-chip ch-rq-more" data-more="+{{ lns | length - 3 }} more" data-less="Show less">+{{ lns | length - 3 }} more</button>{% endif %}</td>
         <td class="ch-req-nt">{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note ch-req-re">↳ {{ o.reply }}</span>{% endif %}{% if o.status in ('pending', 'contracted') %}<input name="reply" form="rq-{{ o.id }}" class="ch-req-in" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
         <td data-v="{{ ST.get(o.status, 9) }}" class="ch-req-act"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f" id="rq-{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
           <span class="ch-req-st {{ o.status }}">{{ o.status }}</span>
@@ -117,6 +117,12 @@
     var cells = document.querySelectorAll('#rq-t td.ch-req-bp[data-order]');
     cells.forEach(paint);
     document.addEventListener('click', function (e) {
+      var more = e.target.closest ? e.target.closest('.ch-rq-more') : null;
+      if (more) {                                      // a delivered request: unfold or fold its blueprints
+        var on = more.closest('td').classList.toggle('is-open');
+        more.textContent = on ? more.dataset.less : more.dataset.more;
+        return;
+      }
       var b = e.target.closest ? e.target.closest('.ch-req-tk') : null;
       if (!b) return;
       var cell = b.closest('td.ch-req-bp'), id = cell.dataset.order, mine = done[id] || [], i = mine.indexOf(b.dataset.k);

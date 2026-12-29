@@ -6,10 +6,14 @@
   const ok = document.getElementById('or-rem-ok');
   dlg.addEventListener('cancel', (e) => e.preventDefault());        // Esc does not acknowledge
   ok.addEventListener('click', () => {
+    if (ok.disabled) return;
     ok.disabled = true;
     fetch('/reminder/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                              body: JSON.stringify({ csrf: dlg.dataset.csrf }) }).catch(() => {}).then(() => dlg.close());
   });
   dlg.showModal();
-  ok.focus();
+  // Greyed out while the bar under it fills (WAIT ms): read first, then acknowledge.
+  const WAIT = 4000;
+  dlg.style.setProperty('--or-rem-wait', WAIT + 'ms');
+  setTimeout(() => { ok.disabled = false; ok.classList.add('is-ready'); ok.focus(); }, WAIT);
 })();

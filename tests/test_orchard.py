@@ -685,6 +685,8 @@ def test_long_pending_requests_get_boxes_to_cross_blueprints_off(client, db):
     assert page.count('class="ch-req-tk"') == 3 and page.count('class="hv-pill ch-req-cnt" hidden') == 1
     assert f'<td class="ch-req-bp" data-order="{long_}">' in page
     assert f'data-order="{short}"' not in page and f'data-order="{done}"' not in page
+    # delivered: three blueprints shown, the rest behind a button
+    assert page.count('class="ch-req-row ch-rq-x"') == 2 and 'class="ore-chip ch-rq-more" data-more="+2 more"' in page
     assert "sessionStorage.getItem(KEY)" in page and "'cherry.rq.done'" in page
 
 
@@ -700,7 +702,8 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     portal.post("/tour/done", json={"csrf": csrf, "tour": "shop"})
     page = portal.get("/").text
     assert 'id="or-reminder"' in page and "We need your help" in page and "/static/orchard/reminder.js" in page
-    assert 'id="or-rem-ok"' in page and "reimbursement" in page and "New to copying?" in page
+    assert 'id="or-rem-ok" disabled>Acknowledge</button>' in page and "reimbursement" in page and "New to copying?" in page   # greyed out at first
+    assert "WAIT = 4000" in open("app/web/static/orchard/reminder.js").read()
     assert 'id="or-reminder"' in portal.get("/").text                    # not acknowledged: still there
     assert portal.post("/reminder/ack", json={"csrf": "bad"}).status_code == 403
     assert portal.post("/reminder/ack", json={"csrf": csrf}).json() == {"ok": True}

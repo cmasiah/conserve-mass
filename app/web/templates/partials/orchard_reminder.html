@@ -1,5 +1,6 @@
 {#- The monthly copying reminder: shown to a member once per calendar month, until they press
-    the button (static/orchard/reminder.js posts that; nothing else closes it). -#}
+    the button (static/orchard/reminder.js posts that; nothing else closes it). The button is
+    greyed out for the first seconds, so it is read before it is clicked. -#}
 <dialog class="or-dlg or-rem" id="or-reminder" data-csrf="{{ csrf }}" aria-labelledby="or-rem-h">
   <div class="or-rem-art" aria-hidden="true">
     <svg viewBox="0 0 360 150" role="presentation">
@@ -28,12 +29,12 @@
   </div>
   <span class="or-rem-kick">Monthly reminder · BPC copying program</span>
   <h2 id="or-rem-h">We need your help</h2>
-  <p class="or-rem-lead">Every copy you request here is copied from our BPO library by corp mates. <b>If you have free copy slots, put them to work.</b></p>
+  <p class="or-rem-lead">Every copy you request here is copied from our BPO library by corp mates.<b>If you have free copy slots, put them to work.</b></p>
   <ul class="or-rem-pts">
     <li><b>Costs are covered</b><span>Send in your copying costs for reimbursement, or donate them to the program.</span></li>
     <li class="warn"><b>No copiers, no copies</b><span>Without pilots copying BPOs, this service cannot keep running.</span></li>
     <li><b>New to copying?</b><span>Ask. Our team likes teaching it and will get you started.</span></li>
   </ul>
-  <div class="or-dlg-b"><button type="button" class="or-btn or-rem-ok" id="or-rem-ok">Understood</button></div>
+  <div class="or-dlg-b"><button type="button" class="or-btn or-rem-ok" id="or-rem-ok" disabled>Acknowledge</button></div>
 </dialog>
 <script src="/static/orchard/reminder.js?v={{ ASSET_V }}" defer></script>

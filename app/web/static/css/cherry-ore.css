@@ -579,3 +579,6 @@
 .ore-hud .ch-req-done .ch-req-l { opacity: .45; text-decoration: line-through; }
 .ore-hud .ch-req-cnt { margin-top: .2rem; }
 .ore-hud .ch-cp-off { margin-top: .9rem; }
+.ore-hud .ch-req-bp .ch-rq-x { display: none; }
+.ore-hud .ch-req-bp.is-open .ch-rq-x { display: flex; }
+.ore-hud .ch-rq-more { margin-top: .15rem; }
