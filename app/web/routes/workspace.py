@@ -62,7 +62,7 @@ def settings_context(db: Session) -> dict:
     """What the Settings page shows: data freshness, the defaults, how things are priced and
     sold, and every hub with its structures."""
     from app.services import mfg, mfg_calc as calc, mfg_supply as supply, sde
-    from app.web.routes.manufacturing.money import _price_ctx
+    from app.services.build_parts import price_ctx as _price_ctx
     s = mfg.settings(db)
     hubs = mfg.hub_systems(db)
     ctx = {"s": s, "sde": sde.status(db), "public": mfg.public_status(db), "now": utcnow(), "calc": calc,
@@ -90,7 +90,7 @@ def prices_page(request: Request, db: Session = Depends(get_db, scope="function"
     """What the build on the list is priced at, what its products are counted at, and every
     price typed in by hand."""
     from app.services import mfg
-    from app.web.routes.manufacturing.money import _price_list
+    from app.services.build_parts import price_list as _price_list
     from app.web.templating import render
     ctx = _price_list(db, mfg.settings(db))
     db.commit()
@@ -126,7 +126,7 @@ def projects_view(db: Session, data: dict, projects: list) -> dict:
     it came from, and whether it has changed since), and every saved project with what it
     holds. {current: {...}, rows: [...]}."""
     from app.services import mfg
-    from app.web.routes.manufacturing._common import same_build
+    from app.services.build_parts import same_build
     saved = [(p, mfg.project_data(p)) for p in projects]
     ids = {r["type_id"] for r in data.get("rows") or []} | {r["type_id"] for _p, d in saved for r in d.get("rows") or []}
     names = mfg.names(db, ids) if ids else {}
@@ -186,7 +186,7 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
         from app.services import planner
         ctx["tied"] = planner.tied_up(res, ctx.get("waves") or [], ctx["ladder"]["profit"])
     if step == "sell" and ctx.get("whatif"):
-        from app.web.routes.manufacturing.plan import scale_check
+        from app.services.build_parts import scale_check
         ctx["what_ifs"] = mfg.what_ifs(db, data)       # four costings: only when asked for
         ctx["scale"] = scale_check(db, data)           # and the build twice over: what two save over 2 x one
 

@@ -426,7 +426,7 @@ def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seede
     """Ten hull copies are ten jobs. Run one after another they take ten times one job; with
     slots to spread them over they take far less, and the wave says what the slot plan says."""
     from app.services import mfg, mfg_slots
-    from app.web.routes.manufacturing.plan import _build_order, _job_spans, _timed
+    from app.services.build_parts import build_order as _build_order, job_spans as _job_spans, timed as _timed
     from app.web.routes.planner import _waves
     from tests.test_db_locking import CHARS
     from tests.test_manufacturing import _skills

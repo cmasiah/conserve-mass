@@ -279,7 +279,7 @@ def test_the_split_comparison_is_costed_only_where_it_is_shown(client, seeded, m
     # worked out where it is shown, and nothing is costed twice.
     runs["n"] = 0
     assert mfg.compute(seeded, data, compare_split=False).split_cmp is None and runs["n"] == 0
-    from app.web.routes.manufacturing.plan import scale_check
+    from app.services.build_parts import scale_check
     scale_check(seeded, data)                                                        # the Sell step's "what if" box
     assert runs["n"] == 1                                                            # only the doubled build is new
     runs["n"] = 0
