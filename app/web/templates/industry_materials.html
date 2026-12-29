@@ -10,8 +10,8 @@
 <div class="toolbar sec-head">
   <h1 style="margin:0">Materials</h1>
   <span class="spacer"></span>
-  {{ section_tabs('assets', 'materials') }}
   <button type="button" class="shop-toggle switch-tg" role="switch" aria-pressed="{{ 'true' if shop_mode else 'false' }}"><span class="sw"></span>Min / Max</button>
+  {{ section_tabs('assets', 'materials') }}
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/materials", only=["Assets"]) }}
 </div>
 <div class="toolbar">

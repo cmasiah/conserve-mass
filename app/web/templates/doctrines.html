@@ -12,8 +12,8 @@
 <div class="toolbar sec-head">
   <h1 style="margin:0">Ships</h1>
   <span class="spacer"></span>
-  {{ section_tabs('assets', 'ships') }}
   <a class="btn small" href="/industry/ships/doctrines?edit=new#dc-edit">+ Add doctrine</a>
+  {{ section_tabs('assets', 'ships') }}
   {{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/ships/doctrines", only=["Assets"]) }}
 </div>
 <div class="toolbar">
