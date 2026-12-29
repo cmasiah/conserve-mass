@@ -377,7 +377,7 @@ def test_character_hangar_materials_pick_the_builder_and_the_hub(client, seeded,
                     Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
                     AssetWatch(kind="site", target_id=A, label="Build")])
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     base = mfg.compute(seeded, data)
@@ -503,7 +503,10 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     # Stockpiles: a button in the page's header says how much is counted; its pop-up has the
     # places (with what each holds), the running-jobs switch and the pasted list.
     plan = client.get("/industry/build/plan").text
-    assert 'id="bw-stockb"' in plan and "Stockpiles <i>1/1</i>" in plan
+    assert 'id="bw-stockb"' in plan and ">Stockpiles</button>" in plan           # everything counted: nothing to add
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
+    assert ">Stockpiles <i>tracking off</i></button>" in client.get("/industry/build/plan").text
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
     pop = plan.split('id="bw-stockuse-dlg"')[1].split("</dialog>")[0]
     assert "AC2E-3 build hangar" in pop and "1,003 units" in pop and 'name="stock_manual"' in pop
     assert 'name="use_jobs" value="1" checked' in pop and 'value="watched" checked' in pop
@@ -1057,7 +1060,7 @@ def test_build_at_structure_local_moves_and_rule_matching(client, seeded, monkey
                      location_id=B, site_id=B))
     seeded.commit()
     _pin_sites(seeded, mfg_id=A)
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.build_site == A and res.hauling and res.plan.from_stock[TRIT] == 700
@@ -1078,7 +1081,7 @@ def test_react_at_another_structure_routes_hauls_by_use(client, seeded, monkeypa
     seeded.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=300, location_id=TAT_S, site_id=TAT_S))
     seeded.commit()
     _pin_sites(seeded, mfg_id=SOT_S, rx_id=TAT_S)
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.react_site == TAT_S
@@ -1159,7 +1162,7 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
                     Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
                     AssetWatch(kind="site", target_id=A, label="Build")])
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
     res4 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     after = [h for h in res4.hauls if h["stage"] == "after"]
@@ -1265,7 +1268,7 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
                     Location(location_id=R, kind="structure", name="R3W-XU - Sotiyo", system_name="R3W-XU", system_id=30000002),
                     AssetWatch(kind="site", target_id=A, label="Build")])
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     base, _ = now()
     assert base.haul_cost == 0 and not base.haul_legs
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002"})
@@ -1474,7 +1477,7 @@ def test_stock_in_someone_elses_hangar_becomes_a_hand_over_task(client, seeded, 
     seeded.add(Asset(item_id=7_000_001, owner_type="character", owner_id=b, type_id=TRIT, quantity=300,
                      location_id=A, location_flag="Hangar", site_id=A))
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     seeded.expire_all()
 
     def leave_out(cid):                              # who builds: the other one
@@ -1675,7 +1678,7 @@ def test_switching_build_hub_keeps_stock_in_hub_structures_and_hauls_it(client, 
     seeded.add(Asset(item_id=1, owner_type="corporation", owner_id=5, type_id=TRIT, quantity=500, location_id=A, site_id=A))
     seeded.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=TRIT, quantity=400, location_id=R, site_id=R, location_flag="Hangar"))
     seeded.commit()
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched"})
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "0"})
     client.post("/industry/manufacturing/haul", data={"csrf": csrf, "haul": "0"})        # the switch off
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000002"})
     seeded.expire_all()

@@ -170,9 +170,11 @@ async def start_build(request: Request, db: Session = Depends(get_db, scope="fun
         return _back()
     data["_reserved"] = planner.reserved(db)          # a new build holds nothing yet: every committed build counts
     data["_reserved_bp"] = planner.copies_held(db)
+    data["_reserved_jobs"] = planner.jobs_held(db)
     res = mfg.compute(db, data, compare_split=False)
     data.pop("_reserved", None)
     data.pop("_reserved_bp", None)
+    data.pop("_reserved_jobs", None)
     b = planner.start(db, str(form.get("name", "")), res, data)
     data["build_id"] = b["id"]                        # the list stays on screen, as this build
     if form.get("clear") == "1":                      # straight on to the next order: the build keeps its list
@@ -197,7 +199,7 @@ def _current(db: Session):
     mine = planner.own(db, data)
     res = None
     if data["rows"]:
-        costed = dict(data, _reserved=planner.held_for(db, data), _reserved_bp=planner.copies_held_for(db, data))
+        costed = dict(data, **planner.holds(db, data))
         res = mfg.compute(db, costed, compare_split=False)
     return row, data, mine, res
 

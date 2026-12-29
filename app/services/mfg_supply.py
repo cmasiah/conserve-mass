@@ -731,12 +731,14 @@ def job_systems(db: Session, jobs) -> dict[int, int | None]:
 
 
 def running_jobs(db: Session, recipes: dict, systems: set[int] | None = None,
-                 elsewhere: list | None = None) -> tuple[dict[int, int], dict[int, list[IndustryJob]]]:
+                 elsewhere: list | None = None, skip: dict | None = None) -> tuple[dict[int, int], dict[int, list[IndustryJob]]]:
     """Units coming out of manufacturing and reaction jobs that are running (or done but
     not delivered), per product. systems: only jobs in these systems count (your hubs): a
     job somewhere else does not feed a build here. A job whose place is not known yet is
     counted; it is left out once the place is known to be elsewhere. elsewhere: a list the
-    jobs left out are added to."""
+    jobs left out are added to. skip: {job id: runs} another committed build counts as its
+    own (Planner): those runs are not coming for this list."""
+    skip = {int(k): int(v) for k, v in (skip or {}).items()}
     units: dict[int, int] = defaultdict(int)
     jobs: dict[int, list[IndustryJob]] = defaultdict(list)
     rows = list(db.scalars(select(IndustryJob).where(IndustryJob.status.in_(RUNNING),
@@ -750,7 +752,10 @@ def running_jobs(db: Session, recipes: dict, systems: set[int] | None = None,
                 elsewhere.append(j)
             continue
         r = recipes.get(j.product_type_id)
-        units[j.product_type_id] += (j.runs or 0) * (r.units_per_run if r else 1)
+        runs = max(0, (j.runs or 0) - skip.get(j.job_id, 0))
+        if not runs:
+            continue
+        units[j.product_type_id] += runs * (r.units_per_run if r else 1)
         jobs[j.product_type_id].append(j)
     for j in delivered_unseen(db):
         # Delivered, and the hangar it went to has not been read since: its output is in
@@ -759,8 +764,8 @@ def running_jobs(db: Session, recipes: dict, systems: set[int] | None = None,
         if systems is not None and (job_systems(db, [j]).get(j.job_id) not in (None, *systems)):
             continue
         r = recipes.get(j.product_type_id)
-        units[j.product_type_id] += (j.runs or 0) * (r.units_per_run if r else 1)
-    return dict(units), dict(jobs)
+        units[j.product_type_id] += max(0, (j.runs or 0) - skip.get(j.job_id, 0)) * (r.units_per_run if r else 1)
+    return {t: n for t, n in units.items() if n}, dict(jobs)
 
 
 UNSEEN_FOR = timedelta(hours=3)          # never longer than this, whatever the hangar reads do

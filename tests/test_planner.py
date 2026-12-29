@@ -129,8 +129,10 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     assert mfg.compute(seeded, dict(data)).plan.from_jobs.get(PART) == 10            # Manufacturing: as before
-    data["_reserved"] = planner.reserved(seeded)
+    data.update(planner.holds(seeded))
+    assert data["_reserved_jobs"] == {501: 20} and PART not in data["_reserved"]     # its job is left out by id, not held as units
     assert not mfg.compute(seeded, data).plan.from_jobs.get(PART)                    # Planner: held back
+    assert not mfg.compute(seeded, {**data, "use_jobs": False}).plan.from_jobs       # and the same with running jobs left out
     page = _steps(client)
     assert "First two" in page and "kept for started builds" in page
     assert "_reserved" not in mfg.project_data(mfg.draft(seeded))                    # never saved with the build
@@ -145,7 +147,7 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     assert "400" not in b["seen"] and b["done"] and planner.held_by(b) == {}
     # every job is in: it holds no material any more, but the two hulls its jobs are making are
     # its own. A second order of the same hull does not count them as on their way...
-    assert planner.made_by(b) == {HULL: 2} and planner.reserved(seeded) == {HULL: 2}
+    assert planner.made_by(b) == {HULL: 2} and planner.reserved(seeded) == {} and set(planner.jobs_held(seeded)) >= {503, 504}
     # (a build that needs that hull as a part would otherwise count the two as on their way)
     # ...until the build is finished: then nothing is held for it
     assert client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf}, follow_redirects=False).status_code == 303
@@ -215,6 +217,44 @@ def test_two_committed_builds_never_count_the_same_blueprint_copies(client, seed
     seeded.commit()
     row = short()
     assert (row["in_use"], row["held_runs"], row["short_runs"]) == (1, 4, 1)
+
+
+def test_counting_running_jobs_never_moves_another_builds_numbers(client, seeded, monkeypatch):
+    """Three committed builds of the same hull, each with its plates job in. A build counts
+    its own job and no other build's; a new plan counts none of them, so what it has to buy,
+    build and copy is the same with running jobs counted or left out."""
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "One"})
+    for name in ("Two", "Three"):
+        client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+        client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
+        client.post("/industry/planner/start", data={"csrf": csrf, "name": name})
+    for n in (701, 702, 703):                                    # the oldest build with room takes each job
+        _job(seeded, n, PART, 20)
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    one, two, three = planner.started(seeded)
+    assert [list(b["seen"]) for b in (one, two, three)] == [["701"], ["702"], ["703"]]
+    assert planner.jobs_held(seeded, two["id"]) == {701: 20, 703: 20}
+
+    def figures(use_jobs):
+        seeded.expire_all()
+        data = {**mfg.project_data(mfg.draft(seeded)), "use_jobs": use_jobs}
+        data.update(planner.holds(seeded, data))
+        res = mfg.compute(seeded, data)
+        return (dict(res.plan.buy), {st.type_id: st.runs for st in res.plan.steps}, dict(res.plan.from_jobs),
+                [(d["blueprint_type_id"], d["short_runs"]) for d in res.coverage])
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": two["id"]})
+    assert figures(True)[2] == {PART: 20}                        # Two: its own twenty plates, not sixty
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
+    on, off = figures(True), figures(False)
+    assert on == off and not on[2] and on[1][PART] == 20         # a new plan: all twenty plates are still to build
+    # a job no build has claimed (installed before any commit) still counts when jobs are counted
+    _job(seeded, 600, PART, 5, minutes_ago=100000)
+    assert figures(True)[2] == {PART: 5} and not figures(False)[2]
 
 
 def test_planner_pages_follow_the_ore_text_and_hover_rules():

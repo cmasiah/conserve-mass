@@ -19,7 +19,7 @@
         + ([['Pasted list', pasted ~ ' line' ~ ('s' if pasted != 1 else ''), '']] if pasted and sc.mode != 'none' else [])
         + [['Running jobs', 'Counted' if jobs_on else 'Left out', '']]
         + ([['Jobs elsewhere', res.jobs_elsewhere, 'not counted']] if res.jobs_elsewhere else [])
-        + ([['Not read', res.manual_bad | length, 'pasted lines']] if res.manual_bad else [])) }}>Stockpiles <i>{% if sc.mode == 'none' %}off{% elif sc.mode == 'pasted' %}pasted only{% elif not stockpiles %}none watched{% else %}{{ n_on }}/{{ stockpiles | length }}{% endif %}{% if not jobs_on %} · no jobs{% endif %}</i></button>
+        + ([['Not read', res.manual_bad | length, 'pasted lines']] if res.manual_bad else [])) }}>Stockpiles{% set lab = ([{'none': 'off', 'pasted': 'pasted only'}[sc.mode]] if sc.mode in ('none', 'pasted') else (['none watched'] if not stockpiles else ([n_on ~ '/' ~ (stockpiles | length)] if n_on < stockpiles | length else []))) + ([] if jobs_on else ['tracking off']) %}{% if lab %} <i>{{ lab | join(' · ') }}</i>{% endif %}</button>
 {% endcall %}
 {%- endmacro %}
 

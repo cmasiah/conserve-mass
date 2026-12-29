@@ -714,8 +714,12 @@ def reserved(db: Session, but: str | None = None, act: dict | None = None) -> di
         mine = dict(held_by(b))
         for t, n in made_by(b, (act.get(b["id"]) or {}).get("unsold", {})).items():
             mine[t] = mine.get(t, 0) + n
+        for t, n in _in_the_making(db, b).items():            # left out job by job instead (jobs_held)
+            if t in mine:
+                mine[t] = max(0, mine[t] - n)
         for t, n in mine.items():
-            out[t] = out.get(t, 0) + n
+            if n > 0:
+                out[t] = out.get(t, 0) + n
     return out
 
 
@@ -734,6 +738,46 @@ def own(db: Session, data: dict) -> dict | None:
     """The committed build the list on screen shows, while that build is still running."""
     bid = data.get("build_id")
     return next((b for b in started(db) if b["id"] == bid), None) if bid else None
+
+
+def jobs_held(db: Session, but: str | None = None) -> dict[int, int]:
+    """The jobs this account's other committed builds count as theirs: {job id: runs counted}.
+    A job is its build's own whichever build is older, so it never feeds another list. but: a
+    build to leave out (the one the list on screen belongs to)."""
+    out: dict[int, int] = {}
+    for b in started(db):
+        if but and b["id"] == but:
+            continue
+        for key, (_t, runs) in b["seen"].items():
+            out[int(key)] = out.get(int(key), 0) + int(runs)
+    return out
+
+
+def holds(db: Session, data: dict | None = None) -> dict:
+    """What a costing is told to leave alone, as the keys mfg.compute reads: the units older
+    committed builds hold (_reserved), the blueprint runs they still need (_reserved_bp) and
+    every other build's own jobs (_reserved_jobs). data: the list on screen (its own build
+    holds nothing against it); None for a list that is no build yet."""
+    mine = own(db, data) if data is not None else None
+    but = mine["id"] if mine else None
+    return {"_reserved": reserved(db, but=but), "_reserved_bp": copies_held(db, but=but), "_reserved_jobs": jobs_held(db, but=but)}
+
+
+def _in_the_making(db: Session, b: dict) -> dict[int, int]:
+    """Units of each item a build's own jobs have yet to put in a hangar: running, or delivered
+    and not in a hangar read yet. They are left out of other lists job by job (jobs_held), so
+    they are not held a second time as units."""
+    ids = [int(k) for k in b["seen"]]
+    if not ids:
+        return {}
+    live = set(db.scalars(select(IndustryJob.job_id).where(IndustryJob.job_id.in_(ids), IndustryJob.status.in_(supply.RUNNING))))
+    live |= {j.job_id for j in supply.delivered_unseen(db)}
+    out: dict[int, int] = {}
+    for key, (t, runs) in b["seen"].items():
+        if int(key) in live:
+            per = (b["steps"].get(str(t)) or {}).get("per_run", 1)
+            out[int(t)] = out.get(int(t), 0) + int(runs) * per
+    return out
 
 
 def copies_held(db: Session, but: str | None = None) -> dict[int, int]:
