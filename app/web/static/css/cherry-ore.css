@@ -578,3 +578,4 @@
 .ore-hud .ch-req-tk[aria-pressed="true"]::after { content: ""; width: .28rem; height: .58rem; margin-top: -.12rem; border: solid #10b981; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .ore-hud .ch-req-done .ch-req-l { opacity: .45; text-decoration: line-through; }
 .ore-hud .ch-req-cnt { margin-top: .2rem; }
+.ore-hud .ch-cp-off { margin-top: .9rem; }

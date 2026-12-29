@@ -739,7 +739,8 @@ def test_every_cherry_view_has_the_same_tab_row_and_the_orchard_page_card_is_a_s
     pat = r'<div class="ch-bar-top">(.*?)<span class="spacer">'
     tabs = lambda html: re.findall(r'<a href="([^"]+)" class="ore-preset[^"]*">([A-Za-z ]+)', re.search(pat, html, re.S).group(1))   # noqa: E731
     users, main = client.get("/cherry?tab=users").text, client.get("/cherry").text
-    assert tabs(users) == tabs(main) and [label for _h, label in tabs(users)] == ["Overview", "Requests", "Containers", "Orchard Users"]
+    assert tabs(users) == tabs(main) == tabs(client.get("/cherry?tab=copiers").text)
+    assert [label for _h, label in tabs(users)] == ["Overview", "Requests", "Containers", "Orchard Users", "Copiers"]
     assert ">Overview</a>" in users
     assert "Not set up" in users and 'action="/cherry/orchard-open"' not in users              # not set up: nothing to switch
     s = get_settings()

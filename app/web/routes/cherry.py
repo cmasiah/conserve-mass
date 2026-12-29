@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db, utcnow
-from app.models import Character
+from app.models import Character, Corporation
 from app.security import require_csrf, require_user
 from app.services import cherry as svc
 from app.services import imgcache
@@ -59,6 +59,14 @@ def page(request: Request, tab: str = "overview", q: str = "", db: Session = Dep
                       orchard_stock=orchard.show_stock(db), orchard_ready=get_settings().orchard_ready,
                       orchard_closed=orchard.closed(db), n_requests=orchard.pending_count(db),
                       orchard_corp=orchard.corp(db), orchard_url=get_settings().orchard_root)
+    if tab == "copiers":
+        days = request.query_params.get("days", "30")
+        days = int(days) if days.isdigit() and int(days) in orchard.COPIER_DAYS else 30
+        rows = orchard.copiers(db, days)
+        return render(request, "cherry_copiers.html", tab=tab, now=utcnow(), days=days, periods=orchard.COPIER_DAYS, rows=rows,
+                      boxes=svc.boxes(db), low=svc.critical(db), n_requests=orchard.pending_count(db),
+                      n_users=len(orchard.members(db)), orchard_corp=orchard.corp(db),
+                      copy_on=bool(db.scalar(select(Corporation.corporation_id).where(Corporation.copy_jobs.is_(True)))))
     if tab not in TABS:
         tab = "overview"
     ctx = page_ctx(db, "overview" if tab == "requests" else tab, q)

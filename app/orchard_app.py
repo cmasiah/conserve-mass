@@ -204,8 +204,21 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
     items = svc.catalog(db, shop=True)
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
+    toured = svc.toured(db, m.character_id)
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,
-                 stock=stock, orders=svc.orders_of(db, m.character_id, 5), tour=not svc.toured(db, m.character_id))
+                 stock=stock, orders=svc.orders_of(db, m.character_id, 5), tour=not toured,
+                 remind=toured and svc.reminder_due(db, m.character_id))      # never on top of the first-visit tour
+
+
+@app.post("/reminder/ack")
+async def reminder_ack(request: Request, m: OrchardMember = Depends(member), db: Session = Depends(get_db, scope="function")):
+    """The monthly copying reminder was acknowledged: not again this calendar month."""
+    data = await _json(request)
+    if not _csrf_json(request, data):
+        return JSONResponse({"error": "Reload the page and try again."}, status_code=403)
+    svc.set_reminded(db, m.character_id)
+    db.commit()
+    return {"ok": True}
 
 
 @app.post("/tour/done")

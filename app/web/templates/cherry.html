@@ -88,7 +88,7 @@
         <td data-v="{{ o.name }}"><span data-clip="{{ o.name }}">{{ o.name }}</span></td>
         <td data-v="{{ o.contract_to or o.name }}"><span data-clip="{{ o.contract_to or o.name }}">{{ o.contract_to or o.name }}</span>{% if o.contract_to and not o.contract_to_id %} <b class="warn" data-tip="Name not found in EVE">?</b>{% endif %}</td>
         <td class="ch-when" data-v="{{ o.created_at.timestamp() }}">{{ o.created_at | delta(now) }}</td>
-        <td class="ch-req-bp" data-order="{{ o.id }}">{% for ln in fill.lines(o.lines) %}<span class="ch-req-row"><button type="button" class="ch-req-tk" data-k="{{ ln.type_id }}:{{ ln.runs }}" aria-pressed="false" aria-label="Done: {{ ln.name }}"></button><span class="ch-req-l" data-clip="{{ ln.name }}"><b class="ch-req-n">{{ ln.copies }}×</b> {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if ln.asked != ln.runs %} <b class="ch-want" data-tip-head="Asked for" data-tip-rows='{{ [["Runs", "{:,}".format(ln.asked), ""], ["Filled by", "smaller or 1-run copies", ""]] | tojson }}'>wants {{ '{:,}'.format(ln.asked) }}</b>{% endif %}{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span></span>{% endfor %}<i class="hv-pill ch-req-cnt" hidden></i></td>
+        {% set lns = fill.lines(o.lines) %}{% set tick = o.status == 'pending' and lns | length >= 3 %}<td class="ch-req-bp"{% if tick %} data-order="{{ o.id }}"{% endif %}>{% for ln in lns %}<span class="ch-req-row">{% if tick %}<button type="button" class="ch-req-tk" data-k="{{ ln.type_id }}:{{ ln.runs }}" aria-pressed="false" aria-label="Done: {{ ln.name }}"></button>{% endif %}<span class="ch-req-l" data-clip="{{ ln.name }}"><b class="ch-req-n">{{ ln.copies }}×</b> {{ ln.name }} <i>{{ '{:,}'.format(ln.runs) }} runs</i>{% if ln.asked != ln.runs %} <b class="ch-want" data-tip-head="Asked for" data-tip-rows='{{ [["Runs", "{:,}".format(ln.asked), ""], ["Filled by", "smaller or 1-run copies", ""]] | tojson }}'>wants {{ '{:,}'.format(ln.asked) }}</b>{% endif %}{% if o.status == 'pending' and ln.type_id in orchard_stock_of and orchard_stock_of[ln.type_id] < ln.copies %} <b class="warn">only {{ orchard_stock_of[ln.type_id] }} in stock</b>{% endif %}</span></span>{% endfor %}{% if tick %}<i class="hv-pill ch-req-cnt" hidden></i>{% endif %}</td>
         <td class="ch-req-nt">{% if o.note %}<span class="ch-req-note">“{{ o.note }}”</span>{% endif %}{% if o.reply %}<span class="ch-req-note ch-req-re">↳ {{ o.reply }}</span>{% endif %}{% if o.status in ('pending', 'contracted') %}<input name="reply" form="rq-{{ o.id }}" class="ch-req-in" placeholder="Reply (optional)" aria-label="Reply to {{ o.name }}" autocomplete="off">{% endif %}{% if o.contract_id %}<span class="ch-req-note">contract {{ o.contract_id }}</span>{% endif %}</td>
         <td data-v="{{ ST.get(o.status, 9) }}" class="ch-req-act"><form method="post" action="/cherry/requests/{{ o.id }}" class="ch-req-f" id="rq-{{ o.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
           <span class="ch-req-st {{ o.status }}">{{ o.status }}</span>
@@ -99,10 +99,10 @@
   </table>
   <div class="ore-empty" id="rq-none" hidden>No requests match.</div>
   <script nonce="{{ csp_nonce() }}">
-  /* Crossing a blueprint off: this browser only, nothing is saved on the server. */
+  /* Crossing a blueprint off a long pending request: kept while this tab is open, nothing is saved on the server. */
   (function () {
     var KEY = 'cherry.rq.done', done = {};
-    try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
+    try { done = JSON.parse(sessionStorage.getItem(KEY) || '{}') || {}; } catch (e) {}
     function paint(cell) {
       var mine = done[cell.dataset.order] || [], tks = cell.querySelectorAll('.ch-req-tk'), n = 0;
       tks.forEach(function (b) {
@@ -122,9 +122,7 @@
       var cell = b.closest('td.ch-req-bp'), id = cell.dataset.order, mine = done[id] || [], i = mine.indexOf(b.dataset.k);
       if (i >= 0) mine.splice(i, 1); else mine.push(b.dataset.k);
       if (mine.length) done[id] = mine; else delete done[id];
-      var ids = Object.keys(done);                       // keep the newest 300 orders
-      if (ids.length > 300) ids.sort(function (a, z) { return a - z; }).slice(0, ids.length - 300).forEach(function (k) { delete done[k]; });
-      try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (err) {}
+      try { sessionStorage.setItem(KEY, JSON.stringify(done)); } catch (err) {}
       paint(cell);
     });
   })();
