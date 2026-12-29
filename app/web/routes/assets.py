@@ -1098,7 +1098,7 @@ def restock_action(request: Request, csrf: str = Form(""), action: str = Form(""
     require_csrf(request, csrf)
     if action == "tasks":
         n = restock.create_tasks(db)
-        flash(request, f"Added {n} haul task{'s' if n != 1 else ''} (Manufacturing › Tasks)." if n
+        flash(request, f"Added {n} haul task{'s' if n != 1 else ''}." if n
               else "Nothing new to haul: open restock tasks already cover it, or no place has spare stock.")
     elif action in ("auto_on", "auto_off"):
         row = db.get(Setting, RESTOCK_AUTO_KEY)

@@ -8,10 +8,9 @@ from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BASE, _back, _int, _units, too_big
+from app.web.routes.manufacturing._common import _back, _int, too_big
 from app.web.routes.manufacturing.plan import _count_buys
 
 router = APIRouter()
@@ -22,72 +21,6 @@ def search(q: str = "", db: Session = Depends(get_db, scope="function")):
     if len(q.strip()) < 2:
         return JSONResponse([])
     return JSONResponse(mfg.search(db, q))
-
-
-@router.get("/defaults")
-def item_defaults(type_id: int, db: Session = Depends(get_db, scope="function")):
-    data = mfg.project_data(mfg.draft(db))
-    d = mfg.defaults_for(db, type_id, data)
-    db.commit()
-    return JSONResponse(d)
-
-
-@router.post("/add")
-async def add(request: Request, db: Session = Depends(get_db, scope="function")):
-    form = await request.form()
-    require_csrf(request, str(form.get("csrf", "")))
-    type_id = _int(form.get("type_id"))
-    if not type_id or type_id not in mfg.recipes(db):
-        flash(request, "Pick an item from the list first.", "error")
-        return _back(request)
-    row = mfg.draft(db)
-    data = mfg.project_data(row)
-    fresh = not data.get("rows")
-    mfg.new_row(db, data, type_id, _units(form.get("units")) or 1, _int(form.get("me")),
-                _int(form.get("te")), _int(form.get("max_runs")), form.get("bpo") == "1")
-    if too_big(request, db, data):
-        return _back(request, anchor="list")
-    mfg.save_project_data(row, data)
-    db.commit()
-    if fresh:                       # first item of a new build: top of the page, groups folded
-        return RedirectResponse(BASE + "?fresh=1", status_code=303)
-    return _back(request, anchor="list")
-
-
-@router.post("/row/{i}")
-async def edit_row(request: Request, i: int, db: Session = Depends(get_db, scope="function")):
-    form = await request.form()
-    require_csrf(request, str(form.get("csrf", "")))
-    row = mfg.draft(db)
-    data = mfg.project_data(row)
-    if not 0 <= i < len(data["rows"]):
-        raise HTTPException(404)
-    r = data["rows"][i]
-    if form.get("delete"):
-        data["rows"].pop(i)
-    elif form.get("clone"):
-        data["rows"].insert(i + 1, dict(r))
-    else:
-        if "units" in form:
-            r["units"] = _units(form.get("units")) or r["units"]
-        if "me" in form:
-            r["me"] = max(0, min(_int(form.get("me"), r["me"]), 10))
-        if "te" in form:
-            r["te"] = mfg.even_te(_int(form.get("te"), r["te"]))
-        if "bpo" in form:
-            r["bpo"] = form.get("bpo") == "1"
-            if r["bpo"]:
-                r["runs_per_job"] = None          # an original runs everything in one job
-        if "runs_per_job" in form:
-            r["runs_per_job"] = _int(form.get("runs_per_job")) or None
-        if r.get("kind") == "capital":
-            data["capital_me"], data["capital_te"] = r["me"], r["te"]
-        r["runs_per_job"] = mfg.row_runs(r)
-    if too_big(request, db, data):
-        return _back(request, anchor="list")
-    mfg.save_project_data(row, data)
-    db.commit()
-    return _back(request, anchor="list")
 
 
 @router.post("/bulk-add")
@@ -119,19 +52,6 @@ async def bulk_add(request: Request, db: Session = Depends(get_db, scope="functi
                                        "Each needs: Item | Quantity | ME (TE optional).")
     if msg:
         flash(request, msg, "error" if bad else "ok")
-    return _back(request, anchor="list")
-
-
-@router.post("/price-skip/{type_id}")
-async def price_skip(request: Request, type_id: int, db: Session = Depends(get_db, scope="function")):
-    """"Input later" on the hull price prompt: stop asking for this build."""
-    form = await request.form()
-    require_csrf(request, str(form.get("csrf", "")))
-    row = mfg.draft(db)
-    data = mfg.project_data(row)
-    data["price_skip"] = sorted(set(data.get("price_skip") or []) | {type_id})
-    mfg.save_project_data(row, data)
-    db.commit()
     return _back(request, anchor="list")
 
 

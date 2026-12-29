@@ -170,8 +170,7 @@ def amount(n: float) -> str:
 
 
 def says(t: dict) -> dict:
-    """What a tree tile says about its item, worked out once so that every tree (the Plan
-    tab's and the Build tab's) shows the same thing. t: a tile with kind, act, qty, have,
+    """What a tree tile says about its item, worked out once, here. t: a tile with kind, act, qty, have,
     used, coming, short, price, src and, when known, fountain {top, listed, saves}, at, moved.
 
     covered: units of the whole-build need that are never needed, because the parts this

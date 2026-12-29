@@ -1,4 +1,0 @@
-{% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
-    {% if gate.buy_n %}<div class="pl-g"><i class="hv-pill hv-pill-front">Buy</i><span>{{ gate.buy_n }} items · {{ res.material_cost | isk }}</span>
-      <button type="button" class="ore-chip" data-copy="{{ shopping }}" {{ tc('Shopping list', [['Buffer', '+' ~ ('%g' | format(buffer_pct)) ~ '%', 'rounded up'], ['Sections', gate.shop | length, '']]) }}>Copy list</button></div>{% endif %}

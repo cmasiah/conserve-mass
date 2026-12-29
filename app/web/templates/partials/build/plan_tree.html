@@ -13,7 +13,6 @@
   <div class="pn-tree" id="pn-tree" data-csrf="{{ csrf }}" data-tip-side="top"></div>
   <div class="pn-foot">
     <span class="dim">Click a tile to open what it takes. Right-click it, or use its dots, to change it.</span>
-    {% if step is not defined %}<a class="ore-preset" href="/industry/planner#pl-gate">Next: buy list and waves</a>{% endif %}
   </div>
 </div>
 <script type="application/json" id="pn-model">{{ model | tojson }}</script>

@@ -28,7 +28,7 @@
     {% if fac.structure %}<span data-tip="Pinned for Research in {{ fac.hub }}: {{ fac.hull or 'structure type not known' }} −{{ '%g' | format(fac.role_time) }}% time and −{{ '%g' | format(fac.role_cost) }}% cost, rigs {{ fac.rig | upper }} −{{ '%.1f' | format(fac.rig_time) }}% and −{{ '%.1f' | format(fac.rig_cost) }}%, tax {{ '%g' | format(fac.tax) }}%">{{ fac.structure }}</span>
       <span>time −{{ '%.1f' | format(fac.time) }}%</span><span>cost −{{ '%.1f' | format(fac.cost) }}%</span><span>tax {{ '%g' | format(fac.tax) }}%</span>
     {% else %}<span class="warn" data-tip="No structure is marked Research in {{ fac.hub }}, so it's priced as an NPC station with no rig bonuses">No research structure in {{ fac.hub or 'any hub' }}</span>{% endif %}
-    <a href="/industry/manufacturing?tab=settings#hubs" data-tip="Add structures, set rigs and tax, and press Research on the one that does your research">Set up structures →</a>
+    <a href="/industry/build/settings#hubs">Set up structures →</a>
   </p>
   {% if not bps %}
   <p class="ore-empty">Research times aren't in the static data yet. Re-import it on the System page (it re-imports itself on the next update).</p>

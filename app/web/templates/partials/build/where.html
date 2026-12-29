@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
 {% if elsewhere or moved or hub_plans %}
 <section class="ore-panel" id="pl-where">
   <div class="pl-th"><h2>Where to build{% set worth = elsewhere | selectattr('worth') | list %}{% if worth %} <span class="ore-tag">{{ worth | sum(attribute='save') | isk }} to save</span>{% endif %}</h2>

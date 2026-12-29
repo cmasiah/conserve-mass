@@ -1,7 +1,7 @@
-// Industry › Planner › Plan: the tree you work from. Every item is one tile; a click opens
+// Industry › Build › Plan: the tree you work from. Every item is one tile; a click opens
 // what it takes, in place; a right-click (or its dots) changes it with the app's own
-// choices. The model comes from the page (#pn-model); every change posts to the same
-// routes the Manufacturing page uses and the page is read again.
+// choices. The model comes from the page (#pn-model); every change posts a form and the
+// page is read again.
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const root = $('.ore-hud.plan');
@@ -66,7 +66,7 @@
   // ---- what a tile says
   // The amount still short is for the whole build, so it is only printed beside a whole-build
   // amount; beside one product's part of an item the tile says what is left to do in words.
-  // What a tile says comes from the model (planner.says), the same for the Build tab's tree.
+  // What a tile says comes from the model (planner.says).
   const state = (t, whole) => [t.state, whole ? t.says : t.says_part];
   const isSet = t => !!(t.set_buy || t.picked || t.moved || (t.own && !t.fixed));
   const covered = t => t.covered || 0;

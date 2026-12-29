@@ -159,7 +159,7 @@ def test_a_cancelled_job_stops_counting_towards_a_started_build(client, seeded, 
     a = planner.actuals(seeded, [b])[b["id"]]
     assert (a["jobs"], a["cancelled"]) == (2, 1) and a["fees"] == pytest.approx(900_000 + 50_000 + 4_000_000)
     assert seeded.scalar(select(JobHistory.build_id).where(JobHistory.job_id == 503)) == b["id"]     # the fee stays with the build
-    assert "Cancelled in game" in client.get("/industry/planner").text
+    assert "Cancelled in game" in client.get("/industry/build/build").text
     assert not planner.observe(seeded)                              # and nothing moves a second time
 
     # The list had only come back short: the job is there again, and counts again.
@@ -217,7 +217,6 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     assert "1 material with no price" in client.get("/").text                             # Home's "Needs you" list
     prices_page = client.get("/industry/build/prices").text
     assert "1 with no price" in prices_page and "Counted as 0" in prices_page
-    assert "1 material with no price" in client.get("/industry/manufacturing").text      # never "set a sale price"
 
     s = mfg.settings(seeded)
     mfg.save_settings(seeded, {"fixed_buy": {**(s.get("fixed_buy") or {}), f"t{GAS}": 60.0}})

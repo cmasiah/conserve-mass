@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
     {% for h in gate.hauls %}{{ haul_row(h, 'Haul', 'hv-pill-front', true) }}{% endfor %}
     {% for b in res.no_haul or [] %}<div class="pl-g" {{ tc('Buying instead', [['Left in', b.label, b.system], ['Units there', '{:,}'.format(b.qty), 'not counted']]) }}>
       <i class="hv-pill">Buying</i><span>{{ b.name }} · {{ '{:,}'.format(b.qty) }} left in {{ b.system or b.label }}</span>

@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
     {% for m in gate.moves %}
     <details class="pl-gx">
       <summary class="pl-g pl-hand" data-tip-head="Trade · {{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }} · {{ m.site_label }}" data-tip-rows='{{ item_rows(m['items']) }}' data-tip="{{ m.how }}">

@@ -58,8 +58,7 @@ def test_the_orchard_sends_its_own_nonce_and_forbids_framing(db):
 def test_one_copy_helper_with_the_plain_http_fallback():
     ui = (ROOT / "app/web/static/ui.js").read_text()
     assert "window.cmassCopy" in ui and "execCommand('copy')" in ui and "isSecureContext" in ui
-    for f in ("app/web/static/ore-industry.js", "app/web/templates/hauling_v2_job.html",
-              "app/web/static/manufacturing.js", "app/web/static/hauling-v2.js"):
+    for f in ("app/web/static/ore-industry.js", "app/web/templates/hauling_v2_job.html", "app/web/static/hauling-v2.js"):
         s = (ROOT / f).read_text()
         assert "navigator.clipboard" not in s and "cmassCopy" in s, f
 
@@ -72,7 +71,7 @@ def test_notification_links_stay_on_the_site():
 
 
 def test_unused_static_files_are_gone():
-    for f in ("tabletools.js", "bulk.js", "icon.svg"):
+    for f in ("tabletools.js", "bulk.js", "icon.svg", "manufacturing.js", "manufacturing.css"):     # (the last two: the old Manufacturing page)
         assert not (ROOT / "app/web/static" / f).exists()
     assert (ROOT / "app/web/static/fonts/Rajdhani-OFL.txt").exists()          # the fonts' licence ships with them
 

@@ -15,7 +15,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BASE, BUILD_KEYS, _back, _int, _mine
+from app.web.routes.manufacturing._common import BUILD_KEYS, _back, _int, _mine
 
 router = APIRouter()
 
@@ -28,19 +28,6 @@ def set_haul(request: Request, csrf: str = Form(""), haul: str = Form("0"),
     row = mfg.draft(db)
     data = mfg.project_data(row)
     data["haul"] = haul == "1"
-    mfg.save_project_data(row, data)
-    db.commit()
-    return _back(request, anchor="haul")
-
-
-@router.post("/haul/hide")
-def hide_hauls(request: Request, csrf: str = Form(""), hidden: str = Form("1"),
-               db: Session = Depends(get_db, scope="function")):
-    """Hide (or show again) the haul plan for this build."""
-    require_csrf(request, csrf)
-    row = mfg.draft(db)
-    data = mfg.project_data(row)
-    data["haul_hidden"] = hidden == "1"
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="haul")
@@ -184,40 +171,6 @@ def set_super_hub(request: Request, csrf: str = Form(""), name: str = Form(""), 
     mfg.save_settings(db, {"super_hubs": [name] if on == "1" and name else []})
     db.commit()
     return _back(request, "settings", "hubs")
-
-
-@router.post("/window")
-async def set_window(request: Request, db: Session = Depends(get_db, scope="function")):
-    """Window build: hub, opening time and the items that run there (or switch it off)."""
-    form = await request.form()
-    require_csrf(request, form.get("csrf", ""))
-    row = mfg.draft(db)
-    data = mfg.project_data(row)
-    action = form.get("action", "save")
-    if action == "off":
-        data["window"] = {}
-    else:
-        w = dict(data.get("window") or {})
-        hub = form.get("hub", "")
-        if hub.isdigit():
-            if w.get("hub") and int(hub) != int(w["hub"]):
-                w["items"] = []
-            w["hub"] = int(hub)
-        if "at" in form:
-            w["at"] = (form.get("at") or "").strip()
-        if action == "items":
-            w["items"] = sorted({int(x) for x in form.getlist("item") if str(x).isdigit()})
-        elif action in ("top", "top1", "all"):
-            res = mfg.compute(db, {**data, "window": {}}, compare_split=False)
-            fin = {st.type_id for st in res.before.steps if st.row is not None}
-            mf = [st for st in res.before.steps if st.recipe.activity == "manufacturing"]
-            pick = {st.type_id for st in mf if st.type_id in fin or (action == "top1" and st.depth <= 1)
-                    or action == "all"}
-            w["items"] = sorted(pick)
-        data["window"] = w
-    mfg.save_project_data(row, data)
-    db.commit()
-    return _back(request, anchor="window")
 
 
 @router.post("/build-in/reset")
@@ -369,10 +322,7 @@ def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, 
     if kept:
         from app.web.templating import flash
         flash(request, f"New build. The list you had is kept as “{kept}”.")
-    from app.web.routes.workspace import step_of
-    if step_of(request.headers.get("referer") or ""):      # from the Build page: stay on it
-        return RedirectResponse("/industry/build/plan", status_code=303)
-    return RedirectResponse(BASE + "?fresh=1", status_code=303)
+    return RedirectResponse("/industry/build/plan", status_code=303)      # a new build starts at its Plan
 
 
 @router.post("/hubs")

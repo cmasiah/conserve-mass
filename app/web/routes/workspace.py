@@ -1,8 +1,8 @@
 """Industry › Build: the one page a build is worked through on, a step at a time
 (Plan, Blueprints, Buy, Haul, Build, Sell). Every step shows the same build and the same
-figures as the Planner's Build tab; this page only decides which of them is in front of you
-and what comes next. Changes post to the routes the Planner and Manufacturing pages use and
-come back to the step they were made on."""
+figures (planner.build_ctx); this page only decides which of them is in front of you and
+what comes next. Changes post to the forms in routes/planner.py and routes/manufacturing/
+and come back to the step they were made on."""
 from __future__ import annotations
 
 import asyncio
@@ -60,8 +60,7 @@ def first_step(request: Request, db: Session = Depends(get_db, scope="function")
 
 def settings_context(db: Session) -> dict:
     """What the Settings page shows: data freshness, the defaults, how things are priced and
-    sold, and every hub with its structures (the same figures the Manufacturing page's
-    Settings tab has)."""
+    sold, and every hub with its structures."""
     from app.services import mfg, mfg_calc as calc, mfg_supply as supply, sde
     from app.web.routes.manufacturing.money import _price_ctx
     s = mfg.settings(db)
@@ -215,8 +214,9 @@ def _needs_you(db: Session) -> dict:
 
 
 def _tasks(db: Session, ctx: dict) -> None:
-    """The task list of the build on screen, brought in step with its plan first (the same
-    tasks the Manufacturing page keeps): to tick off on any step of the Build page."""
+    """The task list of the build on screen, brought in step with its plan (no page lists it
+    since the Manufacturing page went; it is kept in step until that is decided), and the
+    saved projects for the Projects pop-up."""
     from app.services import mfg_supply, mfg_tasks
     ctx["projects"] = _projects(db)
     data = ctx.get("data") or {}

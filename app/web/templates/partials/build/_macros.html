@@ -1,24 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
 {% macro ic(tid, size=20) -%}<img class="ore-ic" src="/img/types/{{ tid }}/icon?size=32" width="{{ size }}" height="{{ size }}" alt="" loading="lazy" data-img-broken="hide">{%- endmacro %}
-{# One item in the tree. What it says (t.m: state, words, bar, hover card) comes from the same
-   model the Plan tab draws, so the two never disagree. #}
-{% macro tile(t, finals) -%}
-{%- set m = t.m -%}
-{%- set ns = namespace(rows=m.card) -%}
-{%- if finals | length > 1 and t.kind != 'final' -%}{%- for f in finals if t.share.get(f.type_id) -%}
-{%- set ns.rows = ns.rows + [[f.name, '{:,}'.format(t.share[f.type_id]), 'its share']] -%}{%- endfor -%}{%- endif -%}
-<div class="pl-tile k-{{ t.kind }} s-{{ m.state }}{{ ' a-react' if t.activity == 'reaction' and t.kind == 'made' }}" data-tile="{{ t.key }}" data-qty="{{ t.qty }}"
-     data-says="{{ m.says }}" data-says-part="{{ m.says_part }}"
-     data-share='{{ t.share | tojson }}' data-ins="{{ t.ins | join(',') }}" data-outs="{{ t.outs | join(',') }}" tabindex="0" {{ tc(t.name, ns.rows) }}>
-  {{ ic(t.type_id, 32) }}
-  <span class="pl-tn">{{ t.name }}</span>
-  <span class="pl-tq num"><b data-q>{{ m.face }}</b> <i data-s>{{ m.says }}</i></span>
-  {% if t.kind != 'final' %}<span class="pl-m"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs{{ ' is-part' if m.part }}" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}
-  {% if t.kind == 'made' or t.set_buy %}<form method="post" action="/industry/manufacturing/step/{{ t.type_id }}" data-post class="pl-bb">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="cycle" value="1">
-    <button class="hv-pill {{ 'hv-pill-front' if t.kind == 'buy' else ('hv-pill-react' if t.activity == 'reaction' else 'hv-pill-ok') }}" data-tip="Switch build / buy">{{ 'Buy' if t.kind == 'buy' else ('React' if t.activity == 'reaction' else 'Build') }}</button></form>{% endif %}
-</div>
-{%- endmacro %}
 {#- What a haul or hand-over holds, for its hover: the first items and what each is for. -#}
 {% macro item_rows(items) -%}
 {%- set ns = namespace(rows=[]) -%}
@@ -53,7 +34,7 @@
       <summary class="pl-g pl-haul" data-tip-head="{{ ship }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {{ h.m3 | m3 }} · {{ h.value | isk }}{% if h.fuel_isk %} · {{ h.fuel_isk | isk }} fuel{% endif %}" data-tip-rows='{{ item_rows(h['items']) }}' data-tip="{{ foot }}">
         <i class="hv-pill pl-ship {{ 'pl-ship-jf' if h.ship == 'Jump freighter' else ('pl-ship-br' if h.ship == 'Blockade runner' else '') }}">{{ ship }}</i>
         {#- where from and where to lead the line; how much is beside them, in its own column -#}
-        <span class="pl-haul-r">{% if label != 'Haul' and step is not defined %}<em>After reactions</em> {% endif %}{% if same %}<em>{{ h.system or h.to_system }}</em> {% endif %}<b>{{ a }}</b> <i class="pl-arrow" aria-hidden="true">→</i> <b>{{ b }}</b></span>
+        <span class="pl-haul-r">{% if same %}<em>{{ h.system or h.to_system }}</em> {% endif %}<b>{{ a }}</b> <i class="pl-arrow" aria-hidden="true">→</i> <b>{{ b }}</b></span>
         <span class="pl-haul-q num"><b>{{ h.m3 | m3 }}</b> · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }}</span>
         {% if same %}<i class="hv-pill pl-tag">In system</i>{% elif h.fuel_isk %}<i class="hv-pill pl-tag pl-fuel">{{ h.fuel_isk | isk }} fuel</i>{% elif h.unpriced %}<i class="hv-pill pl-tag dim">fuel not priced</i>{% else %}<i></i>{% endif %}
         {% if g %}<a class="ore-chip" href="/jump?tab=route&frm={{ (h.system or '') | urlencode }}&to={{ (h.to_system or '') | urlencode }}">Route</a>{% else %}<i></i>{% endif %}
@@ -68,8 +49,3 @@
     </details>
 {%- endmacro %}
 {# The jump freighter round trips a set of hauls takes, and the isotopes they burn. #}
-{% macro fuel_row(g) -%}
-    <div class="pl-g" {{ tc('Jump fuel', [['Out', g.out_m3 | m3, g['from'] ~ ' → ' ~ g.to], ['Back', g.back_m3 | m3, g.to ~ ' → ' ~ g['from']], ['Round trips', g.trips, '%.1f' | format(g.ly) ~ ' LY each way'], ['Isotopes', '{:,}'.format(g.fuel), 'economizers when light, expanders when full'], ['Flown by', g.pilot, g.hull]]) }}>
-      <i class="hv-pill">Fuel</i><span>{{ g.isk | isk }} · {{ g.trips }} round trip{{ 's' if g.trips != 1 }} · {{ g['from'] }} ⇄ {{ g.to }}</span>
-      <a class="ore-chip" href="/jump?tab=route&frm={{ g['from'] | urlencode }}&to={{ g.to | urlencode }}">Route</a></div>
-{%- endmacro %}

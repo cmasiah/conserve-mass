@@ -122,7 +122,6 @@ def test_a_hull_sold_by_contract_reaches_its_builds_actual_profit(client, seeded
     page = client.get("/industry/build/sell").text
     assert "Sold off the market" in page and "Hull Buyer" in page and "2 sales" in page
     assert 'value="3,100,000,000"' in page and "Two Naglfars · auto" in page
-    assert "Sold off the market" in client.get("/industry/planner").text                  # the old tab shows it too
 
     # Not a build's sale: it stops counting. Back to automatic: it counts again.
     sid = row.id
@@ -308,7 +307,7 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
 
     # A part that is also on the build list in its own right: Buy switches both, so both count.
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": GEL, "units": "400", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": GEL, "units": "2", "me": "0", "te": "0"})   # two runs: 400
     res, data = now()
     row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == GEL)
     assert row["units"] == 435                                                 # 35 for the plates and the 400 listed
@@ -555,7 +554,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     assert not data["rows"] and "build_id" not in data and planner.parked(seeded) is None
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
     bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
     assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and 'name="to" value="%s"' % first["id"] in bar
 
@@ -590,7 +589,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
 
     # A plan set aside is never lost: not when Projects empties the list while it waits...
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]})            # 7 hulls set aside
     client.post("/industry/manufacturing/clear", data={"csrf": csrf})                          # New build, from the drawer
     seeded.expire_all()
@@ -602,7 +601,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     assert planner.parked(seeded)["rows"][0]["units"] == 7
     # ...and not when another plan is set aside on top of it: the older one is kept as a project
     client.post("/industry/manufacturing/clear", data={"csrf": csrf})
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": PART, "units": "9", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "9", "me": "0", "te": "0"})
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]})
     seeded.expire_all()
     from sqlalchemy import select
@@ -665,7 +664,7 @@ def test_items_added_to_a_committed_build_are_not_tracked_until_update(client, s
     seeded.commit()
     assert 'id="bw-untracked"' not in client.get("/industry/build/plan").text
 
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
     for step in ("plan", "buy", "build"):
         page = client.get(f"/industry/build/{step}").text
         note = page.split('id="bw-untracked"')[1].split("</div>")[0]
@@ -695,7 +694,7 @@ def test_items_added_to_a_committed_build_are_not_tracked_until_update(client, s
     assert 'id="bw-untracked"' not in page and "Not updated" not in page
 
     # a change that is dropped: the list goes back to what was committed
-    client.post("/industry/manufacturing/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
     assert "+1 × Naglfar" in client.get("/industry/build/plan").text
     client.post("/industry/planner/revert", data={"csrf": csrf})
     seeded.expire_all()

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/planner_list.html" import add_form, build_list with context %}
-{% from "partials/build/_macros.html" import ic, tile, item_rows, fb_rows, fc_rows, haul_row, fuel_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
 {% from "partials/build/track.html" import track %}
 {% from "partials/planner_nav.html" import planner_nav %}
 {% block title %}Build · {{ APP_NAME }}{% endblock %}
@@ -24,6 +24,7 @@
   {{ build_list() }}
 </div>
 {% include "partials/build/started.html" %}
+{% include "partials/build/targets.html" %}
 {% include "partials/build/past.html" %}
 {% else %}
 {% set L = ladder %}
