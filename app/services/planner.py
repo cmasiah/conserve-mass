@@ -591,7 +591,8 @@ def _uncount_cancelled(db: Session, everything: dict) -> bool:
 
 def observe(db: Session) -> bool:
     """Count newly installed jobs towards the started builds (every account's; oldest build
-    first; a job counts once per account). Jobs are remembered by id, so a delivered job stays
+    first; a job's runs count once per account, and a job bigger than one build needs carries on to
+    the next). Jobs are remembered by id, so a delivered job stays
     counted; a cancelled one stops counting. Runs with each jobs sync and when the Planner
     opens. True when something changed."""
     everything = _all(db)                 # a look first, with no lock: most of the time nothing has changed
@@ -614,7 +615,10 @@ def _count_jobs(db: Session, everything: dict) -> bool:
     jobs.sort(key=lambda j: _aware(j.start_date))
     changed = uncounted
     for builds in everything.values():
-        taken = {j for b in builds for j in b["seen"]}
+        used: dict[str, int] = {}                # runs of each job the builds have counted so far
+        for b in builds:
+            for k, (_t, runs) in b["seen"].items():
+                used[k] = used.get(k, 0) + int(runs)
         for b in builds:
             if b["done"]:
                 continue
@@ -622,14 +626,15 @@ def _count_jobs(db: Session, everything: dict) -> bool:
             have = installed(b)
             for j in jobs:
                 key, t = str(j.job_id), str(j.product_type_id)
-                if key in taken or t not in b["steps"] or _aware(j.start_date) < since:
+                if key in b["seen"] or t not in b["steps"] or _aware(j.start_date) < since:
                     continue
-                room = b["steps"][t]["runs"] - have.get(t, 0)
-                if room <= 0:
+                # A job bigger than the oldest build needs: the runs left over go to the next build.
+                take = min((j.runs or 0) - used.get(key, 0), b["steps"][t]["runs"] - have.get(t, 0))
+                if take <= 0:
                     continue
-                b["seen"][key] = [j.product_type_id, min(j.runs or 0, room)]
-                have[t] = have.get(t, 0) + min(j.runs or 0, room)
-                taken.add(key)
+                b["seen"][key] = [j.product_type_id, take]
+                have[t] = have.get(t, 0) + take
+                used[key] = used.get(key, 0) + take
                 changed = True
             if all(have.get(t, 0) >= d["runs"] for t, d in b["steps"].items()):
                 b["done"] = True
@@ -714,8 +719,12 @@ def reserved(db: Session, but: str | None = None, act: dict | None = None) -> di
         mine = dict(held_by(b))
         for t, n in made_by(b, (act.get(b["id"]) or {}).get("unsold", {})).items():
             mine[t] = mine.get(t, 0) + n
+        for t, n in _in_the_making(db, b).items():            # left out job by job instead (jobs_held)
+            if t in mine:
+                mine[t] = max(0, mine[t] - n)
         for t, n in mine.items():
-            out[t] = out.get(t, 0) + n
+            if n > 0:
+                out[t] = out.get(t, 0) + n
     return out
 
 
@@ -734,6 +743,46 @@ def own(db: Session, data: dict) -> dict | None:
     """The committed build the list on screen shows, while that build is still running."""
     bid = data.get("build_id")
     return next((b for b in started(db) if b["id"] == bid), None) if bid else None
+
+
+def jobs_held(db: Session, but: str | None = None) -> dict[int, int]:
+    """The jobs this account's other committed builds count as theirs: {job id: runs counted}.
+    A job is its build's own whichever build is older, so it never feeds another list. but: a
+    build to leave out (the one the list on screen belongs to)."""
+    out: dict[int, int] = {}
+    for b in started(db):
+        if but and b["id"] == but:
+            continue
+        for key, (_t, runs) in b["seen"].items():
+            out[int(key)] = out.get(int(key), 0) + int(runs)
+    return out
+
+
+def holds(db: Session, data: dict | None = None) -> dict:
+    """What a costing is told to leave alone, as the keys mfg.compute reads: the units older
+    committed builds hold (_reserved), the blueprint runs they still need (_reserved_bp) and
+    every other build's own jobs (_reserved_jobs). data: the list on screen (its own build
+    holds nothing against it); None for a list that is no build yet."""
+    mine = own(db, data) if data is not None else None
+    but = mine["id"] if mine else None
+    return {"_reserved": reserved(db, but=but), "_reserved_bp": copies_held(db, but=but), "_reserved_jobs": jobs_held(db, but=but)}
+
+
+def _in_the_making(db: Session, b: dict) -> dict[int, int]:
+    """Units of each item a build's own jobs have yet to put in a hangar: running, or delivered
+    and not in a hangar read yet. They are left out of other lists job by job (jobs_held), so
+    they are not held a second time as units."""
+    ids = [int(k) for k in b["seen"]]
+    if not ids:
+        return {}
+    live = set(db.scalars(select(IndustryJob.job_id).where(IndustryJob.job_id.in_(ids), IndustryJob.status.in_(supply.RUNNING))))
+    live |= {j.job_id for j in supply.delivered_unseen(db)}
+    out: dict[int, int] = {}
+    for key, (t, runs) in b["seen"].items():
+        if int(key) in live:
+            per = (b["steps"].get(str(t)) or {}).get("per_run", 1)
+            out[int(t)] = out.get(int(t), 0) + int(runs) * per
+    return out
 
 
 def copies_held(db: Session, but: str | None = None) -> dict[int, int]:

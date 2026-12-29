@@ -662,9 +662,6 @@ main .tabs.slot-filters .tab-box.tab-solo a { flex: 1; text-align: center; }
 .nav-ico .mk-tip { animation: mk-tip 3s ease-in-out infinite; }
 @keyframes mk-draw { 0% { stroke-dashoffset: 1; opacity: 1; } 55%, 88% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
 @keyframes mk-tip { 0%, 50% { opacity: 0; } 60%, 88% { opacity: 1; } 100% { opacity: 0; } }
-.nav-ico .pn-mer { animation: hx-sx 6s linear infinite; }
-.nav-ico .pn-ring { stroke-dasharray: 5 2.5; animation: pn-spin 2.4s linear infinite; }
-@keyframes pn-spin { to { stroke-dashoffset: -7.5; } }
 
 @keyframes fm-smoke { 0% { transform: translate(0, 0) scale(.6); opacity: 0; } 20% { opacity: .9; } 100% { transform: translate(1.2px, -2.6px) scale(1.5); opacity: 0; } }
 
@@ -705,8 +702,6 @@ html body main > .ore-hud { background: color-mix(in srgb, var(--canvas) 80%, tr
 @media (prefers-reduced-motion: reduce) { .bg-schem { transition: none; } }
 
 /* Invention (meshing gears), Jobs (press and conveyor), Slots (robot arm welding). */
-.nav-ico .ic-g1 { animation: jb-turn 3s linear infinite; }
-.nav-ico .ic-g2 { animation: jb-turn 3s linear infinite reverse; }
 .nav-ico .jp-st { animation: jp-stamp 1.6s ease-in-out infinite; }
 .nav-ico .jp-sp { animation: jp-spark 1.6s linear infinite; opacity: 0; }
 .nav-ico .jp-bx { animation: jp-belt 2s linear infinite; }
@@ -868,3 +863,38 @@ a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinit
 
 /* Every search field in the app says "Search.." in one quiet look: small, italic, dim, in the plain UI font. */
 input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: #6b7280 !important; opacity: 1 !important; }
+
+/* The title row of the Assets pages, laid out as the Build, Command Center and Wallet headers
+   are: title, what the page holds, then the tabs and the page's buttons on the right. */
+.sec-head { align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: 1rem; padding-bottom: .6rem; border-bottom: 1px solid #272a30; }
+.hud.flat.ore .sec-head h1 { font: 700 1.9rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase; line-height: 1.5; }
+.hud.flat.ore .sec-head .sec-sub { color: #8b93a1; font: 400 1rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+.sec-head .sec-tabs { margin: 0 .4rem 0 0; }
+.ore-hud .ore-head .sec-tabs { margin: 0; }
+.sec-tabs { flex-wrap: nowrap; flex: none; white-space: nowrap; }
+.ore-hud .lg-bar { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.ore-hud .lg-bar .lg-ctl { display: flex; align-items: center; gap: .6rem; margin-left: auto; flex-wrap: wrap; }
+.ore-hud .nt-dcnav { margin-bottom: .9rem; }
+.hud.flat.ore table td { font-size: .95rem; }
+.hud.flat.ore .sec-head .btn, .hud.flat.ore .mat-total .muted, .hud.flat.ore .sec-head .switch-tg { font-family: "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.hud.flat.ore .sec-head .sec-sub { margin-left: .3rem; }
+
+/* Sidebar icons: the Manufacturing arm, boxes stacking for Assets, moons round the planet. */
+.nav-ico .sl-arm { transform-box: view-box; transform-origin: 7px 19px; animation: sl-swing 2.4s ease-in-out infinite; }
+.nav-ico .sl-fl { animation: sl-flash 1.2s linear infinite; opacity: 0; }
+@keyframes sl-swing { 0%, 100% { transform: rotate(-25deg); } 50% { transform: rotate(25deg); } }
+@keyframes sl-flash { 0%, 40%, 100% { opacity: 0; } 50%, 60% { opacity: 1; } }
+.nav-ico .bx-a { animation: bx-a 3.6s ease-in infinite; }
+.nav-ico .bx-b { animation: bx-b 3.6s ease-in infinite; }
+.nav-ico .bx-c { animation: bx-c 3.6s ease-in infinite; }
+@keyframes bx-a { 0% { opacity: 0; transform: translateY(-9px); } 12%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+@keyframes bx-b { 0%, 16% { opacity: 0; transform: translateY(-9px); } 30%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+@keyframes bx-c { 0%, 34% { opacity: 0; transform: translateY(-7px); } 50%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.nav-ico .pn-orb { offset-path: path("M22.4 12A10.4 3.6 0 1 1 1.6 12A10.4 3.6 0 1 1 22.4 12"); offset-rotate: 0deg; animation: pn-orbit 3.2s linear infinite; }
+.nav-ico .pn-orb2 { animation-duration: 5.4s; animation-delay: -2s; opacity: .75; }
+@keyframes pn-orbit { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@media (prefers-reduced-motion: reduce) { .nav-ico [class*="sl-"], .nav-ico [class*="bx-"], .nav-ico [class*="pn-"] { animation: none !important; } .nav-ico .sl-fl { opacity: 0; } }
+/* Notifications is a System tab: its header has System's measures, so the tabs stay put. */
+.ore-hud.hv.hv-page.dc.dc-sys { padding: 1.2rem 1.4rem 2rem; }
+.ore-hud.hv.hv-page.dc.dc-sys > .ore-head { align-items: baseline; padding: 0 0 .6rem; margin: 0 0 1rem; }
+.ore-hud.hv.hv-page.dc.dc-sys > .ore-head h1 { font-size: 1.9rem; line-height: 1.5; }

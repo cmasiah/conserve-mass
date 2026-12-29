@@ -4,11 +4,13 @@
 {% from "partials/section_tabs.html" import section_tabs %}
 {% block content %}
 <div class="ore-hud">
-{{ section_tabs('system', 'logs') }}
 <header class="ore-head">
   <h1>Logs</h1><span class="ore-sub">live · since the last start</span>
+  <span class="ore-r">{{ section_tabs('system', 'logs') }}</span>
+</header>
+<div class="ore-bar lg-bar">
   <span id="counts" class="hv-pills"></span>
-  <span class="ore-r">
+  <span class="lg-ctl">
     <label class="ore-check"><input type="checkbox" id="live" checked> Live</label>
     <label class="ore-check"><input type="checkbox" id="follow" checked> Auto-scroll</label>
     <select id="level" class="ore-select" aria-label="Level">
@@ -17,7 +19,7 @@
     <input type="search" id="q" class="ore-find" value="{{ q }}" placeholder="Search.." autocomplete="off">
     <button id="clear" type="button" class="ore-preset small">Clear</button>
   </span>
-</header>
+</div>
 
 <div id="logbox" class="logbox"><div class="ore-empty" id="empty">Waiting for log lines…</div></div>
 

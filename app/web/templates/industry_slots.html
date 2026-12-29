@@ -42,8 +42,7 @@
 <div class="ore-hud hud flat ore" id="live">
 <header class="ore-head">
   <h1>Slots &amp; Jobs</h1><span class="ore-sub">free slots · skills · remote reach</span>
-  {% set sj_tab = 'slots' %}{% include "partials/slots_jobs_tabs.html" %}
-  <span class="ore-r">
+  <span class="ore-r">{% set sj_tab = 'slots' %}{% include "partials/slots_jobs_tabs.html" %}
   {% if missing %}
   <span class="tip" tabindex="0">
     <a class="pill warn" href="/characters/onboard/start?profile=personal">{{ missing | length }} need{{ 's' if missing | length == 1 }} login</a>

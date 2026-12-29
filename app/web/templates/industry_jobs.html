@@ -8,8 +8,7 @@
 <div class="ore-hud hud flat ore" id="live" data-poll="120">
 <header class="ore-head">
   <h1>Slots &amp; Jobs</h1><span class="ore-sub">running · ready · ending soon</span>
-  {% set sj_tab = 'jobs' %}{% include "partials/slots_jobs_tabs.html" %}
-  <span class="ore-r">{{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs", only=["Industry jobs"]) }}</span>
+  <span class="ore-r">{% set sj_tab = 'jobs' %}{% include "partials/slots_jobs_tabs.html" %}{{ sync_now(sync_feeds, "/industry/sync-now", csrf, now, back="/industry/jobs", only=["Industry jobs"]) }}</span>
 </header>
 <div class="ore-kpis">
   <div class="ore-kpi"><span class="k-l">Active jobs</span><span class="k-v">{{ total }}</span><span class="k-m">{{ groups | length }} line{{ 's' if groups | length != 1 }}</span></div>

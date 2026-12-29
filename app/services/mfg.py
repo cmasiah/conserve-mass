@@ -1220,7 +1220,7 @@ def _costed_once(db: Session, data: dict) -> "Result":
     if has_unsaved_writes(db):
         timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)
-    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp") and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs") and not v)}
     key = (owner.current(), _digest(settings(db)), _digest(plain))
     res = _costed.get(key)
     timing.note("costing", "kept" if res is not None else "worked out")
@@ -1239,7 +1239,7 @@ def build_key(db: Session, data: dict) -> tuple | None:
     None while this session holds changes that are not committed yet (nothing is kept then)."""
     if has_unsaved_writes(db):
         return None
-    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp") and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs") and not v)}
     return (owner.current(), _digest(settings(db)), _digest(plain))
 
 
@@ -1505,12 +1505,15 @@ def _compute(db: Session, data: dict) -> Result:
     held = {int(t): int(n) for t, n in (data.get("_reserved") or {}).items() if n and int(n) > 0}
     # Running jobs feed the build only where you build: in the hubs set in Settings.
     far_jobs: list = []
-    coming, jobs = (supply.running_jobs(db, rec, set(hub_by_id), far_jobs)
-                    if data.get("use_jobs", True) else ({}, {}))
+    # (Read even when running jobs are not counted: what is held comes off them all the same.)
+    coming, jobs = (supply.running_jobs(db, rec, set(hub_by_id), far_jobs, data.get("_reserved_jobs"))
+                    if data.get("use_jobs", True) or held else ({}, {}))
     for t in [t for t in coming if held.get(t)]:
         take = min(coming[t], held[t])
         coming[t] -= take
         held[t] -= take
+    if not data.get("use_jobs", True):
+        coming, jobs, far_jobs = {}, {}, []
     if any(held.values()):
         chosen_sites = {k: dict(d) for k, d in chosen_sites.items()}
         for home_first in (True, False):
