@@ -484,17 +484,6 @@ def upfront_check(reward: float, standard_price: float, added_fuel_isk: float, *
 
 # ------------------------------------------------------------------ fuel for a standalone run
 
-def standalone_fuel_isk(out_ly: float, loaded_ly: float, back_ly: float, m3: float, *,
-                        hull_fuel_per_ly: float, economizer_saving: float, isotope_price: float,
-                        s: Settings = DEFAULTS) -> float:
-    """Fuel for one hull flying home -> pickup (empty), pickup -> drop (loaded, with as many
-    economizers as the load leaves room for), drop -> home (empty). Empty legs fly with all
-    three economizers. Distances are what is actually flown, midpoints included."""
-    from app.services.jump import economizer_factor
-    empty = hull_fuel_per_ly * economizer_factor(economizer_saving, len(s.load_limits) - 1)
-    loaded = hull_fuel_per_ly * economizer_factor(economizer_saving, economizers_fitted(m3, s))
-    return ((out_ly + back_ly) * empty + loaded_ly * loaded) * isotope_price
-
 
 # ------------------------------------------------------------------ settings and the map
 
@@ -534,12 +523,6 @@ def save_settings(db, s: Settings) -> None:
     diff = {k: (list(map(list, v)) if k == "hub_prices" else list(v) if isinstance(v, tuple) else v)
             for k, v in asdict(s).items() if v != getattr(DEFAULTS, k)}
     _set_json(db, SETTINGS_KEY, diff)
-
-
-def saved_competitor_quotes(db) -> dict:
-    """Real quotes on file, by route (the newest for each), from the competitor table."""
-    from app.services.hauling_v2 import competitors
-    return competitors.saved_map(db)
 
 
 def route_between(db, frm: str, to: str, s: Settings = DEFAULTS) -> Route | None:

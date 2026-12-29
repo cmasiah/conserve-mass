@@ -180,7 +180,7 @@
   {% if bookable %}
   <form class="hv-book" method="post" action="/hauling-v2/book">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hulls" value="{{ sel.hulls }}">
-    {% for k in ('job', 'courier', 'sim', 'avoid') %}{% for v in sel[k] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
+    {% for k in ('job', 'courier', 'sim', 'restock', 'avoid') %}{% for v in sel[k] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
     <label class="ore-f"><span>Fuel burnt · ISK</span><input name="fuel" value="{{ '{:.0f}'.format(run.isk) }}" inputmode="decimal" autocomplete="off"></label>
     <label class="hv-check"><input type="checkbox" name="collected" value="1" checked><span>Pickups collected</span></label>
     <button type="submit" class="ore-preset small" data-tip="After you fly it: books the fuel above to the jobs on this run (split the way the plan split it), which feeds each job's cost and profit in the Ledger, and ticks their pickups collected.">Book run</button>

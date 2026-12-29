@@ -628,13 +628,6 @@ class Profile:
                     / economizer_factor(econ, self.economizers))
         return self.fuel_with(LOW_SLOTS)
 
-    def for_leg(self, leg: str) -> "Profile":
-        """This pilot as fitted for a loaded leg (its own fit) or an empty one (3 econ)."""
-        if leg != "empty":
-            return self
-        from dataclasses import replace
-        return replace(self, fuel_per_ly=self.empty_fuel_per_ly)
-
     def cargo_with(self, ore: int, t2: int = 0) -> float:
         if not self.hull_cargo:
             return self.cargo_m3

@@ -243,18 +243,6 @@ def test_the_five_percent_tolerance_is_only_for_customers_who_have_it():
 
 # ------------------------------------------------------------------ fuel, snapshot, settings
 
-def test_standalone_fuel_matches_the_worked_numbers():
-    """AC2E-3 -> C-N4OD and back, a Nomad at 2,460 isotopes/LY with Prototype economizers,
-    600 ISK an isotope: 12.95M for a small load up to 14.83M for a full hold."""
-    kw = dict(hull_fuel_per_ly=2460.0, economizer_saving=0.10, isotope_price=600.0)
-    got = [p.standalone_fuel_isk(0, 5.661, 5.661, v, **kw) / M for v in (100_000, 200_000, 250_000, 340_000)]
-    assert got == pytest.approx([12.95, 13.34, 14.00, 14.83], abs=0.01)
-    seven = p.standalone_fuel_isk(0, 5.661, 5.661, 100_000, hull_fuel_per_ly=2460.0,
-                                  economizer_saving=0.07, isotope_price=600.0)
-    assert seven / M == pytest.approx(14.01, abs=0.01)          # the 7% modules burn more
-    assert p.standalone_fuel_isk(1.185 + 5.661, 0, 0, 1, **kw) < p.standalone_fuel_isk(0, 1.185 + 5.661, 0, 340_000, **kw)
-
-
 def test_the_snapshot_freezes_the_three_prices_and_the_rule():
     snap = p.courier_quote(p.Route("AC2E-3", "C-N4OD", 5.661), 250_000, 14 * M, saved=SAVED).snapshot()
     for key in ("price", "competitor", "competitor_source", "rate_card", "fuel", "profit", "rule",
@@ -302,7 +290,6 @@ def test_routes_come_from_the_map_with_the_distances_the_estimate_needs(db):
     assert back.hub_to_pickup_ly == pytest.approx(10.43)
     assert p.competitor_model(back, 16_000) == pytest.approx(p.competitor_model(off, 16_000))
     assert p.route_between(db, "AC2E-3", "Nowhere") is None
-    assert p.saved_competitor_quotes(db)[p._rk("C-N4OD", "AC2E-3")] == 43_888_800     # the built-in quotes
 
 
 def test_cherry_bulk_between_home_and_a_hub_is_the_hub_price_per_load():

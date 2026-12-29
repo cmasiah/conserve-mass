@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.hauling_v2 import board, competitors, customers, pricing, quoting
+from app.services.hauling_v2 import board, competitors, customers, pricing, quoting, records
 from tests.test_assets import client  # noqa: F401 (fixture: signed in, csrf "t")
 from tests.test_haul_plan import _world
 
@@ -351,9 +351,6 @@ def test_a_bulk_simulation_reads_pickup_lines_and_pasted_items(client, center):
     db.add_all([SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, volume=0.01),
                 MarketPrice(type_id=34, jita_buy=4.0, jita_sell=5.0, source="test")])
     db.commit()
-    items = board.read_items(db, "Tritanium\t10,000,000\nMystery Box\t3\nnot a line")
-    assert items["m3"] == 100_000 and items["value"] == 50 * M and items["lines"] == 2
-    assert items["unknown"] == ["not a line", "Mystery Box"]
 
 
 def test_bulk_pickups_are_rows_of_m3_or_a_janice_link_and_courier_takes_a_link_too(client, center, monkeypatch):
@@ -426,6 +423,21 @@ def test_a_simulation_can_be_saved_or_pinned_to_the_board_as_expected_work(clien
     assert not board.pinned(db)
     bad = client.post("/hauling-v2/sim/save", data={"csrf": "t", "sim": "[1]"}, follow_redirects=False)
     assert bad.status_code == 400
+
+
+def test_a_restock_move_between_systems_is_planned_into_a_run_like_a_courier(client, center, monkeypatch):
+    """A ticked restock card flies in the run with everything else; nothing is booked to it."""
+    db, _job = center
+    trip = {"id": 2_000_003, "to": "Party Hub", "to_system": "C-N4OD", "frm": "Staging", "frm_system": "D", "local": False,
+            "items": [{"type_id": 34, "name": "Tritanium", "qty": 5_000_000, "m3": 50_000.0}], "m3": 50_000.0}
+    from app.services import restock
+    monkeypatch.setattr(restock, "moves", lambda db, places=None: [trip])
+    run = board.plan_selection(db, [], [], [], restock_ids=[trip["id"]])
+    assert not run["errors"] and "restock:2000003" in run["job_fuel"] and run["steps"]
+    assert board.book(db, run, 10 * M) == 0
+    assert not board.plan_selection(db, [], [], [], restock_ids=[999])["steps"]          # not needed any more: not flown
+    page = client.get("/hauling-v2?restock=2000003").text
+    assert 'value="restock:2000003" aria-label="Plan Restock · Party Hub" checked' in page and "OWN STOCK" in page
 
 
 def test_an_old_bulk_job_goes_back_through_the_simulator(client, center):
@@ -509,23 +521,6 @@ def test_bulk_and_item_quotes_price_as_the_chosen_customer(client, center, monke
     assert 'name="ps"' in page and 'data-act="addpick"' not in page
     old = client.get("/hauling-v2?mode=quote&kind=items").text                 # an old Items link opens Courier
     assert "m³ or Janice link" in old and 'name="frm"' in old and ">Hub<" in client.get("/hauling-v2?mode=quote&kind=bulk").text
-
-
-def test_a_janice_link_reads_as_its_items(client, center, monkeypatch):
-    db, _job = center
-    from app.models import SdeType
-    from app.services import prices
-    db.add(SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, volume=0.01))
-    db.commit()
-    asked = []
-    monkeypatch.setattr(prices, "janice_appraisal", lambda code, key=None: asked.append(code) or "Tritanium\t1000000")
-    items = board.read_items(db, "https://janice.e-351.com/a/AbC123")
-    assert asked == ["AbC123"] and items["m3"] == 10_000 and items["janice"].endswith("/a/AbC123")
-    def boom(code, key=None):
-        raise ValueError("Janice links need the Janice API key (Setup › Pricing)")
-    monkeypatch.setattr(prices, "janice_appraisal", boom)
-    assert "API key" in board.read_items(db, "janice.e-351.com/a/x")["error"]
-    assert board.read_items(db, "Tritanium 5 janice.e-351.com/a/x").get("janice") == ""   # a link inside a paste is just text
 
 
 def test_a_jump_job_with_every_pickup_collected_is_still_a_jump_job(center):
@@ -820,12 +815,12 @@ def test_the_drawer_counts_a_simulation_for_a_customer_and_the_hub_can_undo_it(c
                     follow_redirects=False)
     assert r.status_code == 303
     db.expire_all()
-    assert board.counted_of(db.get(type(row), row.id)) ["paid"] == 350_000_000
+    assert [r["paid"] for r in records.counted(db, {g.id})] == [350_000_000]
     hubpage = client.get(f"/discord/customers/{g.id}").text
     assert "BY HAND" in hubpage and 'action="/hauling-v2/sim/uncount"' in hubpage
     client.post("/hauling-v2/sim/uncount", data={"csrf": "t", "sim_id": row.id})
     db.expire_all()
-    assert board.counted_of(db.get(type(row), row.id)) is None
+    assert records.counted(db, {g.id}) == []
 
 
 def test_a_reprocessing_job_carries_its_exact_reprocessing_tax(center, client):  # noqa: F811

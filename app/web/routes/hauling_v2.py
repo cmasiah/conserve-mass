@@ -64,11 +64,11 @@ def _pct(share: float | None) -> str:
 
 def _selection(request: Request) -> dict:
     return {"job": _ints(request, "job"), "courier": _ints(request, "courier"), "sim": _ints(request, "sim"),
-            "avoid": _ints(request, "avoid"), "hulls": request.query_params.get("hulls", "auto")}
+            "restock": _ints(request, "restock"), "avoid": _ints(request, "avoid"), "hulls": request.query_params.get("hulls", "auto")}
 
 
 def _query(sel: dict, **extra) -> str:
-    pairs = [(k, v) for k in ("job", "courier", "sim", "avoid") for v in sel.get(k, [])]
+    pairs = [(k, v) for k in ("job", "courier", "sim", "restock", "avoid") for v in sel.get(k, [])]
     if str(sel.get("hulls", "auto")) != "auto":
         pairs.append(("hulls", sel["hulls"]))
     pairs += [(k, v) for k, v in extra.items() if v not in (None, "")]
@@ -79,11 +79,11 @@ def _run_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
     """The manifest and the map for what is ticked (or nothing)."""
     sel = _selection(request)
     run = None
-    if sel["job"] or sel["courier"] or sel["sim"]:
-        run = board.plan_selection(db, sel["job"], sel["courier"], sel["sim"], hulls=_hulls(sel["hulls"]),
+    if sel["job"] or sel["courier"] or sel["sim"] or sel["restock"]:
+        run = board.plan_selection(db, sel["job"], sel["courier"], sel["sim"], restock_ids=sel["restock"], hulls=_hulls(sel["hulls"]),
                                    avoid=sel["avoid"], s=s)
     return {"sel": sel, "run": run, "sim": None, "mode": "board", "query": _query(sel), "pair": board.pair_quote(db, run, s),
-            "bookable": bool(run and any(not r.startswith("sim:") for r in run["job_fuel"]))}
+            "bookable": bool(run and any(not r.startswith(("sim:", "restock:")) for r in run["job_fuel"]))}
 
 
 def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
@@ -96,7 +96,7 @@ def _sim_ctx(db: Session, request: Request, s: pricing.Settings) -> dict:
             "pickups": pickups_text, "janice": q.get("janice", "").strip(), "collateral": q.get("collateral", "").strip(),
             "tier": q.get("tier", pricing.TIER_INITIATIVE), "discount": q.get("discount", "").strip(),
             "hulls": q.get("hulls", "auto"), "reprice": q.get("reprice", "")}
-    sel = {"job": [], "courier": [], "sim": [], "avoid": _ints(request, "avoid"), "hulls": form["hulls"]}
+    sel = {"job": [], "courier": [], "sim": [], "restock": [], "avoid": _ints(request, "avoid"), "hulls": form["hulls"]}
     ctx = {"sel": sel, "form": form, "sim": None, "run": None, "mode": "quote", "bookable": False,
            "items": None, "pickup_facts": [], "notes": [], "old_jobs": [], "old_rows": None, "query": ""}
     discount = (pricing.parse_amount(form["discount"]) or 0.0) / 100
@@ -150,7 +150,7 @@ def _page_ctx(db: Session, request: Request) -> tuple:
                                      local=board.local_jobs(db) if ctx.get("mode") != "quote" else None,
                                      stops=board.map_stops(db, ctx["sel"]["job"], ctx["sel"]["courier"],
                                                            [(ctx.get("sim") or {}).get("sim")] if ctx.get("mode") == "quote"
-                                                           else board.sims_of(db, ctx["sel"]["sim"]))),
+                                                           else board.sims_of(db, ctx["sel"]["sim"]) + board.restock_sims(db, ctx["sel"]["restock"]))),
                stand_in=stand_in,
                path=str(request.url.path) + (f"?{request.url.query}" if request.url.query else ""))
     return ctx, pilots, stand_in, s
@@ -342,7 +342,7 @@ async def book(request: Request, db: Session = Depends(get_db, scope="function")
     if fuel is None or fuel <= 0:
         flash(request, "Fuel ISK expected", "error")
         return _back(str(form.get("back", "")))
-    run = board.plan_selection(db, ints("job"), ints("courier"), ints("sim"),
+    run = board.plan_selection(db, ints("job"), ints("courier"), ints("sim"), restock_ids=ints("restock"),
                                hulls=_hulls(str(form.get("hulls", "auto"))), avoid=ints("avoid"))
     rows = board.book(db, run, fuel, collected=bool(form.get("collected")))
     if rows:                                           # a customer's own couriers flown together: noted privately

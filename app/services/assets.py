@@ -232,12 +232,6 @@ async def sync_assets() -> None:
     from app.services.mfg_supply import close_arrived_tasks
     with session_scope() as db:
         changed = close_arrived_tasks(db)
-        # Restock: haul tasks for stockpiles under their minimum, if switched on.
-        from app.models import Setting
-        from app.web.routes.assets import RESTOCK_AUTO_KEY
-        if db.get(Setting, RESTOCK_AUTO_KEY) is not None:
-            from app.services import restock
-            changed += restock.create_tasks(db)
         if changed:
             db.commit()
     with session_scope() as db:                    # jump freighter fuel: note what is aboard now

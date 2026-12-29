@@ -45,7 +45,7 @@ NOT_SWEPT: dict[str, int] = {
     "templates/home.html": 1,
     "templates/industry_assets.html": 3,
     "templates/industry_jobs.html": 1,
-    "templates/industry_materials.html": 10,
+    "templates/industry_materials.html": 9,
     "templates/industry_prices.html": 3,
     "templates/industry_settings.html": 28,
     "templates/industry_ships.html": 2,

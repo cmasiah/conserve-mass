@@ -11,10 +11,8 @@ from app.db import utcnow
 from app.models import Contract
 from app.services.hauling_v2 import customers, triage
 from app.services.hauling_v2.pricing import Settings, load_settings
-from app.utils import fmt_isk
 
 WINDOW_DAYS = 30
-KIND_PURCHASE_PING = "purchase_arrived"
 
 
 def exposure(db: Session) -> float:
@@ -49,20 +47,3 @@ def inbox(db: Session, s: Settings | None = None) -> list[tuple]:
     over a cap."""
     return [row for row in sweep(db, s) if row[2].needs_owner]
 
-
-def notify_purchases(db: Session, s: Settings | None = None) -> int:
-    """Queue one Discord ping per purchase waiting to be accepted (never again for the same
-    contract, and nothing once it is accepted). Returns how many were queued."""
-    from app.services.notifier import enqueue
-    queued = 0
-    for c, who, t in sweep(db, s):
-        if t.kind != triage.KIND_PURCHASE or t.lane != triage.LANE_INBOX:
-            continue
-        title = (c.title or "").strip()
-        queued += bool(enqueue(
-            db, ref=f"contract:{c.contract_id}", kind=KIND_PURCHASE_PING,
-            title="📦 Purchase arrived",
-            body=f"**{who.name}** sent an item exchange for **{fmt_isk(c.price_isk or 0)}**"
-                 + (f"\n{title}" if title else ""),
-            line=f"Purchase from {who.name}: {fmt_isk(c.price_isk or 0)}", subject_id=c.issuer_id))
-    return queued

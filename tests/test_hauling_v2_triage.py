@@ -417,8 +417,6 @@ def test_ledger_totals(db):
 # ------------------------------------------------------------------ the sweep
 
 def test_the_inbox_and_the_purchase_ping(db):
-    from app.models import Notification
-    from sqlalchemy import select
     _contract(db, 1, price=50 * M, title="the plates you asked for")              # a purchase, arrived
     _contract(db, 2, issuer=9002, name="Cold Caller", corp=5002)                   # untrusted bulk
     _contract(db, 3, issuer=9003, name="Regular", corp=5003, kind="courier")       # a courier: a job
@@ -431,13 +429,10 @@ def test_the_inbox_and_the_purchase_ping(db):
     assert set(rows) == {1, 2, 3, 5, 6} and rows[3].lane == triage.LANE_JOB
     assert rows[5].over_cap == ["collateral", "exposure"]
     assert sorted(c.contract_id for c, _w, _t in intake.inbox(db)) == [1, 2, 5]
-    assert intake.notify_purchases(db) == 1 and intake.notify_purchases(db) == 0   # once per purchase
-    note = db.scalar(select(Notification).where(Notification.kind == intake.KIND_PURCHASE_PING))
-    assert note.ref == "contract:1" and "Requester" in note.body and "the plates you asked for" in note.body
     from app.models import Contract
     db.get(Contract, 1).status = "finished"                                         # accepted: filed, no new ping
     db.commit()
-    assert intake.notify_purchases(db) == 0 and 1 not in {c.contract_id for c, _w, _t in intake.inbox(db)}
+    assert 1 not in {c.contract_id for c, _w, _t in intake.inbox(db)}
 
 
 # ------------------------------------------------------------------ the migration
