@@ -73,17 +73,6 @@ def class_of(db: Session, type_id: int) -> str:
     return ""
 
 
-def flyable(db: Session, character_id: int) -> dict[str, list[dict]]:
-    """The catalog cut down to what this pilot can fly. With no skills synced nothing can be
-    told, so every hull is offered (the page says so)."""
-    out: dict[str, list[dict]] = {}
-    for label, ships in catalog(db).items():
-        keep = [s for s in ships if jump.can_fly(db, character_id, s["type_id"]) is not False]
-        if keep:
-            out[label] = keep
-    return out
-
-
 def flyable_by_any(db: Session) -> dict[str, list[dict]]:
     """Every ship that at least one of the corp's characters can fly (a ship nobody's skills
     rule out counts: unknown skills don't exclude it)."""

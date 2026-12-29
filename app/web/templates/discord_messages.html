@@ -9,7 +9,7 @@
   <aside class="ore-panel dc-list" aria-label="Messages">
     <nav>
       <div class="dc-sec"><span>Channels</span><span class="ore-tag">{{ posts | length }}</span></div>
-      <a class="dc-item dc-ann-item{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announce', [['Sent', announced | length, 'the last 25 are on Logs'], ['Posted in', ('#' ~ channel_names.get(ann_channel, ann_channel)) if ann_channel else 'no channel set', '']]) }}><b>+ Announce</b></a>
+      <a class="dc-item dc-ann-item{{ ' on' if what == 'announce' }}" href="/discord?sel=announce" {{ tc('Announce', [['Sent', announced | length, 'last 25 on Logs'], ['Posted in', ('#' ~ channel_names.get(ann_channel, ann_channel)) if ann_channel else 'no channel set', '']]) }}><b>+ Announce</b></a>
       {#- Grouped as Discord lays it out: each channel (with whether the bot can post there), then
           its messages top to bottom. -#}
       {% for g in groups %}
@@ -94,7 +94,7 @@
         <button type="submit" name="action" value="publish" class="ore-preset small hv-go"
                 data-tip="{{ 'Edits it where it is' if picked.message_id else 'Posts it in the channel' }}">{{ 'Publish changes' if picked.message_id else 'Post' }}</button>
         {% if picked.message_id %}
-        <button type="submit" name="action" value="anew" class="ore-preset small" data-tip="Removes it and posts it again at the bottom">Post anew</button>
+        <button type="submit" name="action" value="anew" class="ore-preset small">Post anew</button>
         {% if picked.body != picked.live_body %}<button type="submit" name="action" value="revert" class="ore-preset small" data-tip="Throws away the draft">Revert</button>{% endif %}
         <button type="submit" name="action" value="remove" class="ore-preset small" data-ask="Take this message down from Discord?">Take down</button>
         {% endif %}

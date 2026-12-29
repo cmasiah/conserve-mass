@@ -117,14 +117,8 @@
 .ore-hud .bw-whatif tr.is-now td:first-child { border-left: 2px solid var(--amber); }
 
 /* Overview: the task list. Kind, what, size and value, then Done / Clear. */
-.ore-hud .pl-g.bw-task { grid-template-columns: 6.2rem minmax(0, 1fr) auto auto; }
-.ore-hud .bw-task a { color: inherit; text-decoration: none; }
-.ore-hud .bw-task a:hover { color: var(--amber); }
-.ore-hud .pl-g .bw-task-t { display: flex; flex-direction: column; white-space: normal; overflow: visible; min-width: 0; }   /* a long title takes a second line */
-.ore-hud .bw-task small { color: var(--steel); font-size: .8rem; }
-.ore-hud .bw-task-m { color: var(--steel); font-variant-numeric: tabular-nums; font-size: .85rem; }
-.ore-hud .bw-task.is-done { opacity: .6; }
-.ore-hud .bw-task-done { margin-top: .5rem; }
+
+   /* a long title takes a second line */
 
 /* Two-way choices (raw / compressed, normal / unrefined) and chip rows. */
 .ore-hud .bw-seg { display: inline-flex; align-items: center; gap: .25rem; }
@@ -183,8 +177,6 @@
 .ore-hud .pl-start.is-on { margin-top: .6rem; }
 
 /* Tasks: a drawer on every step of the Build page */
-.ore-hud .bw-tasks > :not(summary) { margin-left: .9rem; margin-right: .9rem; }
-.ore-hud .bw-tasks > .pl-th { margin-top: .5rem; margin-bottom: 0; justify-content: flex-end; }
 
 /* Ask the Orchard: the pop-up that says who asks and where the copies go */
 .ore-hud.bw-ask { width: min(540px, 94vw); }
@@ -230,8 +222,13 @@
   background: rgba(245, 158, 11, .09); border-radius: 2px; }
 .ore-hud .bw-untracked > b { font-family: "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--amber); padding-right: .3rem; }
 .ore-hud .bw-untracked-r { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; }
-.ore-hud .bw-update, .ore-hud .bw-commit { background: var(--amber); border-color: var(--amber); color: #0b0c0e; font-weight: 700; }
-.ore-hud .bw-update:hover, .ore-hud .bw-commit:hover { background: #fbbf24; border-color: #fbbf24; color: #0b0c0e; }
+/* Update and Commit: amber on a quiet tint at rest, brighter under the pointer (the :not(#_)
+   outranks the app-wide button hover, which would turn them blue). */
+.ore-hud .bw-update, .ore-hud .bw-commit { background: rgba(245, 158, 11, .12); border-color: var(--amber); color: var(--amber); font-weight: 700; }
+.ore-hud .bw-update:not(#_):hover, .ore-hud .bw-commit:not(#_):hover { background: rgba(245, 158, 11, .26); border-color: #fbbf24; color: #fde68a; }
+.ore-hud button.bw-builds-l { background: none; border: 0; cursor: pointer; }
+.ore-hud button.bw-builds-l:not(#_):hover { color: var(--amber); background: none; }
+.ore-hud .bw-builds-a { display: inline-flex; gap: .4rem; justify-content: flex-end; width: 100%; }
 
 .ore-hud #bw-advice .bw-at { background: transparent; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); font: inherit; font-size: .82rem; padding: .1rem .3rem; }
 .ore-hud #bw-advice .bw-at:hover, .ore-hud #bw-advice .bw-at:focus { border-color: var(--amber); color: var(--bone); outline: none; }

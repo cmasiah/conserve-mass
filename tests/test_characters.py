@@ -165,7 +165,7 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
         assert f"</i>{label}</button>" in html
     # Main and poller moved to a right-click menu; the poller wears a badge
     assert "Contract poller" not in html and ">Make main</button>" not in html and ">Make poller</button>" not in html
-    assert 'data-tip="Right-click a row: make main, make poller"' in html and "ctx-menu" in html
+    assert 'data-tip-head="Right-click menu"' in html and "Make main" in html and "ctx-menu" in html
     assert 'class="pill small poller-pill"' in html
     assert 'class="r-member on"' in html or 'class="r-director on"' in html
     assert "Member" in html and "Director+" in html and 'name="profile" value="personal"' in html
@@ -595,7 +595,7 @@ def test_every_hover_on_characters_floats_above_the_page(client, seeded):
     everything by tips.js), never an in-place tip that a table or card can cover."""
     from pathlib import Path
     html = client.get("/characters").text
-    assert "wb-tip" not in html and 'data-tip="Your main: the character this app treats as you">main</span>' in html
+    assert "wb-tip" not in html and 'class="pill small main-pill">main</span>' in html and 'data-tip="Can sign in to this app">admin</span>' in html
     assert "/static/tips.js" in html
     css, js = Path("app/web/static/css/hover-card.css").read_text(), Path("app/web/static/tips.js").read_text()
     assert ".ftip.ftip-card {" in css and "label.classList.add('ftip-card')" in js          # the card look on every hover, every page

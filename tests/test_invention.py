@@ -255,4 +255,4 @@ def test_invention_fee_follows_the_game_formula_at_the_pinned_structure(client, 
     page = client.get("/industry/invention").text
     assert "Fee % of value" not in page and 'name="fee"' not in page
     calc = client.get(f"/industry/invention/calc?bp={T1BP}&fee=50").text         # an old link's fee is ignored
-    assert "at Lab Raitaru" in calc and "index 2.85%" in calc
+    assert '["Cost index", "2.85%", ' in calc.replace("&#34;", '"') and '["At", "Lab Raitaru", ""]' in calc.replace("&#34;", '"')

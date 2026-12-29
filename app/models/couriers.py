@@ -2,7 +2,7 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime, utcnow
@@ -326,6 +326,16 @@ class BulkJob(Base):
         else:
             found = sess.execute(select(BulkReturn.status, BulkReturn.price_isk).where(BulkReturn.job_id == self.id)).all()
         paid = [p for st, p in found if st in FINISHED_EX and (p or 0) > 0]
+        if sess is not None and self.id is not None:
+            # One contract can pay for several jobs (BulkReturnShare): the part that belongs to
+            # another job comes off here, and this job's part of another job's return is added.
+            mine = set(sess.scalars(select(BulkReturn.contract_id).where(BulkReturn.job_id == self.id)))
+            for cid, jid, st, part in sess.execute(select(BulkReturnShare.contract_id, BulkReturnShare.job_id,
+                                                          BulkReturnShare.status, BulkReturnShare.price_isk)
+                                                   .where((BulkReturnShare.job_id == self.id)
+                                                          | BulkReturnShare.contract_id.in_(mine or {0}))):
+                if st in FINISHED_EX and (part or 0) > 0:
+                    paid.append(part if jid == self.id else -part)
         return float(sum(paid)) if paid else None
 
     @property
@@ -387,6 +397,22 @@ class BulkReturn(Base):
     system_id: Mapped[int | None] = mapped_column(BigInteger)
 
     items: Mapped[list["BulkReturnItem"]] = relationship(cascade="all, delete-orphan")
+
+
+class BulkReturnShare(Base):
+    """One job's part of a contract that pays for more than one job: a return that carries
+    several job codes, or one you marked by hand as covering this job too. The contract's
+    price is split between its jobs by their agreed rewards (evenly when one has none), so
+    no job counts money another one already counted."""
+    __tablename__ = "bulk_return_shares"
+    __table_args__ = (UniqueConstraint("contract_id", "job_id", name="uq_bulk_return_shares"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    contract_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    job_id: Mapped[int] = mapped_column(Integer, ForeignKey("bulk_jobs.id", ondelete="CASCADE"), index=True)
+    how: Mapped[str] = mapped_column(String(8), default="manual")     # code | manual
+    status: Mapped[str | None] = mapped_column(String(24))
+    price_isk: Mapped[float | None] = mapped_column(Float)            # this job's part
 
 
 class BulkReturnItem(Base):

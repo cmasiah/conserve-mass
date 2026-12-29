@@ -24,7 +24,7 @@ def test_a_big_builds_plan_step_stays_light_and_says_where_its_time_went(client,
 
 
 def test_a_lookup_under_way_is_not_started_again(client):  # noqa: F811
-    from app.web.routes.manufacturing import _common as c
+    from app.services import background as c
 
     async def main():
         loop, got = asyncio.get_running_loop(), []
@@ -32,21 +32,21 @@ def test_a_lookup_under_way_is_not_started_again(client):  # noqa: F811
         async def fetch(ids):
             got.append(set(ids))
             await asyncio.sleep(0.05)
-        c._fetch_once(loop, "test", {1, 2}, fetch)
+        c.fetch_once(loop, "test", {1, 2}, fetch)
         await asyncio.sleep(0.01)
         assert c.fetching()
-        c._fetch_once(loop, "test", {2, 3}, fetch)            # 2 is on its way already
-        c._fetch_once(loop, "test", {1, 2}, fetch)            # all of it is
-        c._fetch_once(loop, "test", set(), fetch)
+        c.fetch_once(loop, "test", {2, 3}, fetch)            # 2 is on its way already
+        c.fetch_once(loop, "test", {1, 2}, fetch)            # all of it is
+        c.fetch_once(loop, "test", set(), fetch)
         await asyncio.sleep(0.2)
         assert got == [{1, 2}, {3}] and not c.fetching()
-        c._fetch_once(loop, "test", {1}, fetch)               # done with: asked again another time
+        c.fetch_once(loop, "test", {1}, fetch)               # done with: asked again another time
         await asyncio.sleep(0.1)
         assert got[-1] == {1}
 
         async def fails(ids):
             raise RuntimeError("no network")
-        c._fetch_once(loop, "test", {9}, fails)
+        c.fetch_once(loop, "test", {9}, fails)
         await asyncio.sleep(0.05)
         assert not c.fetching()                               # a failed lookup doesn't stay "under way"
     asyncio.run(main())

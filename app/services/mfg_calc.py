@@ -315,8 +315,6 @@ class Plan:
     demand: dict[int, int] = field(default_factory=dict)     # made items: needed before stock (with any extra asked for)
     more: dict[int, int] = field(default_factory=dict)       # made items: units made on top of what the build needs, kept as stock
 
-    def step_for(self, type_id: int) -> Step | None:
-        return next((s for s in self.steps if s.type_id == type_id and s.row is None), None)
 
 
 def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Settings],

@@ -12,6 +12,7 @@ from tests.test_manufacturing import (GAS, GEL, HULL, PART, TRIT, _as_logged_in_
                                       _csrf, _naglfar_x2, _setup)
 
 import pytest
+from tests.conftest import step_for
 
 APP = Path("app/web")
 
@@ -141,10 +142,79 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     planner.observe(seeded)
     seeded.commit()
     b = planner.started(seeded)[0]
-    assert "400" not in b["seen"] and b["done"] and planner.reserved(seeded) == {}
+    assert "400" not in b["seen"] and b["done"] and planner.held_by(b) == {}
+    # every job is in: it holds no material any more, but the two hulls its jobs are making are
+    # its own. A second order of the same hull does not count them as on their way...
+    assert planner.made_by(b) == {HULL: 2} and planner.reserved(seeded) == {HULL: 2}
+    # (a build that needs that hull as a part would otherwise count the two as on their way)
+    # ...until the build is finished: then nothing is held for it
     assert client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf}, follow_redirects=False).status_code == 303
     seeded.expire_all()
-    assert planner.started(seeded) == []
+    assert planner.started(seeded) == [] and planner.reserved(seeded) == {}
+
+
+def test_what_a_committed_build_holds_comes_off_its_running_jobs_before_the_stock(client, seeded, monkeypatch):
+    """A committed build's jobs are its own. Ten plates held for it, ten in production and
+    plates in stock: the next plan counts none of the ten in production and all of the stock."""
+    from app.services import mfg
+    csrf, _home, _far = _two_stockpiles(client, seeded, monkeypatch)
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    stock0 = mfg.compute(seeded, dict(data)).plan.from_stock[PART]
+    _job(seeded, 601, PART, 10)
+    free = mfg.compute(seeded, dict(data)).plan
+    assert free.from_jobs.get(PART)                                               # the rest of the need, after stock
+    held = mfg.compute(seeded, {**data, "_reserved": {PART: 10}}).plan
+    assert not held.from_jobs.get(PART) and held.from_stock[PART] == stock0
+    more = mfg.compute(seeded, {**data, "_reserved": {PART: 12}}).plan              # two more than the jobs make
+    assert not more.from_jobs.get(PART) and more.from_stock[PART] == stock0 - 2
+
+
+def test_two_committed_builds_never_count_the_same_blueprint_copies(client, seeded, monkeypatch):
+    """Two hulls committed, three more committed after, five one-run copies owned. The first
+    build has its two; the second sees three free and is short of none; a third plan of one
+    more hull is short of one. A copy in a running job covers nothing more."""
+    from app.models import Blueprint, IndustryJob, SdeProduct
+    from app.services import mfg, planner
+    from sqlalchemy import select
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    bp = seeded.scalar(select(SdeProduct.blueprint_type_id).where(SdeProduct.type_id == HULL, SdeProduct.activity == "manufacturing"))
+    for n in range(5):
+        seeded.add(Blueprint(item_id=9100 + n, owner_type="character", owner_id=1, type_id=bp, location_id=1,
+                             location_flag="Hangar", quantity=-2, material_efficiency=0, time_efficiency=0, runs=1))
+    seeded.commit()
+
+    def short(build=None):
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        data["_reserved_bp"] = planner.copies_held_for(seeded, data)
+        return next(d for d in mfg.compute(seeded, data).coverage if HULL in d["products"])
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    assert (short()["short_runs"], short()["held_runs"]) == (0, 2)             # 5 owned − 2 held = 3 free
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Three"})
+    seeded.expire_all()
+    one, two = planner.started(seeded)
+    assert planner.copies_held(seeded).get(HULL) == 5
+    assert planner.copies_held(seeded, but=one["id"]).get(HULL) is None        # the older build is served first
+    assert planner.copies_held(seeded, but=two["id"]).get(HULL) == 2
+    assert short()["short_runs"] == 0                                           # on screen: "Three", still covered
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    row = short()
+    assert (row["short_runs"], row["held_runs"], row["status"]) == (1, 5, "missing")
+    page = client.get("/industry/build/blueprints").text.replace("&#34;", '"')
+    assert '["Other builds hold", "5", "runs"]' in page
+    # the first build installs a hull: its copy is in the job; four are left, three of them held
+    seeded.add(IndustryJob(job_id=777, owner_type="character", owner_id=1, installer_id=1, activity_id=1, blueprint_id=9100,
+                           blueprint_type_id=bp, product_type_id=HULL, runs=1, status="active",
+                           start_date=planner.utcnow(), end_date=planner.utcnow()))
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    row = short()
+    assert (row["in_use"], row["held_runs"], row["short_runs"]) == (1, 4, 1)
 
 
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
@@ -425,7 +495,7 @@ def test_wave_lengths_come_from_the_slot_plan_not_one_slot_an_item(client, seede
     """Ten hull copies are ten jobs. Run one after another they take ten times one job; with
     slots to spread them over they take far less, and the wave says what the slot plan says."""
     from app.services import mfg, mfg_slots
-    from app.web.routes.manufacturing.plan import _build_order, _job_spans, _timed
+    from app.services.build_parts import build_order as _build_order, job_spans as _job_spans, timed as _timed
     from app.web.routes.planner import _waves
     from tests.test_db_locking import CHARS
     from tests.test_manufacturing import _skills
@@ -528,12 +598,12 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
 
 def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
     """They used to print the raw owner keys: ('corp', 98000001) → ('char', 90000001)."""
-    from app.web.routes import planner as route
     move = {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "before",
             "from": ("corp", 98000001), "to": ("char", 90000001), "from_label": "Test Corp", "to_label": "Test Pilot's hangar",
             "items": [{"type_id": TRIT, "name": "Tritanium", "qty": 7, "value": 31.5, "m3": 0.07, "for": ["Capital Armor Plates"]}],
             "value": 31.5, "m3": 0.07, "key": "hand:1"}
-    monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
+    from app.services import build_page
+    monkeypatch.setattr(build_page.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
     _naglfar_x2(client, seeded, monkeypatch)                  # (after the stand-in: adding to the list draws the page)
     page = _steps(client, "haul")
     assert re.search(r"<b>Test Corp</b> <i[^>]*>→</i> <b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
@@ -736,7 +806,7 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
     assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
     page = _steps(client)
-    assert "Job fees paid" in page and '["By contract", "' in page.replace("&#34;", '"') and "Past builds" not in page
+    assert "Job fees paid" in page and '["By contract", "' in page.replace("&#34;", '"') and "Past builds ·" not in page
     # Released: it is a past build, with the same figures.
     client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
     seeded.expire_all()
@@ -865,7 +935,7 @@ def test_homes_list_is_built_again_as_soon_as_something_is_saved(client, seeded,
 def test_home_never_sets_off_a_price_or_order_fetch(client, seeded, monkeypatch):
     """Home reloads itself every two minutes. It shows the build from what is already kept and
     asks nothing of Jita or ESI; the Build page is where prices are brought up to date."""
-    from app.web.routes import planner as routes
+    from app.services import build_page as routes
     _naglfar_x2(client, seeded, monkeypatch)
     asked = []
     monkeypatch.setattr(routes, "_refresh_prices", lambda *a, **k: asked.append("prices"))
@@ -1164,15 +1234,13 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
 
 
 def test_the_build_steps_carry_no_task_list_the_track_says_what_waits(client, seeded, monkeypatch):
-    """The task drawer repeated the Buy and Haul steps' own lines, so it is gone from every
-    step. The tasks are still kept in step with the plan (the Manufacturing page lists them),
-    and the track lights each step that has something waiting."""
-    from sqlalchemy import select
-    from app.models import MfgTask
-    _naglfar_x2(client, seeded, monkeypatch)
+    """The task list repeated the Buy and Haul steps' own lines, so it is gone: no drawer, no
+    stored tasks, no routes. The track lights each step that has something waiting."""
+    from sqlalchemy import inspect
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
     pages = {k: client.get(f"/industry/build/{k}").text for k in ("plan", "blueprints", "buy", "haul", "build", "sell")}
-    seeded.expire_all()
-    assert list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
+    assert "mfg_tasks" not in inspect(seeded.get_bind()).get_table_names()
+    assert client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf}).status_code in (404, 405)
     assert all('id="bw-tasks"' not in p for p in pages.values())
     assert re.search(r'class="bw-step[^"]* is-todo"[^>]*href="/industry/build/buy"', pages["plan"])
 
@@ -1267,7 +1335,8 @@ def test_isk_tied_up_runs_from_the_first_purchase_to_the_sale(client, seeded, mo
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    waves = routes._waves(res, routes._build_order(res), None)
+    from app.services import build_parts
+    waves = routes._waves(res, build_parts.build_order(res), None)
     T = planner.tied_up(res, waves, res.profit)
     start = res.material_cost + res.stock_used + res.bpc_cost + res.haul_cost
     assert T["start"] == pytest.approx(start) and T["peak"] == pytest.approx(start + res.job_cost)
@@ -1476,7 +1545,7 @@ def test_covered_blueprints_sit_under_a_green_bar_that_says_how_many(client, see
     from app.services import mfg
     _naglfar_x2(client, seeded, monkeypatch)
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    part_bp = res.plan.step_for(PART).recipe.blueprint_type_id
+    part_bp = step_for(res.plan, PART).recipe.blueprint_type_id
     seeded.add(Blueprint(item_id=51, owner_type="corporation", owner_id=2, type_id=part_bp, location_id=1,
                          location_flag="CorpSAG1", quantity=-1, material_efficiency=10, time_efficiency=20, runs=-1))
     seeded.commit()
@@ -1515,7 +1584,7 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
     assert '<span data-copy="Capital Armor Plates">Capital Armor Plates</span></td><td class="num" data-v="20">20</td>' in advice
     # cheaper to build: counted, not listed; the count's hover names it and what buying would add
-    assert "Titanium Carbide" not in advice.split("<table")[1] and "1 cheaper built" in advice
+    assert 'data-copy="Titanium Carbide"' not in advice and "1 cheaper built" in advice
     assert re.search(r'\["Titanium Carbide", "[^"]+", "dearer bought"\]', advice.replace("&#34;", '"'))
     # "Bought at" is a choice on the row: it prices the part another way without switching it to Buy
     assert '<option value="buy" selected>JBV</option>' in advice.replace("selected >", "selected>")

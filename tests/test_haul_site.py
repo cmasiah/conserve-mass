@@ -448,9 +448,8 @@ def test_a_contract_opens_its_tracker_over_the_map_and_no_one_elses_can_be_opene
 def test_a_discord_quote_comes_with_see_the_route(site, monkeypatch):
     """The quote card is sent with a See the route button: the site opened on that same quote
     (seen=1, so it isn't counted as a second quote)."""
-    import asyncio
     from urllib.parse import parse_qs, urlparse
-    from app.discord_bot import route_url, track_view
+    from app.discord_bot import route_url
     import app.haul_app as ha
 
     url = route_url("courier", "LJ-TZW", "C-N4OD", "250k", "1b")
@@ -460,12 +459,8 @@ def test_a_discord_quote_comes_with_see_the_route(site, monkeypatch):
     bulk = parse_qs(urlparse(route_url("bulk", "LJ-TZW", "C-N4OD", "", None, "https://janice.e-351.com/a/AbC")).query)
     assert bulk["kind"] == ["bulk"] and bulk["pickups"] == ["LJ-TZW https://janice.e-351.com/a/AbC"]
 
-    async def build():                                   # discord.py views need a running loop
-        return track_view(url)
-    (button,) = asyncio.run(build()).children
-    assert button.label == "See the route" and button.url == url and button.style.name == "link"
     monkeypatch.setattr(ha.settings, "link_client_id", "")
-    assert route_url("courier", "A", "B", "1", None) is None and track_view(None) is None    # no site set up: no button
+    assert route_url("courier", "A", "B", "1", None) is None    # no site set up: no link
     src = open("app/discord_bot.py").read()
     sends = src[src.index("ans = await asyncio.to_thread(work)"):src.index("if who[\"is_owner\"]:")]
     assert sends.count("route=url)") == 2 and "view=" not in sends   # the link lives in the card; no button under it

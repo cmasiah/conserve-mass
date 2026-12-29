@@ -95,8 +95,6 @@ def test_nomad_with_three_ore_expanders_matches_the_game():
     assert p.cargo_m3 == pytest.approx(354_203.7, abs=0.1)
     assert p.carried_econ == 3 and p.hold_m3 == pytest.approx(343_703.7, abs=0.1)
     assert p.empty_fuel_per_ly == pytest.approx(774.89, abs=0.01)   # stacking-penalized
-    assert p.for_leg("empty").fuel_per_ly == pytest.approx(774.89, abs=0.01)
-    assert p.for_leg("loaded") is p
 
 
 def test_economizers_are_stacking_penalized_like_in_game():
@@ -323,7 +321,6 @@ def test_jf_positions_from_live_location_or_the_parked_hull(world):
                                                  "at": "2026-11-29T00:00:00+00:00"})
     pos = jf_fleet.positions(world, [p])
     assert pos[1]["system"] == "Low2" and pos[1]["how"] == "flying"
-    assert jf_fleet.positions_label({1: pos[1], 2: pos[1], 3: {"system": "Jita"}}) == "Low2 ×2, Jita"
 
 
 
@@ -358,7 +355,7 @@ def _fleet_world(db, skilled=True):
 def test_only_ships_the_pilot_can_fly_are_offered_and_skills_set_range_and_fuel(world):
     from app.services import jump_finder
     char = _fleet_world(world)
-    assert {k: [s["name"] for s in v] for k, v in jump_finder.flyable(world, 1).items()} == {"Carrier": ["Archon"]}
+    assert {k: [s["name"] for s in v] for k, v in jump_finder.flyable_by_any(world).items()} == {"Carrier": ["Archon"]}
     p = jump_finder.profile_for(world, char, CARRIER)
     assert p.range_ly == pytest.approx(5.0 * (1 + 0.2 * 4)) and p.fuel_per_ly == pytest.approx(1000 * (1 - 0.1 * 3))
     low = jump_finder.profile_for(world, char, CARRIER, jdc=0, jfc=0)           # a level typed in wins over the trained one

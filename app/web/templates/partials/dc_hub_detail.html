@@ -8,7 +8,7 @@
     <h2>{{ g.display_name }}</h2>
     <i class="hub-tier hub-t-{{ g.tier or pick.auto }}{{ ' hub-auto' if not g.tier }}">{{ hub_labels[g.tier or pick.auto] }}</i>
     {% if g.quotes_blocked %}<i class="hv-pill hv-pill-cap">NO QUOTES</i>{% endif %}{% if pick.raise %}<i class="hv-pill hv-pill-cap">+{{ pick.raise }}%</i>{% endif %}
-    <a class="ore-chip hub-view" href="/hauling-v2/preview?gid={{ g.id }}" target="_blank" rel="noopener" data-tip="Their page on the hauling site, read-only">View as customer</a>
+    <a class="ore-chip hub-view" href="/hauling-v2/preview?gid={{ g.id }}" target="_blank" rel="noopener">View as customer</a>
   </div>
   <div class="hub-kpis">
     <span class="hub-kpi" {{ tc(g.display_name, [['Finished', f.done], ['Open', f.open], ['First', f.first | dt if f.first else '—'], ['Last', f.last | dt if f.last else '—']]) }}><i>Hauls</i><b>{{ f.hauls }}</b></span>
@@ -75,7 +75,7 @@
     <span class="hub-k">Discount</span>
     <label class="hv-cdisc"><input name="discount" value="{{ '{:g}'.format(g.discount * 100) if g.discount else '' }}" placeholder="0" inputmode="decimal" autocomplete="off" aria-label="Discount for {{ g.display_name }}">%</label>
     <span class="hub-k">Random raise</span>
-    <label class="hv-cdisc" data-tip="Quotes get a hidden raise in this range, the same per route every time"><input name="markup" value="{{ pick.raise }}" placeholder="30-80" autocomplete="off" aria-label="Random raise for {{ g.display_name }}">%</label>
+    <label class="hv-cdisc" data-tip-head="Random raise" data-tip-rows='{{ [["Range now", (pick.raise ~ "%") if pick.raise else "off", "fixed per route"]] | tojson }}'><input name="markup" value="{{ pick.raise }}" placeholder="30-80" autocomplete="off" aria-label="Random raise for {{ g.display_name }}">%</label>
     <span class="hub-k">Shown as</span>
     <input name="name" value="{{ g.name or '' }}" placeholder="{{ g.display_name }}" autocomplete="off" aria-label="Name shown for {{ g.display_name }}">
     <span class="hub-k">Rules</span>

@@ -71,7 +71,7 @@
     <form id="pin-go" class="pin-form" method="post" action="/industry/assets/pin" hidden>
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system"><input type="hidden" name="back" value="{{ here }}"></form>
     {% macro star(kind, target, label, watched, owner_id=0, division="", covered_by="", partial=False) -%}
-    {%- if covered_by and not watched -%}<span class="star inherited" data-tip="Counted: {{ covered_by }} is watched">★</span>
+    {%- if covered_by and not watched -%}<span class="star inherited" data-tip-head="Counted" data-tip-rows='{{ [["Watched", covered_by, ""]] | tojson }}'>★</span>
     {%- else -%}<button type="button" class="star {{ 'on' if watched else ('partial' if partial) }}" data-w="{{ kind }}|{{ target }}|{{ owner_id }}|{{ division }}" data-l="{{ label }}" data-tip="{{ 'Stop watching' if watched else ('Part of it is watched. Watch all of it' if partial else 'Watch for stockpiles') }}" aria-pressed="{{ 'true' if watched else 'false' }}">{{ '★' if watched else '☆' }}</button>
     {%- endif -%}{%- endmacro %}
     <div id="places-tree" class="places-tree">
@@ -144,12 +144,12 @@
       {% if q or site or owner or container or watched or who or kind or skip %}<a class="small" href="/industry/assets">Clear</a>{% endif %}
       <span class="spacer"></span>
       <span class="export-pair">{{ copy_button(clip, "Copy list", "primary") }}
-      <a class="txt-link" href="/industry/assets/export.txt?{{ request.url.query }}" data-tip="Download the same list as a .txt file">⤓ .txt</a></span>
+      <a class="txt-link" href="/industry/assets/export.txt?{{ request.url.query }}">⤓ .txt</a></span>
     </form>
     <div class="kind-chips">
       <a class="tgl-link {{ 'on' if ships == 'show' else 'off' }}" role="switch" aria-checked="{{ 'true' if ships == 'show' else 'false' }}"
          href="{{ link(site, owner, division, container) }}&ships={{ 'show' if ships == 'hide' else 'hide' }}"
-         data-tip="Assembled ships, with what's fitted and in their holds: click to {{ 'include' if ships == 'hide' else 'leave out' }}"><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
+         data-tip-head="Fitted ships" data-tip-rows='{{ [["Ships and holds", "Left out → Included" if ships == "hide" else "Included → Left out", ""]] | tojson }}'><i></i>Include fitted ships{% if ships == 'hide' and hidden_ships %} <span class="muted">({{ hidden_ships }} left out)</span>{% endif %}</a>
       <a class="chip" href="/industry/ships">🚀 Ship browser</a>
       <span class="chip-sep"></span>
       {%- macro kind_link(on, off) -%}/industry/assets?site={{ site }}&owner={{ owner }}&division={{ division }}&container={{ container }}&watched={{ watched }}&who={{ who }}&kind={{ on | join(',') }}&skip={{ off | join(',') }}&q={{ q | urlencode }}{%- endmacro %}

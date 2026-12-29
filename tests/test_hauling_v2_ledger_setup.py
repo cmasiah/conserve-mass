@@ -762,3 +762,46 @@ def test_a_customers_personal_and_corp_contracts_are_one_row():
     assert one["ids"] == [11, "corp-5", 12] and one["via_names"] == ["Alt One", "Alt Two", "Main Pilot"]
     assert one["last"].day == 9 and one["margin"] == pytest.approx(0.5)
     assert out[13]["ids"] == [13] and out[14]["name"] == "Solo Trader"
+
+
+def test_one_return_that_pays_for_two_jobs_is_split_between_them_not_counted_twice(client, center):  # noqa: F811
+    """A return accepted for 150M that covers two jobs (agreed 120M and 60M): the first job used
+    to count all 150M and the second still its agreed 60M. Marked as paying for both, the price
+    is split by the agreed rewards. A contract carrying both job codes is split by itself."""
+    db, job = center
+    from app.models import BulkJob, BulkReturn, BulkReturnShare
+    from app.services import hauls
+    from sqlalchemy import select
+    job.agreed_reward_isk, job.code = 120 * M, "CM-AAAA"
+    other = BulkJob(issuer_id=job.issuer_id, corporation_id=job.corporation_id, status="hauling", agreed_reward_isk=60 * M, code="CM-BBBB",
+                    first_issued_at=utcnow(), last_issued_at=utcnow())
+    db.add(other)
+    db.add(BulkReturn(contract_id=880010, job_id=job.id, how="code", type="item_exchange", status="finished", price_isk=150 * M))
+    db.commit()
+    assert (job.earned_isk, other.earned_isk) == (150 * M, 60 * M)                # before: 210M counted for 150M paid
+    assert hauls.share_return(db, job, 880010) is None                            # its own return: nothing to share
+    r = client.post(f"/hauls/{other.id}/returns/link", data={"csrf": "t", "contract": "880010", "share": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    db.expire_all()
+    assert (job.earned_isk, other.earned_isk) == (100 * M, 50 * M)                # 150M, two to one
+    assert db.get(BulkReturn, 880010).job_id == job.id                            # still the first job's return
+    page = client.get(f"/contracts/bulk/{other.id}").text
+    assert "Paid together with another job" in page and "CM-AAAA" in page and "Pays for this job too" in page
+    client.post(f"/hauls/{other.id}/returns/880010/unlink", data={"csrf": "t"})
+    db.expire_all()
+    assert (job.earned_isk, other.earned_isk) == (150 * M, 60 * M) and not db.scalars(select(BulkReturnShare)).all()
+
+    # one contract carrying both codes: no job's return, each job gets its part
+    db.delete(db.get(BulkReturn, 880010))
+    db.commit()
+    issued = [{"contract_id": 880011, "title": "CM-AAAA CM-BBBB thanks", "type": "item_exchange", "status": "outstanding",
+               "price": 90 * M, "assignee_id": job.issuer_id}]
+    hauls.sync_returns(db, issued)
+    db.commit()
+    db.expire_all()
+    assert (job.paid_isk, other.paid_isk) == (None, None)                         # not accepted yet
+    issued[0]["status"] = "finished"
+    hauls.sync_returns(db, issued)
+    db.commit()
+    db.expire_all()
+    assert (job.earned_isk, other.earned_isk) == (60 * M, 30 * M) and db.get(BulkReturn, 880011) is None

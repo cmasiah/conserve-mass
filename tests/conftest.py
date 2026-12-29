@@ -77,3 +77,8 @@ def _no_esi_pause_left_over():
     assets_routes.forget_lines()    # the Assets page keeps its item list for a minute
     yield
     client.clear_pause()
+
+
+def step_for(plan, type_id):
+    """The job line for one item in a worked-out build, or None when it isn't made."""
+    return next((s for s in plan.steps if s.type_id == type_id and s.row is None), None)

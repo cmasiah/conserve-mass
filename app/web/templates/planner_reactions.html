@@ -39,7 +39,7 @@
 {% if own_rows %}
 <section class="ore-panel" id="rx-needs">
   <div class="pl-th"><h2>Your build needs <span class="ore-tag">{{ own_rows | length }} reaction{{ 's' if own_rows | length != 1 }} · {{ own_rows | sum(attribute='jobs') }} job{{ 's' if own_rows | sum(attribute='jobs') != 1 }}</span></h2>
-    <i class="hv-pill hv-pill-ok" {{ tc('Your own jobs', [['Come first', 'they take the first slots', ''], ['From', 'the build on your list', 'started builds, stock you keep'], ['No sale', 'is counted for them', '']]) }}>First in line</i>
+    <i class="hv-pill hv-pill-ok" {{ tc('Your own jobs', [['Slots', 'first', ''], ['Counted', 'list · started builds', 'stock kept'], ['Sale', 'none counted', '']]) }}>First in line</i>
     <a class="ore-chip" href="/industry/build/build">Build step</a></div>
   <table class="ore-t sortable" data-sort-key="rx-needs">
     <thead><tr><th data-sort="text">Reaction</th><th class="num" data-sort="num" data-default="desc">Runs</th><th class="num" data-sort="num">Jobs of {{ ps.rx_runs }}</th></tr></thead>

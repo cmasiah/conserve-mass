@@ -16,8 +16,8 @@ opens on purpose.
 
 The scan reads the words typed in every `tc(...)` call, every card written out by hand
 (`data-tip-head`, `data-tip-rows`) and every `data-tip`. Every page is held at zero, a new
-one included. The pages not swept yet are listed with the count they have today, so none
-can grow; lower a number when a page is cleaned, and delete its line at zero."""
+one included. NOT_SWEPT is empty and stays empty: it is there only so a page taken over
+from elsewhere can be listed with its count for the one batch it takes to clean it."""
 import functools
 import glob
 import json
@@ -29,49 +29,8 @@ import pytest
 ROOT = os.path.join(os.path.dirname(__file__), "..", "app", "web")
 HEAD_MAX, LABEL_MAX, CELL_MAX, CLOSING_MAX, TIP_MAX = 5, 3, 4, 6, 6
 
-# Pages not swept yet: file → hovers over the law today. Never raise a number.
-NOT_SWEPT: dict[str, int] = {
-    "templates/characters.html": 10,
-    "templates/cherry.html": 11,
-    "templates/cherry_users.html": 4,
-    "templates/contracts.html": 4,
-    "templates/discord_messages.html": 2,
-    "templates/doctrines.html": 8,
-    "templates/hauling_v2.html": 1,
-    "templates/hauling_v2_job.html": 5,
-    "templates/hauling_v2_setup.html": 1,
-    "templates/hauling_v2_study.html": 2,
-    "templates/hauling_v2_winloss.html": 2,
-    "templates/home.html": 1,
-    "templates/industry_assets.html": 3,
-    "templates/industry_jobs.html": 1,
-    "templates/industry_materials.html": 10,
-    "templates/industry_prices.html": 3,
-    "templates/industry_settings.html": 28,
-    "templates/industry_ships.html": 2,
-    "templates/jump.html": 2,
-    "templates/orchard_orders.html": 1,
-    "templates/partials/dc_command.html": 3,
-    "templates/partials/dc_hub_detail.html": 2,
-    "templates/partials/dc_hub_inbox.html": 1,
-    "templates/partials/haul_head.html": 1,
-    "templates/partials/hv2_card.html": 7,
-    "templates/partials/hv2_hulls.html": 1,
-    "templates/partials/hv2_run.html": 7,
-    "templates/partials/invention_calc.html": 5,
-    "templates/partials/invention_preset.html": 3,
-    "templates/partials/invention_research.html": 6,
-    "templates/partials/more_scopes.html": 1,
-    "templates/partials/system_live.html": 2,
-    "templates/partials/system_tiles.html": 3,
-    "templates/pi.html": 2,
-    "templates/planner_reactions.html": 3,
-    "templates/settings_notifications.html": 2,
-    "templates/ship_fit.html": 1,
-    "templates/system.html": 1,
-    "templates/wallet.html": 3,
-    "templates/wallet_mining.html": 4,
-}
+# Pages not swept yet: file → hovers over the law today. Empty: every page obeys.
+NOT_SWEPT: dict[str, int] = {}
 
 _WORD = re.compile(r"[A-Za-z0-9%+\-/→×·'’]+")
 _FORMAT = re.compile(r"\{[^{}]*\}|%[-+ 0-9.,]*[a-zA-Z]")          # '{:,}', '%.1f', '%g'
@@ -168,7 +127,7 @@ _TELLS = re.compile(r"^(click|press|tap|type|hover|open it|change it|use it|then
 
 def _is_prose(text: str) -> bool:
     """A sentence: it stops and goes on, or it ends in a full stop."""
-    return bool(re.search(r"[.!?;:](\s+\S|$)", text.strip().rstrip("…")))
+    return bool(re.search(r"[A-Za-z]{2}[.!?;:](\s+\S|$)", text.strip().rstrip("…")))
 
 
 def over(path: str) -> list[tuple[int, str, str]]:

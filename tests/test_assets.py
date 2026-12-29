@@ -512,34 +512,62 @@ def test_fitted_ships_and_their_contents_are_hidden_until_asked_for(client, db):
     assert 'class="tgl-link off"' in html and "(1 left out)" in html
 
 
-def test_restock_hauls_from_excess_then_buys(client, db):
-    from app.models import Asset, AssetWatch, EntityName, Location, MfgTask, PlaceTarget, TypeInfo
+def test_restock_takes_from_the_same_system_first_and_shows_on_the_command_center(client, db):
+    """A place under its own minimum is filled from your other watched places: what each holds
+    above its own minimum, a place in the same system first (a freighter trip), then the biggest
+    holder, and only the rest is bought. Each trip is a card on the Command Center, worked out
+    from the stock each time: nothing is stored, so it goes when the stock is there."""
+    from app.models import Asset, AssetWatch, EntityName, Location, PlaceTarget, SdeType, TypeInfo
     from app.services import restock
+    from app.services.hauling_v2 import board
+    NEAR = 1040000000009
     db.add(TypeInfo(type_id=34, name="Tritanium", category_id=4))
     db.add(EntityName(entity_id=34, name="Tritanium", category="inventory_type"))
-    for lid, name, sysn in ((TATARA, "AC2E-3 - Tatara", "AC2E-3"), (SOTIYO, "R3W-XU - Sotiyo", "R3W-XU")):
+    if db.get(SdeType, 34) is None:
+        db.add(SdeType(type_id=34, name="Tritanium", group_id=18, category_id=4, volume=0.01, packaged_volume=0.01))
+    for lid, name, sysn in ((TATARA, "AC2E-3 - Tatara", "AC2E-3"), (NEAR, "AC2E-3 - Fortizar", "AC2E-3"),
+                            (SOTIYO, "R3W-XU - Sotiyo", "R3W-XU")):
         db.add(Location(location_id=lid, name=name, system_id=1, system_name=sysn, kind="structure"))
-    home = AssetWatch(kind="site", target_id=TATARA, label="Build hangar")
-    far = AssetWatch(kind="site", target_id=SOTIYO, label="Staging")
-    db.add_all([home, far])
+    home, near, far = (AssetWatch(kind="site", target_id=TATARA, label="Build hangar"),
+                       AssetWatch(kind="site", target_id=NEAR, label="Next door"),
+                       AssetWatch(kind="site", target_id=SOTIYO, label="Staging"))
+    db.add_all([home, near, far])
     db.flush()
-    db.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=34, quantity=100,
-                 location_id=TATARA, site_id=TATARA))
-    db.add(Asset(item_id=2, owner_type="character", owner_id=1, type_id=34, quantity=700,
-                 location_id=SOTIYO, site_id=SOTIYO))
+    for n, (site, qty) in enumerate(((TATARA, 100), (NEAR, 300), (SOTIYO, 700)), 1):
+        db.add(Asset(item_id=n, owner_type="character", owner_id=1, type_id=34, quantity=qty, location_id=site, site_id=site))
     db.add(PlaceTarget(watch_id=home.id, type_id=34, min_qty=1000, max_qty=None))
-    db.add(PlaceTarget(watch_id=far.id, type_id=34, min_qty=None, max_qty=200))
+    db.add(PlaceTarget(watch_id=far.id, type_id=34, min_qty=200, max_qty=None))     # Staging keeps 200 of its 700
     db.commit()
     p = restock.plan(db)
     assert len(p) == 1 and p[0]["label"] == "Build hangar"
     item = p[0]["items"][0]
-    assert (item["have"], item["short"], item["buy"]) == (100, 900, 400)
-    assert item["hauls"] == [{"watch_id": far.id, "label": "Staging", "qty": 500}]
-    assert "Restock" in client.get("/industry/materials").text
-    assert restock.create_tasks(db) == 1 and restock.create_tasks(db) == 0   # no duplicates
+    assert (item["have"], item["short"], item["buy"]) == (100, 900, 100)
+    # the smaller pile next door goes first; Staging gives only what is above its own minimum
+    assert [(h["label"], h["qty"], h["local"]) for h in item["hauls"]] == [("Next door", 300, True), ("Staging", 500, False)]
+    page = client.get("/industry/materials").text
+    assert "Restock" in page and "same system" in page and "Create haul tasks" not in page and "Auto haul tasks" not in page
+    assert client.post("/industry/materials/restock", data={"action": "tasks"}).status_code in (404, 405)
+
+    trips = restock.moves(db)
+    assert [(t["frm"], t["to"], t["local"], t["m3"]) for t in trips] == [("Next door", "Build hangar", True, 3.0),
+                                                                        ("Staging", "Build hangar", False, 5.0)]
+    cards = {c["key"]: c for c in board.board(db)["lanes"]["ready"] if c["key"].startswith("restock:")}
+    local, jump = (cards[f"restock:{t['id']}"] for t in trips)
+    assert local["title"] == "Restock · Build hangar" and "IN-SYSTEM" in local["pills"] and not local["selectable"]
+    assert jump["selectable"] and jump["sub"] == "R3W-XU → AC2E-3" and ["Tritanium", "500", "5 m³"] in jump["tip"]
+    assert board.restock_sims(db, [t["id"] for t in trips]) == [
+        {"kind": "courier", "frm": "R3W-XU", "to": "AC2E-3", "m3": 5.0, "ref": f"restock:{trips[1]['id']}"}]
+    deck = client.get("/hauling-v2").text
+    assert "Restock · Build hangar" in deck and f'value="restock:{trips[1]["id"]}"' in deck
+    drawer = client.get(f"/hauling-v2/card?key=restock:{trips[1]['id']}").text
+    assert "Tritanium" in drawer and "Staging → Build hangar" in drawer.replace("&gt;", ">") and "Minimums on Materials" in drawer
+    assert client.get(f"/hauling-v2?restock={trips[1]['id']}").status_code == 200           # ticked: planned as a run
+
+    # bought on the spot (or hauled in): the stock is there, so the trips are gone
+    db.get(Asset, 1).quantity = 1000
     db.commit()
-    t = db.scalar(select(MfgTask))
-    assert t.from_label == "Staging" and t.to_watch_id == home.id and '"qty": 500' in t.items
+    assert restock.plan(db) == [] and restock.moves(db) == []
+    assert not [c for c in board.board(db)["lanes"]["ready"] if c["key"].startswith("restock:")]
 
 
 def test_ship_browser_finds_cyno_ships_and_splits_fit_from_cargo(client, db):

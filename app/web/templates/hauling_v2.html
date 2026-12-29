@@ -44,7 +44,7 @@
         {% endif %}
         {% for c in board.lanes[key] %}
         {% set what, ident = c.key.split(':') %}
-        {% set on = (what in ('job', 'courier', 'sim')) and (ident | int) in sel[what] %}
+        {% set on = (what in ('job', 'courier', 'sim', 'restock')) and (ident | int) in sel[what] %}
         <article class="hv-card{{ ' is-on' if on }}" data-key="{{ c.key }}">
           {% if c.selectable %}<input type="checkbox" class="hv-pick" value="{{ c.key }}" aria-label="Plan {{ c.title }}"{{ ' checked' if on }}>{% else %}<span class="hv-nopick"></span>{% endif %}
           <button type="button" class="hv-open" data-card="{{ c.key }}" {{ tc(c.title ~ ' · ' ~ c.sub, c.tip or []) }}>
@@ -66,7 +66,7 @@
       {#- Courier and Bulk (a pickup's volume typed or read from a Janice link); re-pricing an old job sits apart. -#}
       <nav class="ore-presets hv-kinds" aria-label="What to price">
         {% for key, label in sim_kinds %}
-        <a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}"{% if key == 'old' %} data-tip="Re-price a bulk job you already did"{% endif %}>{{ label }}</a>
+        <a class="ore-preset small" href="/hauling-v2?mode=quote&amp;kind={{ key }}" aria-pressed="{{ 'true' if form.kind == key else 'false' }}">{{ label }}</a>
         {% endfor %}
       </nav>
       <datalist id="hv-systems">{% for n in systems %}<option value="{{ n }}">{% endfor %}</datalist>

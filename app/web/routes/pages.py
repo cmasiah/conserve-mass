@@ -54,7 +54,7 @@ def _needs_you(loop, request: Request, db: Session, hauling) -> dict:
     draws. Kept for a moment (needs_you.kept): a saved change to anything it rests on builds
     it again at once."""
     from app.services import needs_you, owner
-    from app.web import timing
+    from app import timing
 
     def make() -> dict:
         from app.web.routes import planner as planner_routes

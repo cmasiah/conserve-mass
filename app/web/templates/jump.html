@@ -104,8 +104,7 @@
               <div class="hv-pills">
                 {% if j.hold %}<i class="hv-pill hv-pill-hold">HOLD {{ hms(j.hold) }}</i>{% endif %}
                 {% for b in j.badges %}<i class="hv-pill{{ ' hv-pill-cap' if b in ('NO TETHER', 'KICK-OUT') else ' hv-pill-ok' }}">{{ b }}</i>{% endfor %}
-                {% if j.kick_names %}<i class="hv-pill hv-pill-cap" data-tip="Kicks you out on undock:
-{{ j.kick_names | join('\n') }}{{ '\n\nEvery station here kicks out.' if not j.stations.safe else '\n\n' ~ j.stations.safe ~ ' other station' ~ ('s' if j.stations.safe != 1 else '') ~ ' fine.' }}">DON'T DOCK · {{ j.kick_names | length }}</i>{% endif %}
+                {% if j.kick_names %}{% set kk = namespace(r=[]) %}{% for n in j.kick_names %}{% set kk.r = kk.r + [[n, 'kicks out', '']] %}{% endfor %}<i class="hv-pill hv-pill-cap" data-tip-head="Kicks out on undock" data-tip-rows='{{ (kk.r + [["Other stations", j.stations.safe or "none", "fine"]]) | tojson }}'>DON'T DOCK · {{ j.kick_names | length }}</i>{% endif %}
                 <form method="post" action="/hauling-v2/jam" class="hv-jam" data-confirm="Jam {{ j.to }}?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="system_id" value="{{ found.route.legs[loop.index0].to.system_id }}"><input type="hidden" name="back" value="{{ back }}">
                   <button type="submit" class="hv-pill hv-pill-btn">Mark jammed</button></form>
                 {{ ig.dest(csrf, found.route.legs[loop.index0].to.system_id) }}
@@ -128,7 +127,7 @@
           <tbody>
             <tr><td>{{ t.fuel_name }}</td><td class="num">{{ '{:,}'.format(t.fuel) }}</td><td class="num hv-burn">{{ ('−' ~ (t.isk | isk)) if t.price else '' }}</td></tr>
             <tr><td>Distance</td><td class="num">{{ '{:,.2f}'.format(t.ly) }} LY</td><td class="num">{{ t.jumps }} cyno{{ 's' if t.jumps != 1 }}</td></tr>
-            {% if t.jumps > 1 %}<tr><td>Fatigue peak</td><td class="num">{{ hms(t.peak) }}</td><td class="num" data-tip="Holding where marked keeps fatigue lower; without holds it would take {{ hms(t.plain_finish) }}">done in {{ hms(t.finish) }}</td></tr>{% endif %}
+            {% if t.jumps > 1 %}<tr><td>Fatigue peak</td><td class="num">{{ hms(t.peak) }}</td><td class="num" data-tip-head="Fatigue" data-tip-rows='{{ [["With holds", hms(t.finish), ""], ["Without holds", hms(t.plain_finish), ""]] | tojson }}'>done in {{ hms(t.finish) }}</td></tr>{% endif %}
           </tbody>
         </table>
       </div>

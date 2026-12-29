@@ -462,7 +462,7 @@ def test_the_eye_hides_a_blueprint_or_a_whole_category_from_members(portal, clie
     assert cherry.thresholds(db)["parts"][0] == 30
     mine = client.get("/cherry").text
     assert "Hide Advanced Hulls" in mine and 'action="/cherry/settings"' in mine and 'name="cat_name"' in mine
-    assert "This browser remembers your choice." in mine
+    assert 'data-tip-head="Advanced hulls"' in mine
     # the members' list: fixed columns, and stock in the color numbers
     shop = portal.get("/").text
     assert '<col class="c-ct">' in shop and 'class="num or-sk b' in shop

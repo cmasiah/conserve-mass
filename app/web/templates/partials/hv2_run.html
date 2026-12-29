@@ -12,7 +12,7 @@
       {% if run.cyno_systems %}<span><i>Cyno systems</i><b class="num">{{ run.cyno_systems }}</b></span>{% endif %}
       {% if run.loads %}<span><i>Loads</i><b class="num">{{ run.loads }}</b></span>{% endif %}
       {% set fin = run.done_in or 0 %}
-      {% if fin > 0 %}<span data-tip-head="Done in" data-tip-rows='{{ [["Counts", "every wait before a jump"], ["Not counted", "docking, loading, gates"]] | tojson }}'><i>Done in</i><b class="num">{{ dur(fin) }}</b></span>{% endif %}
+      {% if fin > 0 %}<span data-tip-head="Done in" data-tip-rows='{{ [["Counted", "waits before jumps"], ["Not counted", "docking · loading · gates"]] | tojson }}'><i>Done in</i><b class="num">{{ dur(fin) }}</b></span>{% endif %}
       {% if run.saving >= 1000000 %}<span><i>Paired saves</i><b class="num pos">{{ run.saving | isk }}</b></span>{% endif %}
     </div>
     {% endif %}
@@ -35,14 +35,14 @@
       {% endfor %}
     </div>
     <div class="hv-pairq-f">
-      <label class="hv-cdisc" data-tip="Taken off the return load only. Blank = full price."><span class="hv-pairq-k">Return discount</span>
+      <label class="hv-cdisc" data-tip-head="Return discount" data-tip-rows='{{ [["Applies to", "the return load", ""], ["Blank", "full price", ""]] | tojson }}'><span class="hv-pairq-k">Return discount</span>
         <input data-pair-disc inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Return load discount percent">%</label>
       <span><i>Fuel</i><b class="num">{{ P.fuel | isk }}</b></span>
       <span><i>Profit</i><b class="num pos" data-pair-profit>{{ P.profit | isk }}</b></span>
       <button type="button" class="ore-preset small" data-pair-copy>Copy quote</button>
       {% if P.out.jobs | length == 1 and P.back.jobs | length == 1 %}
       <button type="button" class="ore-preset small" data-pair-link data-out="{{ P.out.jobs[0].id }}" data-back="{{ P.back.jobs[0].id }}" data-csrf="{{ csrf }}"
-        data-tip="Saves this price and discount, and copies one link: the customer sees both jobs, their prices and the total">Save and copy link</button>
+        data-tip-head="One link" data-tip-rows='{{ [["Shows", "both jobs · prices · total", ""]] | tojson }}'>Save and copy link</button>
       {% endif %}
     </div>
     <div class="hv-pairq-link" data-pair-url hidden><span class="k-l">Link</span><span class="hv-track-url" data-pair-url-text></span>
@@ -92,7 +92,7 @@
 
   {% if mode == 'board' and run %}
   <nav class="ore-presets hv-hull-set" aria-label="Hulls per pickup">
-    <span class="k-l" data-tip="How many jump freighters fly each pickup. Auto picks the cheapest that carries it.">Hulls</span>
+    <span class="k-l" data-tip-head="Hulls" data-tip-rows='{{ [["Each pickup", "jump freighters flown", ""], ["Auto", "cheapest that carries it", ""]] | tojson }}'>Hulls</span>
     {% for key, label in hull_presets %}
     <button type="button" class="ore-preset small" data-hulls="{{ key }}" aria-pressed="{{ 'true' if sel.hulls == key else 'false' }}">{{ label }}</button>
     {% endfor %}
@@ -147,7 +147,7 @@
         {% if st.badges or st.expanders %}<span class="hv-pills">
           {#- ORE refit: one pill when every hull loading here fits the same count, else one per hull; amber, deeper with more ORE -#}
           {% set ex = st.expanders or {} %}{% set ks = ex.values() | unique | list %}
-          {% for b in st.badges if not (ex and b == 'ORE REFIT') %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}"{% if b == 'ECONOMIZERS' and st.econ %} data-tip="Only these fly on empty; the rest keep their expanders and load here">{% else %}>{% endif %}{{ b }}{% if b == 'ECONOMIZERS' and st.econ %} · {{ st.econ | join(', ') }}{% endif %}</i>{% endfor %}
+          {% for b in st.badges if not (ex and b == 'ORE REFIT') %}<i class="hv-pill {{ 'hv-pill-econ' if b == 'ECONOMIZERS' else 'hv-pill-refit' }}"{% if b == 'ECONOMIZERS' and st.econ %} data-tip-head="Economizers" data-tip-rows='{{ [["Fly empty", st.econ | join(", "), ""], ["The rest", "keep expanders", "load here"]] | tojson }}'>{% else %}>{% endif %}{{ b }}{% if b == 'ECONOMIZERS' and st.econ %} · {{ st.econ | join(', ') }}{% endif %}</i>{% endfor %}
           {% if ex and ks | length == 1 and ex | length == (st.m3 | length) %}
           <i class="hv-pill hv-pill-ore{{ ks[0] }} hv-sparkle" data-tip="{{ ex.keys() | join(', ') }}: fit {{ ks[0] }} ORE Expanded Cargohold{{ 's' if ks[0] != 1 }} before loading">ORE REFIT · {{ 'FULL FLEET' if ex | length > 1 else (ex.keys() | first) }} · {{ ks[0] }}</i>
           {% else %}
@@ -180,10 +180,10 @@
   {% if bookable %}
   <form class="hv-book" method="post" action="/hauling-v2/book">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="hulls" value="{{ sel.hulls }}">
-    {% for k in ('job', 'courier', 'sim', 'avoid') %}{% for v in sel[k] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
+    {% for k in ('job', 'courier', 'sim', 'restock', 'avoid') %}{% for v in sel[k] %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endfor %}
     <label class="ore-f"><span>Fuel burnt · ISK</span><input name="fuel" value="{{ '{:.0f}'.format(run.isk) }}" inputmode="decimal" autocomplete="off"></label>
     <label class="hv-check"><input type="checkbox" name="collected" value="1" checked><span>Pickups collected</span></label>
-    <button type="submit" class="ore-preset small" data-tip="After you fly it: books the fuel above to the jobs on this run (split the way the plan split it), which feeds each job's cost and profit in the Ledger, and ticks their pickups collected.">Book run</button>
+    <button type="submit" class="ore-preset small" data-tip-head="Book run" data-tip-rows='{{ [["Fuel", "booked to these jobs", "split as planned"], ["Pickups", "ticked collected", ""], ["Ledger", "cost + profit updated", ""]] | tojson }}'>Book run</button>
   </form>
   {% endif %}
   {% elif not (sim and (sim.strip or sim.error)) and not (run and run.errors) %}

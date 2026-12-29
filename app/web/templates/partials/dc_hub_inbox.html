@@ -12,7 +12,7 @@
 <div class="hub-drawer hub-inbox" id="hub-inbox" hidden>
   {% if hub.inbox.alts %}<div class="hub-sec">Alt corp requests</div>
   {% for r in hub.inbox.alts %}
-  <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>{% if r.via %}<i class="hv-pill hv-pill-ok" data-tip="Signed in on the hauling site as {{ r.via }}, a character of this corporation">PROVEN · {{ r.via }}</i>{% endif %}
+  <div class="hv-row" id="alt{{ r.id }}"><i class="hv-pill hv-pill-expected">ALT CORP</i><b>{{ r.corp_name }}</b><span class="ore-tag">{{ r.character_name }}</span>{% if r.via %}<i class="hv-pill hv-pill-ok" data-tip-head="Proven" data-tip-rows='{{ [["Signed in as", r.via, "hauling site"], ["Corporation", r.corp_name, ""]] | tojson }}'>PROVEN · {{ r.via }}</i>{% endif %}
     <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="1"><button type="submit" class="ore-preset small">Approve</button></form>
     <form method="post" action="/hauling-v2/setup/alt/{{ r.id }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ok" value="0"><button type="submit" class="ore-preset small">Deny</button></form></div>
   {% endfor %}{% endif %}

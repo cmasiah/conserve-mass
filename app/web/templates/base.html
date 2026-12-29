@@ -87,17 +87,18 @@
     {% endcall %}
 
     {% set in_assets = p.startswith('/industry/assets') or p.startswith('/industry/materials') or p.startswith('/industry/blueprints') or p.startswith('/industry/ships') %}
-    {% call section('assets', 'Assets', 'assets', in_assets) %}
+    {% set in_money = p.startswith('/industry/market') or p.startswith('/wallet') %}
+    {% call section('assets', 'Assets', 'assets', in_assets or in_money) %}
       {#- Materials, Ships and Blueprints are tabs of Assets (partials/section_tabs.html) -#}
       {{ item('/industry/assets', 'Assets', 'assets', in_assets) }}
+      {{ item('/industry/market', 'Market', 'market', p.startswith('/industry/market')) }}
+      {{ item('/wallet', 'Wallet', 'wallet', p.startswith('/wallet')) }}
     {% endcall %}
 
-    {% call section('industry', 'Industry', 'industry', ((p.startswith('/industry') or p.startswith('/wallet')) and not in_assets)) %}
+    {% call section('industry', 'Industry', 'industry', (p.startswith('/industry') and not in_assets and not in_money)) %}
       {{ item('/industry/slots', 'Slots & Jobs', 'jobs', p.startswith('/industry/slots') or p.startswith('/industry/jobs')) }}
       {{ item('/industry/build', 'Manufacturing', 'manufacturing', p.startswith('/industry/build') or p.startswith('/industry/planner') or p.startswith('/industry/manufacturing')) }}
       {{ item('/industry/invention', 'Invention', 'invention', p.startswith('/industry/invention')) }}
-      {{ item('/industry/market', 'Market', 'market', p.startswith('/industry/market')) }}
-      {{ item('/wallet', 'Wallet', 'wallet', p.startswith('/wallet')) }}
       {{ item('/industry/pi', 'Planets', 'planets', p.startswith('/industry/pi')) }}
     {% endcall %}
 

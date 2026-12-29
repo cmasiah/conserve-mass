@@ -5,6 +5,7 @@ import pytest
 
 from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
 from tests.test_manufacturing import _as_logged_in_pilot   # noqa: F401  (pages run as the test pilot)
+from tests.conftest import step_for
 
 
 # ------------------------------------------------------------------ L3: the extra you set against the extra you buy
@@ -153,6 +154,10 @@ def test_a_hull_sold_by_contract_reaches_its_builds_actual_profit(client, seeded
     assert '["Contract", "' in past and '["Planned profit", "' in past and re.search(r'\["Job fees", "[^"]+", "(paid|planned)"\]', past)
 
     # A second build of the same hull: a later sale goes to it, since the first has none left.
+    # (Finishing the build on screen cleared the steps, so the hulls are listed again.)
+    from app.services import mfg as _mfg
+    assert _mfg.project_data(_mfg.draft(seeded))["rows"] == []
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two more"})
     seeded.expire_all()
     second = planner.started(seeded)[0]
@@ -295,7 +300,7 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
         before, _d = now()
         client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "1"})
         after, _d = now()
-        assert after.before.step_for(r["type_id"]) is None and after.before.buy[r["type_id"]] == r["units"]   # off the build, on the buy list
+        assert step_for(after.before, r["type_id"]) is None and after.before.buy[r["type_id"]] == r["units"]   # off the build, on the buy list
         assert before.total_before - after.total_before == pytest.approx(r["saves"], abs=1.0)
         assert after.profit - before.profit == pytest.approx(r["saves"], abs=1.0)
         client.post(f"/industry/manufacturing/step/{r['type_id']}", data={"csrf": csrf, "buy": "0"})
@@ -307,6 +312,10 @@ def test_buy_it_saves_what_build_or_buy_says_because_made_inputs_count_at_their_
     res, data = now()
     row = next(r for r in mfg.build_or_buy(seeded, res, data) if r["type_id"] == PART)
     assert row["saves"] == pytest.approx(plates - 500.0 * 20) and row["saves"] > 0
+    # What "Build each" is made of (its hover): the job fees and every input, adding up to it.
+    assert row["parts"][0][1] >= row["parts"][-1][1] and {"Job fees"} <= {p[0] for p in row["parts"]}
+    assert sum(p[1] for p in row["parts"]) == pytest.approx(plates, rel=1e-6)
+    assert all(p[2].endswith((" runs", " made", " bought")) or p[0] == "Blueprint copies" for p in row["parts"])
     assert f'action="/industry/manufacturing/step/{PART}"' in client.get("/industry/build/plan").text
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
     after, _d = now()
@@ -777,6 +786,49 @@ def test_update_and_discard_say_exactly_what_they_change(client, seeded, monkeyp
         assert old not in page
     bar = page.split('id="bw-builds"')[1].split("</div>")[0]
     assert "Not updated" in bar and re.search(r'Not updated(&#34;|"), ?2, ?(&#34;|")changes', bar)                # the chip: how many
+
+
+def test_a_committed_build_is_finished_or_dropped_and_the_bar_stays_short(client, seeded, monkeypatch):
+    """Finish: it moves to Past builds with its figures. Drop: you backed out, nothing is kept
+    of it, and its list is a plan again. Either way it stops holding stock. The bar shows at
+    most four builds; all of them, with Finish and Drop, are in the Committed builds pop-up."""
+    from app.services import mfg, planner
+    from tests.test_manufacturing import HULL, _naglfar_x2
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    for n in range(6):                                          # six builds of the same list
+        client.post("/industry/planner/start", data={"csrf": csrf, "name": f"Build {n}"})
+        client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+        client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    seeded.expire_all()
+    builds = planner.started(seeded)
+    assert len(builds) == 6
+    page = client.get("/industry/build/plan").text
+    bar = page.split('id="bw-builds"')[1].split('<dialog')[0]
+    assert ">Builds · 6</button>" in bar and bar.count('name="to" value="B') + bar.count('name="to" value="') >= 4
+    assert len(re.findall(r'<button class="bw-chip" ', bar)) == 4 and ">+2 more</button>" in bar
+    dlg = page.split('id="bw-builds-dlg"')[1].split("</dialog>")[0]
+    assert dlg.count("/finish") == 6 and dlg.count("/drop") == 6 and dlg.count(">Open</button>") == 6
+
+    one, two = builds[0], builds[1]
+    assert client.post(f"/industry/planner/started/{one['id']}/finish", data={"csrf": csrf}, follow_redirects=False).status_code == 303
+    assert client.post(f"/industry/planner/started/{two['id']}/drop", data={"csrf": csrf}, follow_redirects=False).status_code == 303
+    seeded.expire_all()
+    left, gone = {b["id"] for b in planner.started(seeded)}, {b["id"] for b in planner.past(seeded)}
+    assert len(left) == 4 and one["id"] in gone and two["id"] not in gone | left       # finished is kept; dropped is not
+    assert client.post(f"/industry/planner/started/{two['id']}/drop", data={"csrf": csrf}).status_code == 404
+
+    # dropping the build on screen: its list stays on the steps, as a plan
+    here = planner.started(seeded)[0]
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})        # (sets the plan aside? no: the plan is on screen)
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "delete": "1"})        # empty plan: nothing is set aside
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": here["id"]})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded)).get("build_id") == here["id"]
+    client.post(f"/industry/planner/started/{here['id']}/drop", data={"csrf": csrf})
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    assert "build_id" not in data and [r["type_id"] for r in data["rows"]] and planner.own(seeded, data) is None
+    assert 'Not committed' in client.get("/industry/build/plan").text
 
 
 def test_build_hovers_carry_figures_never_an_explanation(client, seeded, monkeypatch):

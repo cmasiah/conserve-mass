@@ -282,9 +282,12 @@
       const line = o => {
         const idx = o.no_idx ? 'no index' : (o.idx * 100).toFixed(2) + '%';
         const note = idx + (o.cur ? '' : ' · ' + (!o.ok ? 'no structure' : Math.abs(o.net) < 0.5 ? 'same cost' : sign(o.net)));
+        // A hub this item cannot be built in is shown with what it would change, not offered:
+        // a compare-only hub (Settings › Hubs), or the supers' hub for anything but a super.
+        if (!o.cur && (o.plan || o.sup)) return `<a class="pn-menu-n" href="/industry/build/settings#hubs">${esc(o.name)} · ${note} · ${o.plan ? 'monthly window · compare only' : 'supers only'}</a>`;
         return opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
       };
-      const rest = t.hubs.filter(o => !o.cur), best = rest.filter(o => o.ok && o.net < -0.5).sort((a, b) => a.net - b.net)[0];
+      const rest = t.hubs.filter(o => !o.cur), best = rest.filter(o => o.ok && !o.plan && !o.sup && o.net < -0.5).sort((a, b) => a.net - b.net)[0];
       h += t.hubs.filter(o => o.cur).map(line).join('');
       if (rest.length) h += fly('Other', false, best ? sign(best.net) : '', rest.map(line).join(''), best ? 'pos' : '');
     }

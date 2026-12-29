@@ -184,10 +184,3 @@ def positions(db: Session, profiles) -> dict[int, dict]:
             out[p.character_id] = {"system_id": ms.system_id, "system": ms.name, "how": "parked"}
     return out
 
-
-def positions_label(pos: dict[int, dict]) -> str:
-    """"C-N4OD ×3" or "C-N4OD ×2, 1DQ1-A"."""
-    counts: dict[str, int] = {}
-    for v in pos.values():
-        counts[v["system"]] = counts.get(v["system"], 0) + 1
-    return ", ".join(f"{n} ×{c}" if c > 1 else n for n, c in counts.items())

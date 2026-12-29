@@ -569,15 +569,6 @@ def route_url(kind: str, pickup: str, destination: str, volume: str, collateral:
     return f"{s.link_root}/?{urlencode({k: v for k, v in q.items() if v})}&seen=1"
 
 
-def track_view(url: str | None) -> "discord.ui.View | None":
-    """The button under the quote card: See the route, on the hauling site."""
-    if not url:
-        return None
-    view = discord.ui.View()
-    view.add_item(discord.ui.Button(style=discord.ButtonStyle.link, label="See the route", emoji="🗺️", url=url))
-    return view
-
-
 def private_embed(ans) -> discord.Embed:
     """The owner's view of the same quote: the three prices, fuel, floor and profit."""
     e = discord.Embed(title="For your eyes only", description=ans.label, colour=0x71717A)
@@ -620,52 +611,6 @@ LINK_FOOT = ("The link works for {minutes} minutes. After signing in, check the 
 COURIER_TO = "Conserve Mass"        # who the courier contract goes to: never changes
 BOX_CHARS = 14                      # room for 10,000,000,000; longer numbers get a full row instead of wrapping
 BLANK = "\u200b"
-
-
-def freight_embeds(res: dict) -> list[discord.Embed]:
-    """The quote as the customer sees it: the details card, then the Reward under a big heading.
-    Courier, Collateral and Reward are code blocks, which Discord gives a copy button, to paste
-    straight into the in-game contract (numbers have thousands commas). A field is a third of the
-    card wide, so the boxes hug their text; each sits on its own row under its label."""
-    courier = res["kind"] == "courier"
-    color = 0xF1C40F
-    embed = discord.Embed(
-        description=f"# {res['pickup']} → {res['destination']} · {res['ly']:.2f} LY\nDynamic pricing", color=color)
-    embed.set_author(name=COURIER_TO)
-    embed.set_thumbnail(url=f"attachment://{CORP_ICON.name}")
-
-    def spacers(n: int) -> None:
-        for _ in range(n):
-            embed.add_field(name=BLANK, value=BLANK, inline=True)
-
-    def row(name: str, text: str, box: bool = False, second: tuple[str, str] | None = None) -> None:
-        """One row of up to two cells (the rest left blank). A copy box too long for a third of the
-        card goes on a full row of its own, so it never wraps."""
-        wide = box and len(text) > BOX_CHARS
-        embed.add_field(name=name, value=f"```{text}```" if box else text, inline=not wide)
-        if wide:
-            return
-        if second:
-            embed.add_field(name=second[0], value=second[1], inline=True)
-        spacers(2 if not second else 1)
-
-    row("Route", f"{res['pickup']} → {res['destination']}", second=("Volume", f"{res['volume']:,.0f} m³"))
-    row("Expiration", res["expires"], second=("Days to complete", res["days"]))
-    row("Courier to", COURIER_TO, box=True)
-    if courier:
-        row("Collateral", f"{res['collateral']:,.0f}", box=True)
-    rate = f"{res['rate']:,.2f} ISK/m³"
-    row("Rate", rate, second=(("Collateral fee", f"{res['collateral_fee']:,.0f} ISK") if courier else None))
-    embed.set_footer(text="Conserve Mass Ops")
-    # The Reward gets a big heading of its own (headings only work in a description, not in a field).
-    # With a discount the list price is struck through above the real reward, with a marker below.
-    off = res.get("discount_pct") and res.get("list_price", 0) > res["reward"]
-    reward = discord.Embed(description="## Reward" + (f"\n~~{res['list_price']:,} ISK~~" if off else ""),
-                           color=0xE74C3C if off else color)
-    reward.add_field(name=BLANK, value=f"```{res['reward']:,}```", inline=len(f"{res['reward']:,}") <= BOX_CHARS)
-    if off:
-        reward.add_field(name=BLANK, value=f"🔻 **Discount: −{res['discount_pct']}% applied**", inline=False)
-    return [embed, reward]
 
 
 bot = ConserveMassBot()

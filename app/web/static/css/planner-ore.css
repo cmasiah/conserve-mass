@@ -76,9 +76,15 @@
 .ore-hud .pl-gx[open] > summary > span:first-of-type::before { content: "▾ "; color: var(--amber); }
 .ore-hud .pl-gx > summary:hover > span { color: var(--amber); }
 .ore-hud .pl-gx > table { margin: .3rem 0 .5rem; width: 100%; table-layout: fixed; }
-.ore-hud .pl-gx > table th:nth-child(2) { width: 5.5rem; }
-.ore-hud .pl-gx > table th:nth-child(3) { width: 28%; }
-.ore-hud .pl-gx > table th:nth-child(4) { width: 7.2rem; }
+/* The item's name gets what is left: every other column has a fixed width (they were one
+   column out of step, which gave the stock bar's width to "In stock" and squeezed the names). */
+.ore-hud .pl-gx > table th:nth-child(2) { width: 6.4rem; }
+.ore-hud .pl-gx > table:not(.pl-gx-f) th:nth-child(3) { width: 6.4rem; }
+.ore-hud .pl-gx > table:not(.pl-gx-f) th:nth-child(4) { width: 20%; }
+.ore-hud .pl-gx > table:not(.pl-gx-f) th:nth-child(5) { width: 7.6rem; }
+.ore-hud .pl-gx > table:not(.pl-gx-f) th:nth-child(6) { width: 5rem; }
+.ore-hud .pl-gx > table:not(.pl-gx-f) th:nth-child(7) { width: 3.2rem; }
+.ore-hud .pl-gx > table.pl-gx-f th:nth-child(4) { width: 7.2rem; }
 .ore-hud .pl-gx > table.pl-gx-f th:nth-child(3) { width: 5.5rem; }
 .ore-hud .pl-gx > table td.dim, .ore-hud .pl-gx-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .pl-gx > table td form { margin: 0; }

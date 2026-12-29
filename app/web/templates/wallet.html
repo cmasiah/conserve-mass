@@ -5,7 +5,7 @@
 {% block content %}
 {% macro url(r=range, w=who, s=side, m=more) %}?{{ {'range': r, 'who': w, 'side': s, 'item': find} | urlencode }}{% if m %}&more=1{% endif %}{% endmacro %}
 {#- Under a table that holds more than it drew: the older rows, on request. -#}
-{% macro older(what) %}<a class="ore-chip wl-older" data-live href="{{ url(m=1) }}" {{ tc('Load older', [['Drawn now', 'the newest ' ~ what, ''], ['Loads', 'the older ones too', 'sorting and the search then cover them']]) }}>Load older</a>{% endmacro %}
+{% macro older(what) %}<a class="ore-chip wl-older" data-live href="{{ url(m=1) }}" {{ tc('Load older', [['Drawn now', 'the newest ' ~ what, ''], ['Loads', 'all of them', '']]) }}>Load older</a>{% endmacro %}
 <div class="ore-hud" id="live" data-poll="600">
   <header class="ore-head">
     <h1>Wallet</h1><span class="ore-sub">balances · where ISK came from · fees</span>
@@ -89,7 +89,7 @@
       <table class="ore-t sortable" data-sort-key="wallet-areas">
         <thead><tr><th data-sort="text">Area</th><th class="num" data-sort="num">In</th><th class="num" data-sort="num">Spent</th><th class="num" data-sort="num">Fees</th><th class="num" data-sort="num">Net</th><th data-sort="num">Share</th></tr></thead>
         <tbody>{% for a in flows.areas %}
-          <tr><td data-v="{{ a.area }}" {{ tc(a.area, [['In', a.gain | isk if a.gain else '—', ''], ['Spent', a.spend | isk if a.spend else '—', ''], ['Fees', a.fees | isk if a.fees else '—', ''], ['Net', a.net | isk, ''], ['Share of money in', '%.1f%%' | format(a.share * 100), '']], 'This period') }}>{{ a.area }}</td>
+          <tr><td data-v="{{ a.area }}" {{ tc(a.area, [['In', a.gain | isk if a.gain else '—', ''], ['Spent', a.spend | isk if a.spend else '—', ''], ['Fees', a.fees | isk if a.fees else '—', ''], ['Net', a.net | isk, ''], ['Share of income', '%.1f%%' | format(a.share * 100), '']], 'This period') }}>{{ a.area }}</td>
             <td class="num pos" data-v="{{ a.gain }}">{{ a.gain | isk if a.gain else '—' }}</td>
             <td class="num" data-v="{{ a.spend }}">{{ a.spend | isk if a.spend else '—' }}</td>
             <td class="num neg" data-v="{{ a.fees }}">{{ a.fees | isk if a.fees else '—' }}</td>
@@ -109,7 +109,7 @@
       <div class="hv-pills wl-sums">
         <i class="hv-pill" data-tip="Personal wallets">Personal in {{ (flows.owner.character.gain or 0) | isk }}</i>
         <i class="hv-pill" data-tip="Corp wallets">Corp in {{ (flows.owner.corporation.gain or 0) | isk }}</i>
-        <i class="hv-pill" data-tip="Between wallets: not gained or lost">Transfers {{ flows.transfers | isk }}</i>
+        <i class="hv-pill" data-tip="Between your wallets">Transfers {{ flows.transfers | isk }}</i>
       </div>
     </section>
   </div>

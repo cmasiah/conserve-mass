@@ -29,32 +29,16 @@ body.with-nav aside.side { z-index: 50; }
 .dock-head > div { flex: 1; min-width: 0; }
 .dock-kicker { font-size: 10.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
 .dock-title { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-search { padding: 0 18px 10px; }
-.dock-search input { width: 100%; box-sizing: border-box; border-radius: 999px; padding: 8px 14px;
-  background: rgba(255,255,255,.04); border: 1px solid var(--line); transition: border-color .15s, box-shadow .15s; }
-.dock-search input:focus { outline: none; border-color: rgba(232,163,60,.6); box-shadow: 0 0 0 3px rgba(232,163,60,.15); }
+
 .dock-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 18px; scrollbar-width: thin;
   scrollbar-color: rgba(232,163,60,.35) transparent; }
-.dock .proj-items { display: flex; flex-direction: column; gap: 8px; }
-.dock .proj-item { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px;
-  background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06);
-  transition: transform .18s cubic-bezier(.2,.9,.25,1.2), border-color .15s, background .15s; }
-.dock .proj-item:hover { transform: translateX(3px); border-color: rgba(232,163,60,.35); background: rgba(232,163,60,.06); }
-.dock .proj-item.cur { border-color: rgba(232,163,60,.55); background: rgba(232,163,60,.09);
-  box-shadow: inset 3px 0 0 var(--accent); }
-.dock .proj-item[hidden] { display: none; }
-.dock .proj-txt { flex: 1; min-width: 0; }
-.dock .proj-txt strong { display: block; overflow-wrap: anywhere; }
-.dock .proj-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-empty { padding: 10px 4px; }
+
 .dock-form { display: flex; flex-direction: column; gap: 10px; }
 .dock-card { padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); }
 .dock-card h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .dock-card .cat-table, .dock-card table { width: 100%; }
 .dock-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 13px; }
-.dock .auto-toggles { display: flex; flex-direction: column; gap: 6px; }
-.dock .auto-toggles .toggle { text-align: left; }
-.dock .rule-box textarea { width: 100%; box-sizing: border-box; }
+
 /* Tabs on the dock's right edge: part tucked behind the sidebar until the pointer comes near, but
    always plain to see (a warm fill and a glow against the dark page) */
 .dock-tabs { position: absolute; top: 50%; left: 0; display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
@@ -104,20 +88,14 @@ body.with-nav aside.side { z-index: 50; }
 .dock-tab:last-child { border-bottom-right-radius: 12px; }
 
 /* Tasks pane */
-.task-list { display: flex; flex-direction: column; gap: 8px; }
+
 .dock .task { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px;
   background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
 .dock .task.done { flex-direction: row; justify-content: space-between; align-items: center; opacity: .75; }
-.dock .task-act { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.dock .task-items { margin: 4px 0 0; padding-left: 18px; columns: 1; }
 
 /* A dock swapped in after a background save appears in its open state at once. */
 .dock.instant, .dock.instant * { transition: none !important; animation: none !important; }
 /* Number rows in a pane: label on the left, box (and its unit) in one right-hand column. */
-.dock .dock-num { display: grid; grid-template-columns: 1fr 108px; align-items: center; gap: 10px; }
-.dock .dock-in { display: grid; grid-template-columns: 64px 36px; align-items: center; gap: 6px; justify-self: end; }
-.dock .dock-in input { width: 64px; box-sizing: border-box; text-align: right; }
-.dock .dock-in i { font-style: normal; color: var(--muted, #8a94a3); font-size: 12px; }
 
 /* A hover tip on a vertical tab reads left to right, beside the tab. */
 .dock-tab[data-tip] { position: relative; }
@@ -126,20 +104,7 @@ body.with-nav aside.side { z-index: 50; }
   border: 1px solid rgba(232,163,60,.45); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; pointer-events: none; }
 /* Tasks: numbered in doing order; one title line, route, badges, items, how */
 .dock .task { gap: 6px; }
-.dock .task-top { display: flex; align-items: center; gap: 8px; }
-.dock .task-n { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; font-size: 11px; font-weight: 700;
-  color: #0b0d12; background: var(--amber, #f59e0b); }
-.dock .task-t { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.25; }
-.dock .task-top .icon-btn, .dock .task-top button { flex: none; }
-.dock .task-route { color: var(--muted, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dock .task-badges { display: flex; flex-wrap: wrap; gap: 4px; }
-.dock .task-b { font-style: normal; font-size: 11px; padding: 1px 7px; border: 1px solid rgba(148, 163, 184, .28); border-radius: 999px; color: #cbd5e1; }
-.dock .task-items { list-style: none; margin: 0; padding: 0; font-size: 12.5px; columns: 1; }
-.dock .task-items li { padding: 1px 0; }
-.dock .task-items b { color: var(--amber, #f59e0b); font-weight: 600; margin-right: 2px; }
-.dock .task-foot { display: flex; align-items: center; gap: 8px; }
-.dock .task-how { flex: 1; min-width: 0; }
-.dock .task-foot .btn { margin-left: auto; }
+
 /* The tabs are solid, never glass: nothing on the page shows through them. (app.css's page-wide
    button look, a see-through hover and rounded corners, leaves .dock-tab and .dock-pin alone.) */
 .dock-tabs { z-index: 3; isolation: isolate; }
@@ -147,5 +112,4 @@ body.with-nav aside.side { z-index: 50; }
 .dock-tab:hover { background-color: #3a2c12; }
 .dock-tab.on { background-color: var(--accent); }
 /* A count beside a pane's name, in its header (not on the tab) */
-.dock-count { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; line-height: 16px;
-  background: var(--accent); color: #111; letter-spacing: 0; vertical-align: 1px; }
+

@@ -47,13 +47,13 @@
     </tbody>
   </table>
   <div class="ch-users-save"><button class="ore-preset">Save roles</button>
-    <span class="ch-dim" data-tip="Officers see stock numbers and the Stock page, and can mark blueprints unavailable or hide them. Someone removed can sign in again while still in the corporation, as a member.">Members order · Officers also see and manage stock</span></div>
+    <span class="ch-dim">Members order · Officers also see and manage stock</span></div>
 </form>
 {% else %}<div class="ore-empty">Nobody has signed in to the Orchard page yet.</div>{% endif %}
 
 {% from "partials/dock.html" import dock %}
 {% set dock_tabs %}
-<button type="button" class="dock-tab" data-dock="cherry-orchard" data-tip="Who may sign in, stock numbers, copy sizes"><span class="dock-tab-l">Orchard settings</span></button>
+<button type="button" class="dock-tab" data-dock="cherry-orchard"><span class="dock-tab-l">Orchard settings</span></button>
 {% endset %}
 {% call dock("Orchard settings", dock_tabs) %}
 <section class="dock-pane" data-pane-id="cherry-orchard">
@@ -63,11 +63,11 @@
   <form method="post" action="/cherry/orchard-settings" class="dock-scroll dock-form ch-set" id="ch-orchard-form">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if not orchard_ready %}<div class="dock-card"><div class="small muted">The page is off: set ORCHARD_CLIENT_ID, ORCHARD_CLIENT_SECRET and ORCHARD_BASE_URL.</div></div>{% endif %}
-    <div class="dock-card"><h4>Who may sign in <span class="ch-i" data-tip="Only this corporation's members can sign in. Type the exact name to change it; empty goes back to the corporation of the character whose contracts are tracked.">i</span></h4>
+    <div class="dock-card"><h4>Who may sign in</h4>
       <input name="orchard_corp" value="{{ orchard_corp[1] }}" placeholder="Not set: nobody can sign in" aria-label="Corporation" autocomplete="off"></div>
     <div class="dock-card"><h4>Members</h4>
       <label class="ch-chk"><input type="checkbox" name="orchard_stock" value="1" {{ 'checked' if orchard_stock }}> Members see stock numbers</label></div>
-    <div class="dock-card"><h4>Copy size exceptions <span class="ch-i" data-tip="Copy sizes come from the game: each blueprint’s own runs per copy. Write a line only for copies you make smaller. One per line: words in the name = runs per copy. First match wins. Add “, max 40” to sell it by single runs up to 40, Max Run or not, with 40 as one whole copy. Hulls and structures are always 1; advanced components always follow the game.">i</span></h4>
+    <div class="dock-card"><h4>Copy size exceptions <span class="ch-i" data-tip-head="A line" data-tip-rows='{{ [["Name = 10", "10 runs", "a copy"], ["Name = 40, max", "1 to 40 runs", "sold by run"], ["No line", "game size", ""], ["Order", "first match", "wins"]] | tojson }}'>i</span></h4>
       <textarea name="orchard_rules" rows="5" spellcheck="false" aria-label="Copy size exceptions" placeholder="Neurolink Protection = 20">{{ orchard_rules }}</textarea></div>
   </form>
 </section>

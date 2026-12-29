@@ -25,9 +25,9 @@
     </details>
   </form>
   <p class="ore-foot num">
-    {% if fac.structure %}<span data-tip="Pinned for Research in {{ fac.hub }}: {{ fac.hull or 'structure type not known' }} −{{ '%g' | format(fac.role_time) }}% time and −{{ '%g' | format(fac.role_cost) }}% cost, rigs {{ fac.rig | upper }} −{{ '%.1f' | format(fac.rig_time) }}% and −{{ '%.1f' | format(fac.rig_cost) }}%, tax {{ '%g' | format(fac.tax) }}%">{{ fac.structure }}</span>
+    {% if fac.structure %}<span data-tip-head="Research in {{ fac.hub }}" data-tip-rows='{{ [["Structure", fac.hull or "type unknown", ""], ["Hull bonus", "−%g%% time" | format(fac.role_time), "−%g%% cost" | format(fac.role_cost)], ["Rigs " ~ (fac.rig | upper), "−%.1f%% time" | format(fac.rig_time), "−%.1f%% cost" | format(fac.rig_cost)], ["Tax", "%g%%" | format(fac.tax), ""]] | tojson }}'>{{ fac.structure }}</span>
       <span>time −{{ '%.1f' | format(fac.time) }}%</span><span>cost −{{ '%.1f' | format(fac.cost) }}%</span><span>tax {{ '%g' | format(fac.tax) }}%</span>
-    {% else %}<span class="warn" data-tip="No structure is marked Research in {{ fac.hub }}, so it's priced as an NPC station with no rig bonuses">No research structure in {{ fac.hub or 'any hub' }}</span>{% endif %}
+    {% else %}<span class="warn" data-tip-head="Priced as" data-tip-rows='{{ [["Station", "NPC", "no rig bonus"]] | tojson }}'>No research structure in {{ fac.hub or 'any hub' }}</span>{% endif %}
     <a href="/industry/build/settings#hubs">Set up structures →</a>
   </p>
   {% if not bps %}
@@ -43,11 +43,11 @@
   <p class="ore-foot num">
     <span>BPO {{ rs.price | isk }}</span>
     <span data-tip="ME job fees {{ rs.plan.me[-1].cum_isk | isk }} + TE job fees {{ rs.plan.te[-1].cum_isk | isk }}">Research fees {{ rs.fees | isk }}</span>
-    <span data-tip="One run at ME 0 priced at CCP's adjusted prices">Job value {{ rs.eiv | isk }}</span>
+    <span data-tip="One run · ME 0 · adjusted prices">Job value {{ rs.eiv | isk }}</span>
     <span data-tip="Metallurgy / Research / Advanced Industry">Skills {{ rs.skills.metallurgy }}/{{ rs.skills.research }}/{{ rs.skills.advind }} · {{ rs.source }}</span>
-    <span data-tip="Cost index used for ME / TE research">Index {{ '%.2f' | format(rs.index.me * 100) }}% / {{ '%.2f' | format(rs.index.te * 100) }}%</span>
-    {% if rs.no_eiv %}<span class="warn" data-tip="No adjusted prices or recipe, so fees show as 0">No job value</span>{% endif %}
-    {% if rs.no_index and not q.get('index') %}<span class="warn" data-tip="No research cost index for your build system; enter one under Overrides">No cost index</span>{% endif %}
+    <span data-tip="ME / TE research">Index {{ '%.2f' | format(rs.index.me * 100) }}% / {{ '%.2f' | format(rs.index.te * 100) }}%</span>
+    {% if rs.no_eiv %}<span class="warn" data-tip="Fees shown as 0">No job value</span>{% endif %}
+    {% if rs.no_index and not q.get('index') %}<span class="warn" data-tip="Type one under Overrides">No cost index</span>{% endif %}
   </p>
   <div class="ore-cols">
     {% for label, rows in (("Material efficiency", rs.plan.me), ("Time efficiency", rs.plan.te)) %}

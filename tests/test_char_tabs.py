@@ -63,7 +63,7 @@ def test_skills_and_queue_tabs(client, seeded):
 
 def test_list_tab_is_the_default(client, seeded):
     html = client.get("/characters").text
-    assert "Right-click a row" in html and 'class="active">Characters</a>' in html
+    assert "Right-click menu" in html and 'class="active">Characters</a>' in html
 
 
 def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(client, seeded,
@@ -283,7 +283,7 @@ def test_queue_colours_and_near_finish(client, seeded):
     html = client.get("/characters?tab=queues").text
     assert "fin fin-soon" in html and "meter-soon" in html
     assert "qheat qheat-danger" in html and "--qh: 12." in html
-    assert "Queue a skill, or turn Alert off" in html       # the empty queue's hint, one line
+    assert ">Queue empty</span>" in html and "Queue a skill, or turn Alert off" not in html   # the pill says it; no hint
 
 
 def test_cerebral_accelerator_is_spotted_and_counts_down(client, seeded):

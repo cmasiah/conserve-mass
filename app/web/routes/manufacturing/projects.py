@@ -27,7 +27,6 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
                  db: Session = Depends(get_db, scope="function")):
     require_csrf(request, csrf)
     d = mfg.draft(db)
-    from app.services import mfg_tasks
     target = _mine(db, project_id)
     by_name = False
     if (target is None or target.is_draft) and name.strip():
@@ -48,10 +47,6 @@ def save_project(request: Request, csrf: str = Form(""), name: str = Form(""),
     target.data = d.data
     target.updated_at = utcnow()
     db.flush()
-    if fresh:
-        mfg_tasks.adopt_unsaved(db, target.id, target.name)
-    else:
-        mfg_tasks.rename(db, target.id, target.name)
     data = mfg.project_data(d)
     data["project_id"] = target.id
     mfg.save_project_data(d, data)
@@ -84,9 +79,6 @@ def delete_project(request: Request, pid: int, csrf: str = Form(""), db: Session
     require_csrf(request, csrf)
     p = _mine(db, pid)
     if p is not None and not p.is_draft:
-        from app.models import MfgTask
-        for t in db.scalars(select(MfgTask).where(MfgTask.project_id == p.id, MfgTask.owner_id == owner.current())):
-            db.delete(t)
         db.delete(p)
         db.commit()
         flash(request, f"Deleted “{p.name}”.")

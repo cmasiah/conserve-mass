@@ -52,17 +52,14 @@ def test_fuel_per_ly_follows_the_economizers_fitted_and_their_type():
     assert known_only_by_override.per_ly(0) == pytest.approx(1000.0, abs=0.1)
 
 
-def test_the_cheapest_hull_comes_first_and_the_anshar_is_judged_on_real_numbers():
+def test_the_cheapest_hull_comes_first_and_the_anshar_moves_up_when_its_fuel_is_cheap():
     proto, seven = _pilot("Proto", 1), _pilot("Seven", 2, saving=0.07)
     anshar = _pilot("Ansh", 3, hull="Anshar", fuel=1150.0, cargo=HULL * 1.04, fuel_type=17887)
     assert [p.name for p in fleet.rank([anshar, seven, proto])] == ["Proto", "Seven", "Ansh"]
     # oxygen cheap enough and the Anshar runs cheaper than a Nomad: it moves up by itself
     cheap = {ISO: 500.0, 17887: 300.0}
     assert [p.name for p in fleet.rank([anshar, seven, proto], cheap)] == ["Ansh", "Proto", "Seven"]
-    rows = fleet.running_costs([anshar, seven, proto], {ISO: 500.0, 17887: 500.0})
-    assert [r["pilot"] for r in rows] == ["Proto", "Seven", "Ansh"]
-    assert rows[0]["loaded_per_ly"] == 500_000 and rows[0]["empty_per_ly"] == pytest.approx(387_440, abs=5)
-    assert rows[2]["hull"] == "Anshar" and rows[2]["loaded_per_ly"] == 575_000
+
 
 
 def _char_with_jf(db, cid, name, module="Prototype Jump Drive Economizer", flag="Cargo", enabled=None):

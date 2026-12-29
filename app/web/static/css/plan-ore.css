@@ -2,7 +2,6 @@
    stock line and the tree you work from. Every rule lives under .ore-hud. */
 .ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .95rem; color: var(--steel); }
 .ore-hud.plan .pn-verdict .k-v { font-size: 2.1rem; }
-.ore-hud.plan .pn-start { max-width: 60rem; }
 
 /* A folded panel: one line that opens */
 .ore-hud .pn-fold { padding: 0; }
@@ -83,7 +82,7 @@
 .ore-hud .pn-tile.s-stock .pn-s { color: var(--green); }
 .ore-hud .pn-tile.s-jobs .pn-s { color: #60a5fa; }
 .ore-hud .pn-tile.s-buy .pn-s { color: var(--amber); }
-.ore-hud .pn-tile.a-react.s-todo .pn-s { color: #c4b2f0; }     /* reactions: the soft purple they have everywhere */
+     /* reactions: the soft purple they have everywhere */
 /* built away from the usual hub: where, on the tile */
 .ore-hud .pn-at { position: absolute; bottom: .5rem; right: .4rem; padding: 0 .3rem; transition: opacity .12s; border: 1px solid var(--steel); border-radius: 2px; background: var(--panel);
   color: var(--steel); font: 600 .62rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .06em; text-transform: uppercase; line-height: 1.35; }
@@ -139,7 +138,7 @@
 .ore-hud .pn-menu-n { padding: .3rem .8rem; color: var(--steel); font-size: .8rem; }
 .ore-hud a.pn-menu-n { display: block; text-decoration: none; }
 .ore-hud a.pn-menu-n:hover { color: var(--amber); }
-.ore-hud .pn-menu-f { padding: 0 .8rem .3rem 1.9rem; font-family: "JetBrains Mono", monospace; font-size: .72rem; }
+
 /* pilots: a box to type in and five names at a time */
 .ore-hud .pn-who { padding: .3rem .8rem .2rem; }
 .ore-hud .pn-who-q { width: 100%; padding: .3rem .5rem; }

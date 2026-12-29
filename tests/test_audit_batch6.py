@@ -247,29 +247,6 @@ def test_hand_overs_split_materials_exactly():
     assert _shares(0, {1: 1, 2: 1}, 2) == {1: 0, 2: 0}
 
 
-def test_a_cleared_shopping_task_comes_back_when_it_asks_for_more(db):
-    from sqlalchemy import select
-
-    from app.models import MfgTask
-    from app.services import mfg_tasks, owner
-    owner.bind("acct")
-    scope = (None, mfg_tasks.UNSAVED)
-    shop = lambda n: mfg_tasks.sync_plan_tasks(db, scope, [{"type_id": 34, "name": "Tritanium", "qty": n}], 1.0, [])  # noqa: E731
-    shop(1000)
-    db.flush()
-    t = db.scalar(select(MfgTask).where(MfgTask.kind == "shop"))
-    mfg_tasks.clear_all(db, None)
-    db.flush()
-    shop(900)                                                                        # less: stays cleared
-    db.flush()
-    assert not db.scalars(select(MfgTask).where(MfgTask.kind == "shop", MfgTask.status == "open")).all()
-    shop(5000)                                                                       # more: back
-    db.flush()
-    assert db.scalars(select(MfgTask).where(MfgTask.kind == "shop", MfgTask.status == "open")).all()
-    assert t.status == "done"
-    owner.bind("")
-
-
 # ------------------------------------------------------------------ pass 3: structure
 
 def test_one_amount_reader_for_the_whole_app():
@@ -302,7 +279,7 @@ def test_the_split_comparison_is_costed_only_where_it_is_shown(client, seeded, m
     # worked out where it is shown, and nothing is costed twice.
     runs["n"] = 0
     assert mfg.compute(seeded, data, compare_split=False).split_cmp is None and runs["n"] == 0
-    from app.web.routes.manufacturing.plan import scale_check
+    from app.services.build_parts import scale_check
     scale_check(seeded, data)                                                        # the Sell step's "what if" box
     assert runs["n"] == 1                                                            # only the doubled build is new
     runs["n"] = 0
@@ -323,48 +300,5 @@ def test_the_old_selling_settings_and_row_switch_are_gone(client, seeded, monkey
     data = mfg.project_data(mfg.draft(seeded))
     assert all("enabled" not in r for r in data["rows"])
     page = client.get("/industry/manufacturing?tab=prices").text
-    assert "the better of Fountain and Jita" in page or "Selling" not in page
+    assert "best of Fountain" in page or "Selling" not in page
 
-
-def test_hand_overs_to_one_person_are_one_task_and_tasks_come_in_doing_order(db):
-    """Two hand-overs to the same person in one structure (one from the haul, one from the
-    corp hangar, sharing an item) are one task: each item once, its sources noted. The pane
-    lists tasks in the order they're done."""
-    import json
-
-    from sqlalchemy import select
-
-    from app.models import MfgTask
-    from app.services import mfg_tasks, owner
-    owner.bind("acct")
-    scope = (None, mfg_tasks.UNSAVED)
-    item = lambda t, n, q: {"type_id": t, "name": n, "qty": q, "value": q * 10.0, "m3": q * 1.0}  # noqa: E731
-    nyxx = ("char", 7)
-    hands = [{"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "deliver", "from": ("haul", 0),
-              "to": nyxx, "from_label": "the haul / purchase", "to_label": "Nyxx's hangar",
-              "items": [item(1, "Core Temperature Regulator", 248)], "value": 2480.0, "m3": 248.0},
-             {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "before", "from": ("corp", 9),
-              "to": nyxx, "from_label": "[HODR] Corp hangar", "to_label": "Nyxx's hangar",
-              "items": [item(1, "Core Temperature Regulator", 51), item(2, "Integrity Response Drones", 171)],
-              "value": 2220.0, "m3": 222.0},
-             {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "after", "from": nyxx,
-              "to": ("char", 8), "from_label": "Nyxx's hangar", "to_label": "Aldois's hangar",
-              "items": [item(3, "Capital Core Temperature Regulator", 10)], "value": 9e9, "m3": 1e5}]
-    hauls = [{"site_id": 5, "to_site": 1, "label": "R3W-XU - Keepstar", "system": "R3W-XU", "to_label": "AC2E-3 - Sotiyo",
-              "to_system": "AC2E-3", "items": [item(4, "Megacyte", 10)], "value": 1.0, "m3": 100.0},
-             {"site_id": 1, "to_site": 5, "label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "to_label": "R3W-XU - Keepstar",
-              "to_system": "R3W-XU", "stage": "after", "items": [item(5, "Fuel", 1)], "value": 1.0, "m3": 1.0}]
-    mfg_tasks.sync_plan_tasks(db, scope, [{"type_id": 34, "name": "Tritanium", "qty": 1}], 1.0,
-                              [{"type_id": 99, "name": "Avalanche Blueprint", "qty": 1}])
-    mfg_tasks.sync_move_tasks(db, scope, hauls, hands)
-    db.flush()
-    tasks = sorted(db.scalars(select(MfgTask).where(MfgTask.status == "open")), key=mfg_tasks.rank)
-    give = [t for t in tasks if t.kind == "hand"]
-    assert len(give) == 2                                                     # Nyxx before, Aldois after making
-    first = give[0]
-    items = {i["name"]: i for i in json.loads(first.items)}
-    assert first.title == "Give Nyxx 2 items" and items["Core Temperature Regulator"]["qty"] == 299
-    assert set(items["Core Temperature Regulator"]["from"]) == {"the haul / purchase", "[HODR] Corp hangar"}
-    assert [t.kind for t in tasks] == ["shop", "bp", "haul", "hand", "hand", "haul"]
-    assert tasks[4].title.endswith("after making") and tasks[5].title.endswith("after reacting")
-    assert tasks[0].title == "Buy 1 item" and tasks[1].title == "Get 1 blueprint copy"

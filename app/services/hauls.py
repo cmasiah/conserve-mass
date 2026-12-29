@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
-from app.models import (Asset, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, Contract,
+from app.models import (Asset, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, BulkReturnShare, Contract,
                         EntityName, MapSystem)
 from app.models.couriers import FINISHED_EX, is_withdrawn
 
@@ -933,8 +933,11 @@ def sync_returns(db: Session, issued: list[dict]) -> list[int]:
     multi = []
     for r in issued:
         codes = codes_in(r.get("title"))
-        if len(codes) > 1:
+        if len(codes) > 1:                            # one contract for several jobs: each gets its part of the price
             multi.append({"contract_id": r["contract_id"], "codes": codes})
+            for job in (jobs[c] for c in codes if c in jobs):
+                if r["contract_id"] not in dismissed.get(job.id, ()):
+                    _share(db, job, r["contract_id"], "code")
             continue
         how = "code"
         job = jobs.get(codes[0]) if codes else None
@@ -953,7 +956,82 @@ def sync_returns(db: Session, issued: list[dict]) -> list[int]:
         if ret.contract_id in rows:
             _fill(ret, rows[ret.contract_id])
     db.flush()
+    split_shared(db, rows)
     return list(db.scalars(select(BulkReturn.contract_id).where(BulkReturn.items_loaded.is_(False))))
+
+
+def _share(db: Session, job: BulkJob, contract_id: int, how: str) -> BulkReturnShare:
+    row = db.scalar(select(BulkReturnShare).where(BulkReturnShare.contract_id == contract_id, BulkReturnShare.job_id == job.id))
+    if row is None:
+        row = BulkReturnShare(contract_id=contract_id, job_id=job.id, how=how)
+        db.add(row)
+        db.flush()
+    return row
+
+
+def split_shared(db: Session, issued: dict[int, dict] | None = None) -> None:
+    """Every contract that pays for more than one job: split its price between them by their
+    agreed rewards (evenly when one of them has none). The job the contract is linked to as a
+    return keeps what is left after the others' parts. `issued`: the corp's issued contracts by
+    id, for a contract that is no job's return (one that carries several codes)."""
+    by_contract: dict[int, list[BulkReturnShare]] = {}
+    for sh in db.scalars(select(BulkReturnShare)):
+        by_contract.setdefault(sh.contract_id, []).append(sh)
+    for cid, shares in by_contract.items():
+        ret = db.get(BulkReturn, cid)
+        row = (issued or {}).get(cid)
+        if ret is not None:
+            price, status = ret.price_isk, ret.status
+        elif row is not None:
+            price, status = (row.get("price") if row.get("type") == "item_exchange" else None), row.get("status")
+        else:
+            continue                                   # not seen this sync: keep what was worked out
+        jobs = {sh.job_id: db.get(BulkJob, sh.job_id) for sh in shares}
+        owner = db.get(BulkJob, ret.job_id) if ret is not None and ret.job_id not in jobs else None
+        everyone = [j for j in list(jobs.values()) + [owner] if j is not None]
+        weights = {j.id: float(j.agreed_reward_isk or 0.0) for j in everyone}
+        if not everyone or min(weights.values()) <= 0:
+            weights = {j.id: 1.0 for j in everyone}
+        total = sum(weights.values()) or 1.0
+        for sh in shares:
+            sh.status = status
+            sh.price_isk = round(float(price or 0.0) * weights.get(sh.job_id, 0.0) / total, 2) if price else None
+    db.flush()
+
+
+def share_return(db: Session, job: BulkJob, contract_id: int) -> BulkReturnShare | None:
+    """This contract, a return of another job, pays for this job too. None when it is no
+    other job's return (link it as this job's own instead)."""
+    ret = db.get(BulkReturn, contract_id)
+    if ret is None or ret.job_id == job.id:
+        return None
+    sh = _share(db, job, contract_id, "manual")
+    split_shared(db)
+    db.refresh(job)
+    return sh
+
+
+def shares_of(db: Session, job: BulkJob) -> list[dict]:
+    """Contracts that pay for this job together with another: [{contract_id, status, part,
+    price, with: [job titles], mine}] (mine: it is this job's own return)."""
+    own = {r.contract_id: r for r in job.returns}
+    rows = list(db.scalars(select(BulkReturnShare).where(
+        (BulkReturnShare.job_id == job.id) | BulkReturnShare.contract_id.in_(set(own) or {0}))))
+    out: dict[int, dict] = {}
+    for sh in rows:
+        o = out.setdefault(sh.contract_id, {"contract_id": sh.contract_id, "status": sh.status, "part": 0.0, "with": [],
+                                            "mine": sh.contract_id in own,
+                                            "price": own[sh.contract_id].price_isk if sh.contract_id in own else None})
+        if sh.job_id == job.id:
+            o["part"] = sh.price_isk or 0.0
+        else:
+            other = db.get(BulkJob, sh.job_id)
+            o["with"].append((other.code or f"#{other.id}") if other else f"#{sh.job_id}")
+            o["given"] = o.get("given", 0.0) + (sh.price_isk or 0.0)
+    for o in out.values():
+        if o["mine"]:
+            o["part"] = (o["price"] or 0.0) - o.get("given", 0.0)
+    return sorted(out.values(), key=lambda o: o["contract_id"])
 
 
 def _who(job: BulkJob) -> set[int]:
@@ -1216,6 +1294,13 @@ def unlink_return(db: Session, job: BulkJob, contract_id: int) -> None:
     ret = db.get(BulkReturn, contract_id)
     if ret is not None and ret.job_id == job.id:
         db.delete(ret)
+        for sh in db.scalars(select(BulkReturnShare).where(BulkReturnShare.contract_id == contract_id)):
+            db.delete(sh)                              # nobody's return any more: nothing to share
+    for sh in db.scalars(select(BulkReturnShare).where(BulkReturnShare.contract_id == contract_id,
+                                                       BulkReturnShare.job_id == job.id)):
+        db.delete(sh)
+    db.flush()
+    split_shared(db)
     dismiss(db, job, contract_id)
 
 

@@ -433,14 +433,15 @@ def test_not_this_job_and_unlink_stick(client, seeded, monkeypatch):
     assert job.returns == [] and hauls.suggestions(seeded, job) == []
 
 
-def test_a_contract_with_two_codes_is_flagged_not_linked(client, seeded, monkeypatch):
+def test_a_contract_with_two_codes_is_no_jobs_return_but_its_price_is_shared(client, seeded, monkeypatch):
     from app.models import BulkJob
     job, items = _job_with_goods(seeded, monkeypatch)
     _issued(seeded, [_ret(950, f"{job.code} and CM-ZZZZ")])
     _sync(seeded, monkeypatch, items)
     job = seeded.get(BulkJob, job.id)
-    assert job.returns == []
-    assert "carries several codes" in client.get(f"/contracts/bulk/{job.id}").text
+    assert job.returns == []                                  # no one job's return: its items are not counted
+    page = client.get(f"/contracts/bulk/{job.id}").text
+    assert "carries several codes" in page and "Paid together with another job" in page   # ...but its price is shared
 
 
 

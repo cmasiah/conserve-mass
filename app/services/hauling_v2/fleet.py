@@ -184,19 +184,6 @@ def rank(pilots: list[Pilot], prices: dict[int, float] | None = None) -> list[Pi
     return sorted(pilots, key=cost)
 
 
-def running_costs(pilots: list[Pilot], prices: dict[int, float]) -> list[dict]:
-    """Each hull's cost per light year, side by side, so the Anshar can be judged against
-    the Nomads on real numbers."""
-    out = []
-    for p in rank(pilots, prices):
-        price = prices.get(p.fuel_type or 0, 0.0)
-        out.append({"pilot": p.name, "hull": p.hull, "hold": p.hold, "fuel_type": p.fuel_type,
-                    "economizer": p.econ_name, "saving": p.econ_saving,
-                    "loaded_per_ly": p.per_ly(0) * price, "empty_per_ly": p.per_ly(jump.LOW_SLOTS) * price,
-                    "isk_per_m3_ly": (p.per_ly(0) + p.per_ly(jump.LOW_SLOTS)) * price / p.hold if p.hold else 0.0})
-    return out
-
-
 # ------------------------------------------------------------------ live fatigue
 
 def _when(text) -> datetime | None:

@@ -26,7 +26,7 @@
       <tbody>
         {% for p in people %}
         <tr>
-          <td {{ tc(p.name, [['Quotes', p.quotes, ''], ['Won', p.won, ''], ['Lost', p.lost, ''], ['Win rate', rate(p.rate), ''], ['Last route', p.last_route or '—', p.last.strftime('%Y-%m-%d') if p.last else ''], ['Quotes', 'blocked' if p.blocked else 'allowed', ''], ['Randomize', (p.markup ~ '%') if p.markup else '—', '']], 'Flagged: quotes often and never contracts' if p.flagged else '') }}>{% if p.flagged %}<i class="hv-pill hv-pill-cap">FLAGGED</i> {% endif %}{{ p.name }}</td>
+          <td {{ tc(p.name, [['Quotes', p.quotes, ''], ['Won', p.won, ''], ['Lost', p.lost, ''], ['Win rate', rate(p.rate), ''], ['Last route', p.last_route or '—', p.last.strftime('%Y-%m-%d') if p.last else ''], ['Quotes', 'blocked' if p.blocked else 'allowed', ''], ['Randomize', (p.markup ~ '%') if p.markup else '—', '']], 'Flagged · quotes, never contracts' if p.flagged else '') }}>{% if p.flagged %}<i class="hv-pill hv-pill-cap">FLAGGED</i> {% endif %}{{ p.name }}</td>
           <td class="num" data-v="{{ p.quotes }}">{{ p.quotes }}</td>
           <td class="num pos" data-v="{{ p.won }}">{{ p.won }}</td>
           <td class="num {{ 'warn' if p.lost }}" data-v="{{ p.lost }}">{{ p.lost }}</td>
@@ -41,7 +41,7 @@
             <input class="hv-mini" name="markup" value="{{ p.markup }}" placeholder="10-30" autocomplete="off" aria-label="Randomize {{ p.name }}"><button type="submit" class="ore-preset small">Set</button></form>{% else %}<span class="dim">—</span>{% endif %}</td>
           <td data-v="{{ p.discount }}">{% if p.character_id %}<form method="post" action="/hauling-v2/win-loss/discount" class="hv-row hv-tight">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ p.character_id }}"><input type="hidden" name="days" value="{{ days }}">
-            <input class="hv-mini" name="discount" value="{{ ('%g' % p.discount) if p.discount else '' }}" placeholder="0" inputmode="decimal" autocomplete="off" aria-label="Discount {{ p.name }}"><button type="submit" class="ore-preset small">Set</button></form>{% else %}<span class="dim" data-tip="Not logged in: nothing to discount">—</span>{% endif %}</td>
+            <input class="hv-mini" name="discount" value="{{ ('%g' % p.discount) if p.discount else '' }}" placeholder="0" inputmode="decimal" autocomplete="off" aria-label="Discount {{ p.name }}"><button type="submit" class="ore-preset small">Set</button></form>{% else %}<span class="dim" data-tip="Not logged in">—</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

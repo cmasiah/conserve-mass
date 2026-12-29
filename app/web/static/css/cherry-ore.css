@@ -7,7 +7,7 @@
 .ore-hud .ch-n { display: inline-block; margin-left: .35rem; padding: 0 .4rem; border: 1px solid var(--amber); color: var(--amber); font-size: .75rem; border-radius: 2px; }
 .ore-hud .ch-find { display: flex; gap: .6rem; margin-bottom: 1rem; }
 .ore-hud .ch-find input { flex: 1; min-width: 220px; font-size: 1.05rem; padding: .6rem .8rem; }
-.ore-hud .ch-low { margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+
 .ore-hud .ch-pill { padding: .15rem .55rem; border: 1px solid var(--amber); color: var(--amber); border-radius: 2px; font-size: .8rem; }
 .ore-hud .ch-pill.ok { border-color: var(--green); color: var(--green); }
 .ore-hud .ch-pill.red { border-color: var(--red); color: var(--red); }
@@ -48,7 +48,6 @@
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
 .ore-hud .ch-tile .ch-flag { position: absolute; top: 4px; right: 6px; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .68rem; color: var(--ch-pink); }
 .ore-hud .ch-tile .ch-flag.out { color: var(--red); }
-.ore-hud .ch-tile.low .ch-meter i { background: var(--amber); } .ore-hud .ch-tile.out .ch-meter i { background: var(--red); }
 
 .ore-hud .ch-wrap[data-size="compact"] .ch-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .35rem; }
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: .5rem; padding: .3rem .5rem; text-align: left; }
@@ -58,20 +57,13 @@
 .ore-hud .ch-wrap[data-size="compact"] .ch-tile .ch-flag { position: static; grid-column: 2; grid-row: 2; font-size: .62rem; }
 
 /* Containers tab */
-.ore-hud .ch-forms { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; margin: 0 0 1rem; }
-.ore-hud .ch-forms textarea { width: 100%; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem .6rem; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
-.ore-hud .ch-forms input[name="name"] { width: 100%; margin-bottom: .5rem; }
-.ore-hud .ch-forms .ore-preset { margin-top: .5rem; }
+
 .ore-hud .ch-empty-box td:first-child { color: var(--amber); }
 .ore-hud .ore-t th[data-sort] { cursor: pointer; }
 .ore-hud .ore-t .nowrap { white-space: nowrap; }
 .ore-hud .ch-x { background: none; border: 1px solid var(--line); color: var(--steel); border-radius: 2px; cursor: pointer; padding: .2rem .5rem; }
 .ore-hud .ch-x:hover { border-color: var(--red); color: var(--red); }
 .ore-hud .ok-text { color: var(--green); } .ore-hud .warn-text { color: var(--amber); }
-.ore-hud .ch-rules { margin-top: 1rem; }
-.ore-hud .ch-rules textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; }
-.ore-hud .ch-rules p { margin: .6rem 0; }
-@media (max-width: 900px) { .ore-hud .ch-forms { grid-template-columns: 1fr; } }
 
 /* Contract rows, history lines and the contract pop-up */
 .ore-hud .ore-t tr.is-link { cursor: pointer; }
@@ -106,7 +98,7 @@
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { order: 2; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .n { font-size: .95rem; margin-top: .1rem; }
 .ore-hud .ch-wrap[data-size="squish"] .ch-tile .ch-flag { display: none; }
-.ore-hud .ch-wrap details.ch-cat[hidden], .ore-hud .ch-wrap.hide-adv .ch-tile[data-adv] { display: none !important; }
+.ore-hud .ch-wrap details.ch-cat[hidden] { display: none !important; }
 
 /* Settings drawer */
 .ore-hud .ch-chk { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
@@ -292,8 +284,7 @@
 .ore-hud .ch-req-st.filled { color: var(--green); } .ore-hud .ch-req-st.declined { color: var(--red); }
 .ore-hud .ch-req-f { display: flex; gap: .35rem; align-items: center; }
 .ore-hud .ch-req-f input[name="reply"] { width: 150px; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .25rem .4rem; }
-.ore-hud .ch-member { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .2rem 0; }
-.ore-hud .ch-lbl { display: block; margin: .6rem 0 .25rem; color: var(--steel); font-size: .85rem; }
+
 .ore-hud .ch-req-l i { font-style: normal; color: var(--steel); font-size: .8rem; }
 .ore-hud .ch-req-n { display: inline-block; min-width: 2.4em; margin-right: .3rem; color: var(--ch-yellow); font-weight: 700; font-size: 1rem; text-align: right; font-variant-numeric: tabular-nums; }
 .ore-hud .ch-set input[name="orchard_corp"] { width: 100%; }
@@ -337,7 +328,7 @@
 .ore-hud .ch-tile .ch-flag i { font-style: normal; }
 .ore-hud .ch-tile .ch-flag .ch-x { display: none; }
 .ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--red); color: #111; font-weight: 800; font-size: .66rem; letter-spacing: 0; }
-.ore-hud .ch-wrap[data-size="large"] .ch-tile .ch-flag.out .ch-xt { display: none; }
+
 .ore-hud .ch-wrap[data-size="large"] .ch-tile .n:has(.ch-cook) { width: 100%; }
 
 /* Tile hover cards, laid out like the Slots cards. tips.js floats a copy above the page with the
@@ -443,7 +434,7 @@
 .ore-hud .ch-h-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .ch-h-ln b { font: 600 .82rem "JetBrains Mono", ui-monospace, monospace; }
 .ore-hud .ch-h-ln .ch-h-st { min-width: 4.2rem; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; }
-.ore-hud .ch-h-foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+
 .ore-hud .ch-h-ord.ch-h-by { color: var(--steel); }
 
 /* Orchard Users */
@@ -570,7 +561,7 @@
 .ore-hud .ch-hq-sum.is-up { border-color: var(--green, #10b981); color: var(--green, #10b981); }
 .ore-hud .ch-hq-l .ch-req-n.ch-neg { color: var(--red); } .ore-hud .ch-hq-l .ch-req-n.ch-pos { color: var(--green); }
 .ore-hud .ch-dlg-hist .ch-hq-t td.ch-when { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: .88rem; }
-.ore-hud .ch-rep-opt { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; cursor: pointer; }
+
 .ore-hud .ch-rep-pick { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: 0 0 .6rem; }
 .ore-hud .ch-rep-pick button:disabled { opacity: .35; cursor: default; }
 .ore-hud .ch-rep-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 .3rem; }

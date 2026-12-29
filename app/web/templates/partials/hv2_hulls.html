@@ -8,7 +8,7 @@
     {% for h in H.holds %}
     <li><span class="hv-hp-n">Load {{ h.n }}</span>
       <span class="hv-hp-m num">{{ '{:,.0f}'.format(h.m3) }} m³ <em class="dim">{{ '{:.0f}'.format(100 * h.m3 / h.capacity) if h.capacity else 0 }}%</em></span>
-      <span class="hv-hold-items">{% for name, n in h.lines %}<i>{{ n }} × {{ name }}</i>{% endfor %}{% if h.filler > 1 %}<i class="dim">{{ '+ ' if h.lines }}{{ '{:,.0f}'.format(h.filler) }} m³ small items</i>{% endif %}{% if h.ore is defined %}<i class="hv-hp-fit{{ ' ore' if h.ore }}" data-tip="{{ h.ore }} ORE Expanded Cargohold{{ 's' if h.ore != 1 }} and {{ h.econ }} economizer{{ 's' if h.econ != 1 }} fitted for this load: a {{ '{:,.0f}'.format(h.capacity) }} m³ hold">{{ ('ORE REFIT · ' ~ h.ore) if h.ore else 'NO REFIT' }}</i>{% endif %}</span></li>
+      <span class="hv-hold-items">{% for name, n in h.lines %}<i>{{ n }} × {{ name }}</i>{% endfor %}{% if h.filler > 1 %}<i class="dim">{{ '+ ' if h.lines }}{{ '{:,.0f}'.format(h.filler) }} m³ small items</i>{% endif %}{% if h.ore is defined %}<i class="hv-hp-fit{{ ' ore' if h.ore }}" data-tip-head="Fit for this load" data-tip-rows='{{ [["ORE expanders", h.ore, ""], ["Economizers", h.econ, ""], ["Hold", "{:,.0f} m³".format(h.capacity), ""]] | tojson }}'>{{ ('ORE REFIT · ' ~ h.ore) if h.ore else 'NO REFIT' }}</i>{% endif %}</span></li>
     {% endfor %}
   </ol>
   {% if H.left > 1 %}<span class="hv-err">{{ '{:,.0f}'.format(H.left) }} m³ doesn't fit any hold (an item bigger than a hold)</span>{% endif %}

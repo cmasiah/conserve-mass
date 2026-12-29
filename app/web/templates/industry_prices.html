@@ -18,7 +18,7 @@
       <th class="num" data-sort="num">Jita buy</th><th class="num" data-sort="num">Jita sell</th><th class="num" data-sort="num">Shipping</th><th class="num" data-sort="num">Used price</th>
       <th class="num" data-sort="num">Quantity</th><th class="num" data-sort="num" data-default="desc">Value</th><th class="num" data-sort="num">Jita read</th></tr></thead>
     <tbody>{% for r in used %}
-      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span>{% if r.made %} <i class="hv-pill hv-pill-front" {{ tc('Bought', [['Made in the game', 'bought for this build', '']]) }}>Bought</i>{% endif %}</td>
+      <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span>{% if r.made %} <i class="hv-pill hv-pill-front" {{ tc('Bought', [['Can be built', 'yes', 'bought here']]) }}>Bought</i>{% endif %}</td>
         <td class="dim" data-v="{{ r.category }}">{{ r.category }}</td>
         <td data-v="{{ r.short }}"><span {{ tc('Priced at', [[r.source, '', '']]) }}>{{ r.short }}</span>{% if r.none %} <i class="hv-pill hv-pill-front">Counted as 0</i>{% elif r.fallback %} <i class="hv-pill hv-pill-front">Fallback</i>{% endif %}</td>
         <td class="num {{ 'dim' if not r.jbv }}" data-v="{{ r.jbv or 0 }}">{{ each(r.jbv) if r.jbv else '—' }}</td>
@@ -34,7 +34,7 @@
 
 {% if selling %}
 <section class="ore-panel" id="price-sell">
-  <div class="pl-th"><h2>Selling</h2><i class="hv-pill" {{ tc('Counted at', [['Markets', 'the better of Fountain and Jita', 'after fees and shipping'], ['Contracts', 'your price', 'no fees']]) }}>{{ selling | length }} product{{ 's' if selling | length != 1 }}</i></div>
+  <div class="pl-th"><h2>Selling</h2><i class="hv-pill" {{ tc('Counted at', [['Markets', 'best of Fountain · Jita', 'after fees + shipping'], ['Contracts', 'your price', 'no fees']]) }}>{{ selling | length }} product{{ 's' if selling | length != 1 }}</i></div>
   <table class="ore-t sortable" data-sort-key="build-prices-sell">
     <thead><tr><th data-sort="text">Product</th><th data-sort="text">Source</th><th class="num" data-sort="num">Price</th><th class="num" data-sort="num">Market</th><th class="num" data-sort="num">Fees %</th><th class="num" data-sort="num">Export</th><th class="num" data-sort="num" data-default="desc">Net each</th></tr></thead>
     <tbody>{% for r in selling %}
@@ -47,7 +47,7 @@
 {% endif %}
 
 <section class="ore-panel" id="price-hand">
-  <div class="pl-th"><h2>Set by hand</h2><i class="hv-pill" {{ tc('Prices you typed', [['The newest', 'counts', ''], ['Save', 'corrects it', ''], ['Undo', 'drops it', 'the one before counts again'], ['Purge', 'wipes the item', '']]) }}>{{ hand | length }} price{{ 's' if hand | length != 1 }}</i></div>
+  <div class="pl-th"><h2>Set by hand</h2><i class="hv-pill" {{ tc('Prices you typed', [['Counts', 'the newest', ''], ['Undo', 'newest → one before', ''], ['Purge', 'all of an item', '']]) }}>{{ hand | length }} price{{ 's' if hand | length != 1 }}</i></div>
   {% if hand %}
   <table class="ore-t sortable" data-sort-key="build-prices-hand">
     <thead><tr><th data-sort="text">Item</th><th data-sort="text">What</th><th class="num" data-sort="num">Price</th><th data-sort="text">Set</th><th data-sort="text">Earlier</th><th data-nosort></th></tr></thead>

@@ -17,7 +17,7 @@ import json
 from dataclasses import replace
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -36,6 +36,7 @@ MAP_REACH_LY = 12.0             # systems shown around home, the hubs and the pl
 MAP_MAX = 900
 PAIR_MAX = 6                    # couriers tried together for the pairing suggestion
 PILL_EXPECTED = "EXPECTED"
+PILL_OWN = "OWN STOCK"
 PILL_REPACKAGE = "REPACKAGE"
 
 
@@ -199,6 +200,31 @@ def pairing(db: Session, ready: list[dict], s: pricing.Settings) -> dict | None:
     return {"ids": ids, "saving": saving, "count": len(ids)}
 
 
+def restock_moves(db: Session, ids=None) -> list[dict]:
+    """Your own stockpile moves (services/restock.py): a watched place under its minimum that
+    another of your places can fill. Worked out from the stock each time, so one that was hauled
+    or bought on the spot is simply no longer here. `ids`: only these."""
+    from app.services import restock
+    trips = restock.moves(db)
+    return trips if ids is None else [t for t in trips if t["id"] in set(ids)]
+
+
+def restock_sims(db: Session, ids) -> list[dict]:
+    """The ticked moves between systems, as the courier trips the run planner and map read."""
+    return [{"kind": "courier", "frm": t["frm_system"], "to": t["to_system"], "m3": t["m3"], "ref": f"restock:{t['id']}"}
+            for t in (restock_moves(db, ids) if ids else []) if not t["local"] and t["frm_system"] and t["to_system"]]
+
+
+def _restock_card(t: dict) -> dict:
+    more = len(t["items"]) - 6
+    return {"key": f"restock:{t['id']}", "kind": "courier", "title": f"Restock · {t['to']}",
+            "sub": f"in {t['to_system']} · freighter" if t["local"] else f"{t['frm_system']} → {t['to_system']}",
+            "m3": t["m3"], "isk": 0.0, "pills": [PILL_OWN] + (["IN-SYSTEM"] if t["local"] else []),
+            "selectable": not t["local"], "id": t["id"],
+            "tip": [["From", t["frm"], ""]] + [[i["name"], f"{i['qty']:,}", f"{i['m3']:,.0f} m³"] for i in t["items"][:6]]
+                   + ([["And", f"{more} more", ""]] if more > 0 else [])}
+
+
 def board(db: Session, s: pricing.Settings | None = None) -> dict:
     """{lane key: [cards]} with the counts for the strip."""
     s = s or pricing.load_settings(db)
@@ -221,6 +247,7 @@ def board(db: Session, s: pricing.Settings | None = None) -> dict:
             lane, card = _job_card(db, job)
             lanes[lane].append(card)
     lanes["ready"] += [_sim_card(row, sim) for row, sim in pinned(db)]
+    lanes["ready"] += [_restock_card(t) for t in restock_moves(db)]
     held = intake.exposure(db)
     return {"lanes": lanes, "counts": {k: len(v) for k, v in lanes.items()},
             "m3_ready": sum(c["m3"] for c in lanes["ready"]),
@@ -740,7 +767,7 @@ def planner_name(db: Session, sid: int) -> str:
 
 
 def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_ids: list[int] | None = None,
-                   *, hulls: int | str = "auto", avoid=(), s: pricing.Settings | None = None, whole: bool = False) -> dict:
+                   *, restock_ids: list[int] | None = None, hulls: int | str = "auto", avoid=(), s: pricing.Settings | None = None, whole: bool = False) -> dict:
     """One run for everything ticked: bulk jobs hub by hub (the hulls re-base at each hub),
     then the couriers chained, then home. Returns the steps as one list, the fuel each job
     carries and anything that could not be planned."""
@@ -797,6 +824,11 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
                 couriers.append(Courier(f"sim:{row.id}", planner.system_id(sim["frm"]),
                                         planner.system_id(sim["to"]), float(sim.get("m3") or 0.0)))
         except (PlanError, KeyError) as e:
+            run["errors"].append(str(e))
+    for sim in restock_sims(db, restock_ids):                  # your own stock, flown like a courier
+        try:
+            couriers.append(Courier(sim["ref"], planner.system_id(sim["frm"]), planner.system_id(sim["to"]), sim["m3"]))
+        except PlanError as e:
             run["errors"].append(str(e))
     sections = [("bulk", hub_id, stops) for hub_id, stops in by_hub.items()]
     pair = _shuttle_pair(by_hub)
@@ -878,7 +910,7 @@ def plan_selection(db: Session, job_ids: list[int], courier_ids: list[int], sim_
 def book(db: Session, run: dict, fuel_isk: float, *, collected: bool = True) -> int:
     """The run was flown: book the fuel actually burnt to the jobs on it, split the way the
     plan split it, and tick the bulk pickups it covered as collected. Returns the rows."""
-    shares = {ref: isk for ref, isk in run["job_fuel"].items() if isk > 0 and not ref.startswith("sim:")}
+    shares = {ref: isk for ref, isk in run["job_fuel"].items() if isk > 0 and not ref.startswith(("sim:", "restock:"))}
     total = sum(run["job_fuel"].values()) or 1.0
     rows = 0
     for ref, isk in shares.items():
@@ -1077,6 +1109,18 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
             except PlanError as e:
                 out["error"] = str(e)
         return out
+    if what == "restock":
+        t = next(iter(restock_moves(db, [ident])), None)
+        if t is None:
+            return None
+        from app.services.hauling_v2 import freighters
+        rows = [{"name": i["name"], "qty": i["qty"], "m3": i["m3"]} for i in t["items"]]
+        return {"key": key, "kind": "courier", "title": f"Restock · {t['to']}", "code": None, "who": None,
+                "sub": f"{t['frm']} → {t['to']}", "m3": t["m3"],
+                "cargo": {"rows": rows[:40], "more": max(0, len(rows) - 40), "count": len(rows), "repackage": 0},
+                "strip": None, "error": None, "booked": 0.0, "old": None,
+                "pills": [PILL_OWN] + (["IN-SYSTEM"] if t["local"] else []), "pickups": [], "check": None,
+                "freighters": freighters.plans(db, t["m3"]) if t["local"] else None, "restock": t}
     if what == "sim":
         row = db.get(HaulPriceSnapshot, ident)
         sim = _sim_of(row) if row is not None else None
@@ -1099,43 +1143,6 @@ def card(db: Session, key: str, s: pricing.Settings | None = None) -> dict | Non
 
 
 # ------------------------------------------------------------------ the simulator
-
-def read_items(db: Session, text: str) -> dict:
-    """Items pasted from an inventory or contract window: total m³ and Jita sell value.
-    Names that aren't items are skipped and listed; the totals are then partial."""
-    from app.services.prices import JANICE_LINK, janice_appraisal, jita_sell
-    orig = text
-    link = JANICE_LINK.search(text or "")
-    if link and len((text or "").strip().split()) == 1:
-        # A Janice link on its own: read the appraisal's items instead of the text.
-        try:
-            text = janice_appraisal(link.group(1))
-        except Exception as e:     # noqa: BLE001 - shown to the user, the paste reads as empty
-            return {"lines": 0, "m3": 0.0, "value": 0.0, "unknown": [], "unpriced": 0, "janice": link.group(0),
-                    "error": str(e) if isinstance(e, ValueError) else "Couldn't read that Janice link"}
-    items, bad = jump.parse_items(text or "")
-    names = {it.name.lower() for it in items}
-    types = {t.name.lower(): t for t in db.scalars(select(SdeType).where(func.lower(SdeType.name).in_(names)))} \
-        if names else {}
-    sell = jita_sell(db, {t.type_id for t in types.values()}) if types else {}
-    m3 = value = 0.0
-    unknown = [line.strip() for line in bad]
-    unpriced = 0
-    for it in items:
-        t = types.get(it.name.lower())
-        if t is None and it.unit_m3 is None:
-            unknown.append(it.name)
-            continue
-        unit = it.unit_m3 if it.unit_m3 is not None else (t.packaged_volume or t.volume or 0.0)
-        m3 += unit * it.qty
-        price = sell.get(t.type_id) if t is not None else None
-        if price:
-            value += price * it.qty
-        else:
-            unpriced += 1
-    return {"m3": m3, "value": value, "lines": len(items), "unknown": unknown, "unpriced": unpriced,
-            "janice": link.group(0) if link and len((orig or "").strip().split()) == 1 else "",
-            "text": text if link and len((orig or "").strip().split()) == 1 else ""}
 
 
 def _pickup_parts(raw: str) -> list[str]:
@@ -1373,14 +1380,6 @@ def count_for(db: Session, snapshot_id: int, group_id: int | None, paid: float =
     row.data = json.dumps(data)
     db.flush()
     return True
-
-
-def counted_of(row: HaulPriceSnapshot) -> dict | None:
-    """{"gid", "paid", "at"} when this saved simulation counts for a customer."""
-    try:
-        return json.loads(row.data or "{}").get("counted")
-    except ValueError:
-        return None
 
 
 def unpin(db: Session, snapshot_id: int) -> bool:

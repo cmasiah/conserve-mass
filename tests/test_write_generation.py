@@ -28,10 +28,6 @@ def test_only_commits_that_changed_something_move_the_count(seeded):  # noqa: F8
     seeded.execute(text("update market_prices set jita_buy = 5 where type_id = 990001"))
     seeded.commit()
     assert d.write_generation() == g + 2                      # plain SQL counts like the ORM
-    seeded.execute(text("delete from mfg_tasks"))
-    seeded.execute(text("update mfg_tasks set title = 'x'"))
-    seeded.commit()
-    assert d.write_generation() == g + 2                      # the to-do list is not something results rest on
 
 
 def test_what_counts_as_a_write():
@@ -41,6 +37,6 @@ def test_what_counts_as_a_write():
     for s in ("SELECT 1", "  select * from t", "PRAGMA journal_mode=WAL", "BEGIN", "SAVEPOINT a", "RELEASE a",
               "WITH x AS (SELECT 1) SELECT * FROM x", "EXPLAIN SELECT 1"):
         assert not d._is_write(s), s
-    assert d._TARGET.match('INSERT INTO "mfg_tasks" (a) VALUES (1)').group(1) == "mfg_tasks"
+    assert d._TARGET.match('INSERT INTO "assets" (a) VALUES (1)').group(1) == "assets"
     assert d._TARGET.match("INSERT OR REPLACE INTO market_prices VALUES (1)").group(1) == "market_prices"
-    assert d._TARGET.match("DELETE FROM mfg_tasks WHERE id = 1").group(1) == "mfg_tasks"
+    assert d._TARGET.match("DELETE FROM assets WHERE id = 1").group(1) == "assets"
