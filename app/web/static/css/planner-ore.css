@@ -87,17 +87,15 @@
 .ore-hud .pl-start .ore-find { flex: 1; min-width: 9rem; }
 
 /* Job sheet */
-.ore-hud .pl-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(42rem, 1fr)); gap: .8rem; }
 /* The job sheet: what to install is the wide column and is never cut; the rest are narrow and fixed. */
 .ore-hud .pl-sheet-t { table-layout: fixed; width: 100%; }
 .ore-hud .pl-sheet-t th:nth-child(1) { width: 2.8rem; }
 .ore-hud .pl-sheet-t th:nth-child(3) { width: 4.4rem; }
 .ore-hud .pl-sheet-t th:nth-child(4) { width: 24%; }
-.ore-hud .pl-sheet-t th:nth-child(5), .ore-hud .pl-sheet-t th:nth-child(6) { width: 5.8rem; }
+.ore-hud .pl-sheet-t th:nth-child(5) { width: 5.8rem; }
+.ore-hud .pl-sheet-t th:nth-child(6) { width: 8.2rem; }
 .ore-hud .pl-sheet-t td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .pl-sheet-t td:nth-child(2) { white-space: normal; overflow: visible; color: var(--bone); }
-.ore-hud .pl-person { padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
-.ore-hud .pl-person .ore-chip { margin: .5rem 0 0; }
 
 /* Reaction / window / finder tables */
 .ore-hud .pl-form .ore-f { min-width: 7rem; }

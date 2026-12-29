@@ -4,6 +4,7 @@
 {% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
 {% from "partials/build/track.html" import track %}
 {% from "partials/planner_nav.html" import planner_nav %}
+{% from "partials/build/stock_use.html" import stock_button, stock_dialog with context %}
 {% block title %}Build · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/plan-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% import "partials/ingame.html" as ig %}
@@ -13,7 +14,8 @@
 <header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
   <span class="ore-r">
     {{ planner_nav('workspace') }}
-    <a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a></span></header>
+    {% if res is defined and res %}{{ stock_button() }}{% endif %}<a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a></span></header>
+{% if res is defined and res %}{{ stock_dialog() }}{% endif %}
 
 {% if not sde.blueprints %}
 <div class="ore-panel"><span class="ore-empty">Blueprint data missing</span> <a class="ore-chip" href="/industry/build/settings">Settings</a></div>
@@ -61,25 +63,8 @@
 
 {% if step == 'plan' %}
   {% include "partials/build/plan_list.html" %}
-    {% include "partials/build/plan_stock.html" %}
   {% include "partials/build/plan_tree.html" %}
   {% include "partials/build/where.html" %}
-  {% if buy_list or data.buy %}
-  <section class="ore-panel" id="bw-often">
-    {% set listed = buy_list | map(attribute='type_id') | list %}{% set by_hand = data.buy | reject('in', listed) | select('in', res.all_ids) | list %}
-    <div class="pl-th"><h2>Often bought</h2><i class="hv-pill">{{ (buy_list | selectattr('buy') | list | length) + (by_hand | length) }} bought</i>
-      <form method="post" action="/industry/manufacturing/buy-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ buy_list | map(attribute='type_id') | join(',') }}">
-        {% if buy_list | rejectattr('buy') | list %}<button class="ore-chip" name="buy" value="1">Buy all</button>{% endif %}
-        {% if buy_list | selectattr('buy') | list %}<button class="ore-chip" name="buy" value="0">Build all</button>{% endif %}
-        {% if data.buy %}<button class="ore-chip dim" name="clear" value="1" {{ tc('Clear buys', [['Switched to buy by hand', data.buy | length, 'parts'], ['After', 'every part is built', 'again']]) }}>Clear buys</button>{% endif %}</form></div>
-    <div class="bw-often">{% for it in buy_list %}
-      <form method="post" action="/industry/manufacturing/step/{{ it.type_id }}" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="buy" value="{{ '0' if it.buy else '1' }}">
-        <button class="ore-chip" aria-pressed="{{ 'true' if it.buy else 'false' }}" {{ tc(it.name, [[it.why, '', ''], ['Now', 'Bought' if it.buy else 'Built', 'click to switch']]) }}>{{ ic(it.type_id) }} {{ it.name }}</button></form>{% endfor %}
-      {% for t in by_hand %}
-      <form method="post" action="/industry/manufacturing/step/{{ t }}" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="buy" value="0">
-        <button class="ore-chip" aria-pressed="true" {{ tc(res.names.get(t, t), [['Switched to buy', 'by hand', ''], ['Now', 'Bought', 'click to build it']]) }}>{{ ic(t) }} {{ res.names.get(t, t) }}</button></form>{% endfor %}</div>
-  </section>
-  {% endif %}
   {% set cheaper = (advice or []) | selectattr('saves', 'gt', 0.5) | list %}
   {% if advice %}
   <section class="ore-panel" id="bw-advice">
@@ -275,35 +260,7 @@
     {% include "partials/build/start_form.html" %}
   </section>
   {% include "partials/build/waves.html" %}
-  {% include "partials/build/sheet.html" %}
-  {% if who_groups %}
-  <section class="ore-panel" id="bw-who">
-    <div class="pl-th"><h2>Who builds</h2><i class="hv-pill">{{ (data.assign or {}) | length }} picked by hand</i></div>
-    <div class="pl-gate">{% for g in who_groups %}
-      <details class="pl-gx bw-who"><summary><i class="hv-pill">{{ g.n - g.n_buy }} item{{ 's' if g.n - g.n_buy != 1 }}</i><span class="pl-gx-s">{{ g.name }}</span><small class="bw-task-m">{{ '{:,}'.format(g.runs) }} runs · {{ g.njobs }} job{{ 's' if g.njobs != 1 }}</small></summary>
-        <div class="bw-often">{% for o in g.who %}
-          <form method="post" action="/industry/manufacturing/assign-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ o.ids | join(',') }}"><input type="hidden" name="character_id" value="{{ o.id }}">
-            <button class="ore-chip" {{ tc(o.name, [['Can build', o.ids | length ~ ' of ' ~ g.ids | length, 'in this group'], ['Kept', 'for later builds', '']]) }}><img class="bw-av" src="/img/characters/{{ o.id }}/portrait?size=64" width="18" height="18" alt=""> {{ o.name }} <small>{{ o.ids | length }}/{{ g.ids | length }}</small></button></form>{% endfor %}
-          <form method="post" action="/industry/manufacturing/assign-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g.ids | join(',') }}"><input type="hidden" name="character_id" value="">
-            <button class="ore-chip dim">Automatic</button></form></div>
-      </details>{% endfor %}</div>
-  </section>
-  {% endif %}
-  {% if people %}
-  <section class="ore-panel" id="bw-people">
-    <div class="pl-th"><h2>Characters</h2>{% if left_out %}<i class="hv-pill hv-pill-front">{{ left_out | length }} left out</i>{% endif %}<a class="ore-chip" href="/industry/slots">Slots</a></div>
-    <div class="bw-chars">{% for c in people %}{% set out = c.id in left_out %}{% set k = c.card %}
-      <div class="bw-char {{ 'is-out' if out }}" {{ tc(c.name, ([['Jobs in this build', k.jobs, ''], ['Last job ends', (k.busy_until | duration) if k.busy_until else '—', 'after the start']] if k else [['Jobs in this build', 0, 'left out' if out else 'not needed']]) + ([['Implants', k.implants | join(', '), '']] if k and k.implants else [])) }}>
-        <img class="bw-av" src="/img/characters/{{ c.id }}/portrait?size=64" width="34" height="34" alt="">
-        <div class="bw-char-n"><b>{{ c.name }}</b><small>{{ (k.jobs ~ ' job' ~ ('s' if k.jobs != 1 else '')) if k else ('Left out' if out else 'No jobs') }} · {{ c.free }} free</small></div>
-        <div class="bw-dots">{% if k %}{% for d in k.dots %}<span><em>{{ d.label }}</em>{% for kind in d.kinds %}<i class="bw-dot is-{{ kind }}"></i>{% endfor %}</span>{% endfor %}
-          {% else %}{% for cat, lab in (('manufacturing', 'Manufacturing'), ('reactions', 'Reactions')) %}{% set u = c.slots.get(cat) %}{% if u %}<span><em>{{ lab }}</em>{% for i in range(u[1]) %}<i class="bw-dot is-{{ 'busy' if i < u[0] else 'free' }}"></i>{% endfor %}</span>{% endif %}{% endfor %}{% endif %}</div>
-        <form method="post" action="/industry/manufacturing/slots" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.id }}"><input type="hidden" name="on" value="{{ '1' if out else '' }}">
-          <button class="ore-chip {{ '' if out else 'dim' }}">{{ 'Bring back' if out else 'Leave out' }}</button></form>
-      </div>{% endfor %}</div>
-    <div class="bw-legend"><span><i class="bw-dot is-used"></i>This build</span><span><i class="bw-dot is-busy"></i>Busy now</span><span><i class="bw-dot is-kept"></i>Kept free</span><span><i class="bw-dot is-free"></i>Free</span></div>
-  </section>
-  {% endif %}
+  {% include "partials/build/crew.html" %}
 {% elif step == 'sell' %}
   <div class="pl-cols">
   {% include "partials/build/money.html" %}

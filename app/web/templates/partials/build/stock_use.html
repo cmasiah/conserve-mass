@@ -1,0 +1,55 @@
+{% from "partials/tipcard.html" import tc %}
+{#- What the build counts as already yours: one button in the page's header (it says how much
+    is counted), and the pop-up behind it. Watched places count unless switched off; a pasted
+    list counts on top of them, or alone. Reads the page's own values: import "with context". -#}
+{% macro stock_state() -%}
+{%- set sc = stock_choice -%}
+{%- set n_on = stockpiles | rejectattr('id', 'in', sc.off) | list | length -%}
+{%- set jobs_on = data.get('use_jobs', True) -%}
+{%- set pasted = (sc.manual or '').strip().splitlines() | select | list | length -%}
+{%- set full = sc.mode == 'watched' and stockpiles and n_on == stockpiles | length and jobs_on -%}
+{{ caller(sc, n_on, jobs_on, pasted, full) }}
+{%- endmacro %}
+
+{% macro stock_button() -%}
+{% call(sc, n_on, jobs_on, pasted, full) stock_state() %}
+<button type="button" class="ore-chip {{ 'dim' if full else 'bw-stockb-off' }}" id="bw-stockb" data-open-dialog="bw-stockuse-dlg"
+  {{ tc('Stockpiles', [['Counted', {'watched': 'Watched places', 'pasted': 'Pasted list only', 'none': 'Nothing'}[sc.mode], '']]
+        + ([['Places', n_on ~ ' of ' ~ (stockpiles | length), '']] if sc.mode == 'watched' else [])
+        + ([['Pasted list', pasted ~ ' line' ~ ('s' if pasted != 1 else ''), '']] if pasted and sc.mode != 'none' else [])
+        + [['Running jobs', 'Counted' if jobs_on else 'Left out', '']]
+        + ([['Jobs elsewhere', res.jobs_elsewhere, 'not counted']] if res.jobs_elsewhere else [])
+        + ([['Not read', res.manual_bad | length, 'pasted lines']] if res.manual_bad else [])) }}>Stockpiles <i>{% if sc.mode == 'none' %}off{% elif sc.mode == 'pasted' %}pasted only{% elif not stockpiles %}none watched{% else %}{{ n_on }}/{{ stockpiles | length }}{% endif %}{% if not jobs_on %} · no jobs{% endif %}</i></button>
+{% endcall %}
+{%- endmacro %}
+
+{% macro stock_dialog() -%}
+{% call(sc, n_on, jobs_on, pasted, full) stock_state() %}
+<dialog id="bw-stockuse-dlg" class="ore-hud ore-pop-dlg bw-dlg">
+  <form method="post" action="/industry/manufacturing/stock" class="ore-pop" data-post>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="ore-pop-h"><h3>Stockpiles</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
+      <span class="ore-sub">Counted for this build</span></div>
+    <div class="bw-su">
+      <span class="bw-su-l">Count</span>
+      <div class="bw-su-v">{% for v, label in [('watched', 'Watched places'), ('pasted', 'Pasted list only'), ('none', 'Nothing')] %}
+        <label class="ore-check"><input type="radio" name="stock_mode" value="{{ v }}" {{ 'checked' if sc.mode == v }}> {{ label }}</label>{% endfor %}</div>
+      {% if stockpiles %}
+      <span class="bw-su-l">Places <i class="hv-pill {{ 'hv-pill-ok' if n_on == stockpiles | length else 'hv-pill-front' }}">{{ n_on }} of {{ stockpiles | length }}</i></span>
+      <div class="bw-su-v bw-su-places"><input type="hidden" name="places" value="{{ stockpiles | map(attribute='id') | join(',') }}">
+        {% for w in stockpiles %}{% set units = (res.stock_places or {}).get(w.id, 0) %}
+        <label class="ore-check"><input type="checkbox" name="place" value="{{ w.id }}" {{ 'checked' if w.id not in sc.off }}> <span>{{ w.label or ('Watched ' ~ w.kind ~ ' ' ~ w.target_id) }}</span><small class="num dim">{{ '{:,}'.format(units) }} units</small></label>{% endfor %}</div>
+      {% endif %}
+      <span class="bw-su-l">Running jobs</span>
+      <div class="bw-su-v"><input type="hidden" name="use_jobs" value="0">
+        <label class="ore-check"><input type="checkbox" name="use_jobs" value="1" {{ 'checked' if jobs_on }}> Count what they will deliver</label>
+        {% if res.jobs_elsewhere %}<i class="hv-pill hv-pill-front">{{ res.jobs_elsewhere }} job{{ 's' if res.jobs_elsewhere != 1 }} outside your hubs · not counted</i>{% endif %}</div>
+      <span class="bw-su-l">Pasted list{% if pasted %} <i class="hv-pill">{{ pasted }} line{{ 's' if pasted != 1 }}</i>{% endif %}</span>
+      <div class="bw-su-v"><textarea name="stock_manual" class="pl-shop" rows="5" placeholder="Capital Armor Plates 20&#10;Tritanium 1,500,000" aria-label="Pasted stock, one item a line">{{ sc.manual }}</textarea>
+        {% if res.manual_bad %}<span class="bw-su-bad"><i class="hv-pill hv-pill-cap">{{ res.manual_bad | length }} not read</i> {{ res.manual_bad[:6] | join(' · ') }}{% if res.manual_bad | length > 6 %} · +{{ res.manual_bad | length - 6 }}{% endif %}</span>{% endif %}</div>
+    </div>
+    <div class="ore-pop-f"><button type="button" class="ore-chip dim" data-close-dialog>Cancel</button><button class="ore-preset small">Save</button></div>
+  </form>
+</dialog>
+{% endcall %}
+{%- endmacro %}

@@ -160,9 +160,7 @@ def _step_extras(db: Session, ctx: dict, step: str) -> None:
     if not res:
         return
     if step == "plan":
-        from app.web.routes.manufacturing.plan import _buy_list
         ctx["advice"] = mfg.build_or_buy(db, res, data)
-        ctx["buy_list"] = _buy_list(db, res, data, ctx.get("slots"), ctx["s"])     # nobody can build it, or usually bought
     if step == "blueprints":
         ctx["orchard_ask"] = orchard_ask(db)
     if step in ("plan", "blueprints"):   # the copies and invention to run first, and how long they take

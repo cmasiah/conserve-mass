@@ -20,7 +20,7 @@ from app.web.routes.manufacturing import page, planning, projects, rows, setting
 from app.web.routes.manufacturing._common import (  # noqa: F401 (used by tests)
     BASE, _float, _isk_amount, _mine, _units, bind_owner)
 from app.web.routes.manufacturing.plan import (  # noqa: F401
-    COMMON_BUY_SWITCHES, _build_order, _buy_list, _job_sheet, _plan_view, _prefer, scale_check)
+    _build_order, _job_sheet, _plan_view, _prefer, scale_check)
 
 router = APIRouter(dependencies=[Depends(require_user), Depends(bind_owner)])
 for _part in (page, rows, planning, projects, settings):

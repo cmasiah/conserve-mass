@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
 from app.web.routes.manufacturing._common import _back, _int, too_big
-from app.web.routes.manufacturing.plan import _count_buys
 
 router = APIRouter()
 
@@ -73,8 +72,6 @@ async def edit_step(request: Request, type_id: int, db: Session = Depends(get_db
         _set_source(db, data, type_id, str(form.get("source")))
     if "buy" in form:
         buy = set(data["buy"])
-        if form.get("buy") == "1" and type_id not in buy:
-            _count_buys(db, [type_id])
         (buy.add if form.get("buy") == "1" else buy.discard)(type_id)
         data["buy"] = sorted(buy)
     if str(form.get("price_at", "")) in supply.ITEM_CYCLE + ("auto",):
@@ -133,7 +130,6 @@ def _set_source(db: Session, data: dict, type_id: int, src: str) -> None:
                                 mfg.names(db, {type_id}).get(type_id, ""))
         buy = set(data["buy"])
         if not never and type_id not in buy:
-            _count_buys(db, [type_id])
             buy.add(type_id)
             data["buy"] = sorted(buy)
     mfg.save_settings(db, {"item_sources": srcs})
@@ -163,8 +159,6 @@ def _cycle(db: Session, data: dict, type_id: int, price_only: bool = False) -> N
     else:
         srcs[str(type_id)] = nxt
         if made and not never:
-            if type_id not in buy:
-                _count_buys(db, [type_id])
             buy.add(type_id)
     data["buy"] = sorted(buy)
     mfg.save_settings(db, {"item_sources": srcs})

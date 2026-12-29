@@ -1122,13 +1122,21 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     seeded.add(Character(character_id=9001, name="Slot Tester"))
     seeded.add(CharacterSkill(character_id=9001, skill_id=3380, trained_level=5, active_level=5))
     seeded.commit()
+    # Characters: a card for each one with jobs in this build (a click opens their jobs); the
+    # others are only in "Who builds", where anyone can be left out of this build or brought back.
     page = client.get("/industry/build/build").text
-    assert 'id="bw-people"' in page and "Slot Tester" in page and "Leave out</button>" in page and "left out" not in page
+    cards, who = page.split('id="bw-people"')[1].split("</section>")[0], page.split('id="bw-who-dlg"')[1].split("</dialog>")[0]
+    assert "Slot Tester" in who and 'data-open-dialog="bw-who-dlg"' in cards
+    assert cards.count('class="bw-char"') == page.count('<dialog id="bw-jobs-') <= who.count('name="character_id"')
+    assert 'aria-pressed="true">In</button>' in who and "Left out</button>" not in who and "1 left out" not in page
+    for pe in re.findall(r'data-open-dialog="bw-jobs-(\d+)"', cards):                  # every card has its jobs pop-up
+        assert f'<dialog id="bw-jobs-{pe}"' in page
+    assert re.findall(r'data-open-dialog="bw-jobs-(\d+)"', cards)
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": ""})
     page = client.get("/industry/build/build").text
-    assert "1 left out" in page and "Bring back</button>" in page
+    assert "1 left out" in page and 'aria-pressed="false">Left out</button>' in page
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": "1"})
-    assert "left out" not in client.get("/industry/build/build").text
+    assert "1 left out" not in client.get("/industry/build/build").text
     # Projects: save this build, see it on the overview, open it again.
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Two Naglfars"})
     over = client.get("/industry/build/plan").text
@@ -1198,10 +1206,11 @@ def test_the_steps_hold_the_choices_the_old_page_had(client, seeded, monkeypatch
     client.post("/industry/manufacturing/alchemy", data={"csrf": csrf, "type_id": GEL, "on": "0"})
     buy = client.get("/industry/build/buy").text
     assert "0 of 1 compressed" in buy and "0 of 1 unrefined" in buy and not res().gas[0]["use"] and not res().alchemy[0]["use"]
-    # Plan: a part switched to buy by hand shows under Often bought, with Clear buys.
+    # Plan: parts switched to buy by hand can all be built again from Build or buy (its hover names them).
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
     plan = client.get("/industry/build/plan").text
-    assert 'id="bw-often"' in plan and "Clear buys" in plan and 'action="/industry/manufacturing/buy-bulk"' in plan
+    assert 'id="bw-often"' not in plan and "Build all · 1 bought" in plan and 'action="/industry/manufacturing/buy-bulk"' in plan
+    assert re.search(r'Capital Armor Plates(&#34;|"), ?(&#34;|")Buy (→|\\u2192) Build', plan)          # the hover: what the click changes
     client.post("/industry/manufacturing/buy-bulk", data={"csrf": csrf, "clear": "1"})
     assert PART not in mfg.project_data(mfg.draft(seeded)).get("buy", []) or not res().plan.buy.get(PART)
     # Build: characters are tiles with a dot per slot; a group of jobs can go to one of them.
@@ -1560,3 +1569,28 @@ def test_the_tile_menus_fly_out_does_not_share_a_class_with_the_trees_boxes():
     assert "pn-flyout" in js and "box.className = 'pn-sub'" in js
     for rule in re.findall(r"([^{}]*\.pn-sub\b[^{}]*)\{([^}]*)\}", css):
         assert ".pn-fly" not in rule[0] and "display: none" not in rule[1].replace("display:none", "display: none"), rule[0]
+
+
+def test_the_tree_starts_clean_on_a_view_swap_and_puts_panels_under_their_own_tile():
+    """An open panel used to be placed while its column still spanned the page, so in
+    Everything together it landed under the last tile of the column, far from its own; and
+    what was opened in one view stayed open in the other. Panels now wait until the tree is
+    laid out, a view swap closes them all, and a panel closes from its own header."""
+    js = Path("app/web/static/plan.js").read_text()
+    assert "waiting.push([host, el, f" in js and "function settle()" in js and "settle();" in js
+    assert js.count("st.open.clear()") == 2                 # swapping views, and picking a product among the others
+    assert "data-close" in js and "'--at'" in js            # Close on the panel; the notch under its tile
+    css = Path("app/web/static/css/plan-ore.css").read_text()
+    assert ".pn-sub-b::before" in css and ".pn-row:has(> .pn-tile.is-open)" in css
+    # one at a time: the picked product is lit, the others lose the amber band and the back light
+    assert ".pn-strip .pn-tile.is-picked" in css and "border-top-color: #5b6272" in css
+
+
+def test_waves_list_the_job_then_how_its_runs_are_cut_into_jobs(client, seeded, monkeypatch):
+    """Job, Jobs, Item, Runs, Makes (then where and how long): a box a job with its runs, and
+    no fee column (fees are on Sell)."""
+    _naglfar_x2(client, seeded, monkeypatch)
+    waves = client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Job", "Jobs", "Item", "Runs", "Makes", "Where", "Time"]
+    assert '<b class="num">2</b><i class="pl-job">1</i><i class="pl-job">1</i>' in waves        # two hull copies: two jobs of one run
+    assert "Fee" not in waves

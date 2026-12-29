@@ -109,10 +109,11 @@ def _waves(res: mfg.Result, order: list[list[dict]], slots=None) -> list[dict]:
                 takes = [[res.names.get(m, str(m)), f"{q:,}", ""] for m, q in sorted(
                     calc.job_materials(st.recipe.materials, [big], st.modifier).items(),
                     key=lambda kv: -kv[1] * res.price.get(kv[0], 0))[:8]]
-            jobs_text = " + ".join(f"{sum(1 for st in sts for r in st.jobs if r == size)}×{size:,}" for size in sizes)
-            rows.append({**it, "sizes": jobs_text, "takes": takes, "big": sizes[0] if sizes else 0,
+            # how the runs are cut into jobs: [[jobs, runs each], ...], the biggest first
+            split = [[sum(1 for st in sts for r in st.jobs if r == size), size] for size in sizes]
+            rows.append({**it, "split": split, "takes": takes, "big": sizes[0] if sizes else 0,
                          "made": sum(st.runs * st.recipe.units_per_run for st in sts),
-                         "fee": sum(st.fee.total for st in sts if st.fee)})
+                         "fee": sum(st.fee.total for st in sts if st.fee)})        # (for what a wave ties up, on Sell)
         out.append({"n": n, "rows": rows, "seconds": seconds,
                     "jobs": sum(r["jobs"] for r in rows)})
     return out

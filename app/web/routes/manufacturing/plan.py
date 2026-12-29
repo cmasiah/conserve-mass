@@ -228,40 +228,6 @@ def _job_sheet(res: mfg.Result, sp) -> dict:
             "unassigned": list(sp.unassigned) if sp else [], "waiting": waiting}
 
 
-COMMON_BUY_SWITCHES = 3        # switched to buy by hand this often = "you usually buy this"
-
-
-def _buy_list(db: Session, res: mfg.Result, data: dict, sp, s: dict) -> list[dict]:
-    """The Buy list: made parts in the build that no character can build, plus the ones you
-    keep switching to buy by hand. [{type_id, name, buy, why}] by name."""
-    buy = set(data["buy"])
-    rec = mfg.recipes(db)
-    tops = {st.type_id for st in res.plan.steps if st.row is not None}
-    ids = ({st.type_id for st in res.before.steps} | (buy & set(res.all_ids))) - tops
-    counts = s.get("buy_counts") or {}
-    nobody = sp.nobody if sp is not None else set()
-    out = []
-    for t in ids:
-        if t not in rec:
-            continue
-        if t in nobody:
-            why = "No character can build it"
-        elif int(counts.get(str(t)) or 0) >= COMMON_BUY_SWITCHES:
-            why = f"You usually buy it (switched {int(counts[str(t)])}×)"
-        else:
-            continue
-        out.append({"type_id": t, "name": res.names.get(t, str(t)), "buy": t in buy, "why": why})
-    return sorted(out, key=lambda x: (x["why"][:2] != "No", x["name"]))
-
-
-def _count_buys(db: Session, ids) -> None:
-    """Remember that these items were switched to buy by hand."""
-    counts = dict(mfg.settings(db).get("buy_counts") or {})
-    for t in ids:
-        counts[str(t)] = int(counts.get(str(t)) or 0) + 1
-    mfg.save_settings(db, {"buy_counts": counts})
-
-
 def scale_check(db: Session, data: dict) -> dict:
     """Cost the build as entered and with every quantity doubled, item by item: where does
     two cost less than twice one? Bought materials at their price, made items by their job

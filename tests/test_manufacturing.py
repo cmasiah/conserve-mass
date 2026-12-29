@@ -499,11 +499,13 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     assert res.stock_used == pytest.approx(3 * res.price[PART] + res.plan.from_stock[TRIT] * 4.5)
     page = _steps(client)
     assert "AC2E-3 build hangar" in page and "before stock" in page
-    # Stockpile usage as buttons; running jobs as a toggle (on); the plates are a Build
-    # row: 3 in stock + 2 in production of what's needed, the rest to build.
-    assert "Watched stockpiles" in page
-    assert "Manual input" in page
-    assert "build " in page
+    # Stockpiles: a button in the page's header says how much is counted; its pop-up has the
+    # places (with what each holds), the running-jobs switch and the pasted list.
+    plan = client.get("/industry/build/plan").text
+    assert 'id="bw-stockb"' in plan and "Stockpiles <i>1/1</i>" in plan
+    pop = plan.split('id="bw-stockuse-dlg"')[1].split("</dialog>")[0]
+    assert "AC2E-3 build hangar" in pop and "1,003 units" in pop and 'name="stock_manual"' in pop
+    assert 'name="use_jobs" value="1" checked' in pop and 'value="watched" checked' in pop
     # The Product Tree: the plates read 3 in stock and +2 building, never ticked off while jobs run;
     # the hull at the top fills as its parts are sourced and built.
     # Blueprints still short, copied for the Orchard's Bulk request: name, tab, runs missing.
@@ -526,7 +528,9 @@ def test_stockpile_and_running_jobs_cover_part_of_the_build(client, seeded, monk
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert res.plan.from_stock == {PART: 7} and res.manual_bad == ["Not A Thing"]
-    page = _steps(client)
+    plan = client.get("/industry/build/plan").text
+    pop = plan.split('id="bw-stockuse-dlg"')[1].split("</dialog>")[0]
+    assert "Stockpiles <i>pasted only" in plan and "1 not read" in pop and "Not A Thing" in pop and "Capital Armor Plates\t7" in pop
     client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "none"})
     seeded.expire_all()
     assert not mfg.compute(seeded, mfg.project_data(mfg.draft(seeded))).plan.from_stock
@@ -1427,28 +1431,6 @@ def test_profit_and_job_length_are_each_worked_out_in_one_place(client, seeded, 
     assert sorted(hits) == ["app/services/mfg_slots.py"]
 
 
-def test_buy_list_offers_parts_nobody_can_build_and_ones_you_keep_buying(client, seeded, monkeypatch):
-    from app.services import mfg
-    from app.web.routes.manufacturing import COMMON_BUY_SWITCHES, _buy_list
-    csrf = _naglfar_x2(client, seeded, monkeypatch)
-    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
-
-    def listed(nobody=()):
-        seeded.expire_all()
-        data = mfg.project_data(mfg.draft(seeded))
-        res = mfg.compute(seeded, data)
-        sp = type("SP", (), {"nobody": set(nobody)})()
-        return {it["type_id"]: it for it in _buy_list(seeded, res, data, sp, mfg.settings(seeded))}
-
-    assert PART not in listed()
-    assert "No character can build it" in listed({PART})[PART]["why"]
-    for _ in range(COMMON_BUY_SWITCHES):                     # buy it, build it, buy it...
-        client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "1"})
-        client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "buy": "0"})
-    assert "usually buy" in listed()[PART]["why"]
-    assert HULL not in listed({HULL})                        # the products themselves never appear
-
-
 def test_items_are_grouped_foldable_and_assignable_by_group(client, seeded, monkeypatch):
     from pathlib import Path
     csrf = _naglfar_x2(client, seeded, monkeypatch)
@@ -1869,8 +1851,8 @@ def test_job_sheet_lists_every_job_per_character_and_follows_the_split(client, s
     split = reacts(two)
     assert sum(l["runs"] for l in split) == sum(l["runs"] for l in reacts(one))
     assert all(l["where"] for l in two["people"][0]["jobs"]) and all(l["of"] >= 1 for l in split)
-    page = _steps(client)
-    assert "Job sheet" in page
+    page = client.get("/industry/build/build").text                  # each character's jobs open from their card
+    assert f'data-open-dialog="bw-jobs-{two["people"][0]["id"]}"' in page and f'<dialog id="bw-jobs-{two["people"][0]["id"]}"' in page
 
 
 def test_a_mistyped_sell_price_can_be_undone_or_purged(client, seeded, monkeypatch):
