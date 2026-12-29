@@ -279,6 +279,7 @@
       </table>{% endif %}
     </div>
     {% endif %}
+    {% for m in multi %}<span class="hv-err">Contract #{{ m.contract_id }} carries several codes ({{ m.codes | join(', ') }}): its price is split, its items are not counted as returned</span>{% endfor %}
     {% if shared %}
     <h3 class="hv-h3">Paid together with another job</h3>
     <table class="ore-t" data-nosort>
