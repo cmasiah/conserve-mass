@@ -163,7 +163,7 @@ def job_page(request: Request, job_id: int, db: Session = Depends(get_db, scope=
                   pickups=hauls.pickups(db, job), ledger=ledger, others=others, partner=hauls.partner(db, job),
                   rp=_reprocess_view(db, job), dest_why=bulk_svc.destination_why(db, job),
                   hubs=_dest_choices(db, job), now=utcnow(), STAGES=hauls.STAGES,
-                  suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job),
+                  suggestions=hauls.suggestions(db, job), multi=hauls.multi_code(db, job), shared=hauls.shares_of(db, job),
                   extras=[ln for ln in ledger if ln["extra"]],
                   chk=hauls.verify(db, job, ledger) if job.returns else None, VERDICTS=hauls.VERDICTS,
                   short=[ln for ln in ledger if ln["received"] and ln["returned"] < ln["received"]],
@@ -456,11 +456,18 @@ def _cid(text: str) -> int:
 
 
 @router.post("/hauls/{job_id}/returns/link")
-def return_link(request: Request, job_id: int, csrf: str = Form(""), contract: str = Form(""),
+def return_link(request: Request, job_id: int, csrf: str = Form(""), contract: str = Form(""), share: str = Form(""),
                 db: Session = Depends(get_db, scope="function")):
-    """Link a contract the corp issued as a return of this job (by hand)."""
+    """Link a contract the corp issued as a return of this job (by hand). With `share`, the
+    contract stays the other job's return and pays for this job too: its price is split."""
     require_csrf(request, csrf)
     job = _job(db, job_id)
+    if share:
+        sh = hauls.share_return(db, job, _cid(contract))
+        db.commit()
+        flash(request, f"Contract #{sh.contract_id} now pays for this job too." if sh
+              else "That contract is no other job's return: link it by number instead.", "info" if sh else "error")
+        return _back(f"/contracts/bulk/{job.id}#returns")
     ret = hauls.link_return(db, job, _cid(contract))
     db.commit()
     flash(request, f"Contract #{ret.contract_id} linked as a return"

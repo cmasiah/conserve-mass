@@ -2,7 +2,7 @@ from app.models.core import (  # noqa: F401
     Account, Character, Corporation, EntityName, EsiToken, Location, Notification, Setting, SyncState,
 )
 from app.models.couriers import (  # noqa: F401
-    BulkCost, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, Contract, ContractEvent, ContractItem, Customer,
+    BulkCost, BulkJob, BulkPickup, BulkReturn, BulkReturnItem, BulkReturnShare, Contract, ContractEvent, ContractItem, Customer,
 )
 from app.models.industry import (  # noqa: F401
     Asset, AssetNode, AssetWatch, Blueprint, BuildBuy, BuildSale, CharacterSkill, GameNotification, IndustryJob, JobHistory,

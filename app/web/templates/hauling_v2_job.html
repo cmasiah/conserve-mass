@@ -279,7 +279,17 @@
       </table>{% endif %}
     </div>
     {% endif %}
-    {% for m in multi %}<span class="hv-err">Contract #{{ m.contract_id }} carries several codes ({{ m.codes | join(', ') }}), so it isn't linked</span>{% endfor %}
+    {% if shared %}
+    <h3 class="hv-h3">Paid together with another job</h3>
+    <table class="ore-t" data-nosort>
+      <thead><tr><th>Contract</th><th>Status</th><th>With</th><th class="num">This job's part</th><th></th></tr></thead>
+      <tbody>{% for x in shared %}
+        <tr><td class="num">#{{ x.contract_id }}</td><td><i class="hv-pill">{{ (x.status or 'not seen yet') | replace('_', ' ') }}</i></td>
+          <td class="dim">{{ x.with | join(', ') or '—' }}</td><td class="num">{{ x.part | isk if x.part else '—' }}</td>
+          <td>{% if not x.mine %}<form method="post" action="/hauls/{{ job.id }}/returns/{{ x.contract_id }}/unlink"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="hv-pill hv-pill-btn">Not this job</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
     {% if suggestions %}
     <h3 class="hv-h3">Possible returns</h3>
     <table class="ore-t" data-nosort>
@@ -293,7 +303,8 @@
     <form method="post" action="/hauls/{{ job.id }}/returns/link" class="hv-row">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label class="ore-f"><span>Contract number</span><input name="contract" inputmode="numeric" autocomplete="off"></label>
-      <button type="submit" class="ore-preset small">Link by number</button></form>
+      <button type="submit" class="ore-preset small">Link by number</button>
+      <button type="submit" name="share" value="1" class="ore-chip">Pays for this job too</button></form>
   </section>
 
   {% if trips %}
