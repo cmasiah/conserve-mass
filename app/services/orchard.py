@@ -784,6 +784,21 @@ def set_reminded(db: Session, character_id: int, now=None) -> None:
     cherry._put(db, REMINDED_KEY, seen)
 
 
+# The hulls the reminder's picture is drawn from: the common T1 capitals, supercarriers and titans.
+REMINDER_HULLS = ("Archon", "Thanatos", "Chimera", "Nidhoggur", "Revelation", "Moros", "Phoenix", "Naglfar",
+                  "Apostle", "Ninazu", "Minokawa", "Lif", "Aeon", "Nyx", "Wyvern", "Hel",
+                  "Avatar", "Erebus", "Leviathan", "Ragnarok")
+
+
+def reminder_hulls(db: Session) -> list[dict]:
+    """[{id, name}]: the blueprint type of each reminder hull the game data knows, for its
+    original and copy pictures (the page picks among them at random)."""
+    from app.models.manufacturing import SdeType
+    want = {f"{h} Blueprint": h for h in REMINDER_HULLS}
+    got = {t.name: t.type_id for t in db.scalars(select(SdeType).where(SdeType.name.in_(list(want))))}
+    return [{"id": got[n], "name": h} for n, h in want.items() if n in got]
+
+
 COPIER_DAYS = (30, 90, 0)              # the periods the Copiers view offers; 0 = everything kept
 
 

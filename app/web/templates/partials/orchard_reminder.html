@@ -2,31 +2,22 @@
     the button (static/orchard/reminder.js posts that; nothing else closes it). The button is
     greyed out for the first seconds, so it is read before it is clicked. -#}
 <dialog class="or-dlg or-rem" id="or-reminder" data-csrf="{{ csrf }}" aria-labelledby="or-rem-h">
-  <div class="or-rem-art" aria-hidden="true">
-    <svg viewBox="0 0 360 150" role="presentation">
-      <defs>
-        <linearGradient id="or-rem-beam" x1="0" x2="1"><stop offset="0" stop-color="#6fb4be" stop-opacity="0"/><stop offset=".5" stop-color="#6fb4be" stop-opacity=".9"/><stop offset="1" stop-color="#6fb4be" stop-opacity="0"/></linearGradient>
-        <clipPath id="or-rem-clip"><rect x="46" y="27" width="92" height="96"/></clipPath>
-      </defs>
-      <g class="or-rem-rings"><circle cx="92" cy="75" r="56"/><circle cx="92" cy="75" r="56"/></g>
-      {#- the original -#}
-      <g class="or-rem-bpo">
-        <rect x="46" y="27" width="92" height="96" rx="2"/>
-        <path class="or-rem-grid" d="M46 51h92M46 75h92M46 99h92M69 27v96M92 27v96M115 27v96"/>
-        <path class="or-rem-ship" d="M92 44l16 34-16 22-16-22z M76 78h32"/>
-        <rect class="or-rem-scan" x="30" y="27" width="34" height="96" fill="url(#or-rem-beam)" clip-path="url(#or-rem-clip)"/>
-        <text x="92" y="139">BPO</text>
-      </g>
-      <path class="or-rem-flow" d="M150 75h44"/>
-      {#- the copies it turns out -#}
-      {% for n in range(4) %}<g class="or-rem-copy or-rem-c{{ n }}">
-        <rect x="206" y="42" width="62" height="66" rx="2"/>
-        <path class="or-rem-grid" d="M206 64h62M206 86h62M226 42v66M247 42v66"/>
-        <path class="or-rem-ship" d="M237 54l11 23-11 15-11-15z"/>
-      </g>{% endfor %}
-      <text class="or-rem-bpc" x="262" y="139">BPC</text>
-    </svg>
+  {#- An original turning out copies: the game's own blueprint pictures (deep blue original,
+      lighter copy) of one capital hull, picked at random each time and changed every few
+      copies (reminder.js). -#}
+  {% if remind_hulls %}
+  <div class="or-rem-art" id="or-rem-art" aria-hidden="true" data-hulls="{{ remind_hulls | tojson | forceescape }}">
+    <div class="or-rem-side or-rem-o">
+      <div class="or-rem-card"><i class="or-rem-ring"></i><i class="or-rem-ring"></i><img id="or-rem-bpo" alt="" width="96" height="96" decoding="async"><i class="or-rem-scan"></i></div>
+      <b>Original</b><em id="or-rem-name"></em>
+    </div>
+    <i class="or-rem-flow"></i>
+    <div class="or-rem-side or-rem-c">
+      <div class="or-rem-stack" id="or-rem-stack"></div>
+      <b>Copy</b><em>×<span id="or-rem-count">0</span></em>
+    </div>
   </div>
+  {% endif %}
   <span class="or-rem-kick">Monthly reminder · BPC copying program</span>
   <h2 id="or-rem-h">We need your help</h2>
   <p class="or-rem-lead">Every copy you request here is copied from our BPO library by corp mates.<b>If you have free copy slots, put them to work.</b></p>
