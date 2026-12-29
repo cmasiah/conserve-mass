@@ -205,7 +205,8 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
     stock = svc.can(db, m, "stock")
     imgcache.prewarm([("types", it["icon"], it["variant"]) for it in items])
     toured = svc.toured(db, m.character_id)
-    remind = toured and svc.reminder_due(db, m.character_id)                  # never on top of the first-visit tour
+    # never on top of the first-visit tour; ?remind=1 shows it again whenever (to look at it)
+    remind = request.query_params.get("remind") == "1" or (toured and svc.reminder_due(db, m.character_id))
     hulls = svc.reminder_hulls(db) if remind else []
     imgcache.prewarm([("types", h["id"], v) for h in hulls for v in ("bp", "bpc")], size=128)
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,

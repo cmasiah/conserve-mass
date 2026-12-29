@@ -718,6 +718,7 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     assert portal.post("/reminder/ack", json={"csrf": "bad"}).status_code == 403
     assert portal.post("/reminder/ack", json={"csrf": csrf}).json() == {"ok": True}
     assert 'id="or-reminder"' not in portal.get("/").text
+    assert 'id="or-reminder"' in portal.get("/?remind=1").text                  # to look at it again
     db.expire_all()
     now = datetime.now(timezone.utc)
     assert not orchard.reminder_due(db, 555, now)
