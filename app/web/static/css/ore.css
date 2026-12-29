@@ -91,7 +91,7 @@
 .ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
-.ore-hud .chip-dim, .ore-hud .ore-chip.dim { border-color: var(--line); color: var(--steel); }
+ .ore-hud .ore-chip.dim { border-color: var(--line); color: var(--steel); }
 
 /* A set of exclusive choices: one joined control with a small label, the chosen one filled. */
 .ore-hud .ore-seg { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); overflow: hidden; }

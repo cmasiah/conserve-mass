@@ -3,17 +3,12 @@
 .ore-hud .wl-kpis { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); }
 .ore-hud .ore-panel h2 { margin: 0 0 .7rem; font-size: 1rem; }
 .ore-hud .ore-panel + .ore-panel, .ore-hud .wl-cols + .ore-panel, .ore-hud .ore-panel + .wl-cols { margin-top: 1rem; }
-.ore-hud .wl-chart { width: 100%; height: auto; display: block; }
-.ore-hud .wl-chart .ln { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
-.ore-hud .wl-chart .ln.total { stroke: var(--bone); stroke-width: 2.4; }
-.ore-hud .wl-chart .ln.personal { stroke: var(--amber); }
-.ore-hud .wl-chart .ln.corp { stroke: var(--green); }
-.ore-hud .wl-chart .fill { fill: rgba(245, 158, 11, .06); stroke: none; }
+
 .ore-hud .wl-legend { display: flex; gap: 1.1rem; flex-wrap: wrap; margin-top: .5rem; color: var(--steel); font-size: .85rem; }
 .ore-hud .wl-legend i { display: inline-block; width: .8rem; height: .22rem; margin-right: .4rem; vertical-align: middle; }
 .ore-hud .wl-legend .k-total { background: var(--bone); } .ore-hud .wl-legend .k-personal { background: var(--amber); }
 .ore-hud .wl-legend .k-corp, .ore-hud .wl-legend .k-in { background: var(--green); } .ore-hud .wl-legend .k-out { background: var(--red); }
-.ore-hud .wl-axis { display: flex; justify-content: space-between; color: var(--steel); font-size: .8rem; margin-top: .3rem; }
+
 .ore-hud .wl-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; align-items: start; margin-top: 1rem; }
 @media (max-width: 1100px) { .ore-hud .wl-cols { grid-template-columns: 1fr; } }
 .ore-hud .wl-share { display: block; height: 5px; background: #20232a; min-width: 90px; }

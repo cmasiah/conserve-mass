@@ -1,48 +1,28 @@
 /* Hauling › Jump Planner (only loaded there) */
-.map-card { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; border-color: rgba(232,160,60,.4); }
-.map-card .meter { height: 6px; }
+
 .plan-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 12px 14px; margin-bottom: 14px; }
 .plan-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .plan-form label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 6px; }
 .plan-form input[name=frm], .plan-form input[name=to], .plan-form input[name=system] { width: 180px; }
-.pilot-stats { display: flex; gap: 14px; margin-left: auto; padding-bottom: 6px; color: var(--muted); }
-.pilot-stats strong { color: var(--text); }
+
 .route-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .route-sum .kpi { display: flex; flex-direction: column; padding: 12px 14px; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--radius); }
-.kpi-v { font-size: 22px; font-weight: 700; } .kpi-l { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.kpi-s { font-size: 12px; color: var(--muted); }
-.route-table td { vertical-align: middle; }
+
 .sec { font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 4px; }
 .sec.hs { color: #2fb3ff; } .sec.ls { color: #e8a33c; background: rgba(232,163,60,.1); } .sec.ns { color: #f0605a; background: rgba(240,96,90,.1); }
-.ly-bar { display: inline-block; width: 60px; height: 5px; border-radius: 3px; background: #2a3441; vertical-align: middle; margin-left: 8px; overflow: hidden; }
-.ly-bar > span { display: block; height: 100%; background: var(--accent-2); }
-.gate-row td { background: rgba(47,179,255,.05); }
+
 .lane { margin-bottom: 8px; }
 .lane .fold-head { gap: 8px; }
 .trip { border-top: 1px solid var(--line); padding: 8px 0; }
-.trip-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.trip-fill { width: 120px; height: 6px; }
-.trip-line { display: flex; justify-content: space-between; padding: 3px 0 3px 14px; color: var(--text); text-decoration: none; }
-.trip-line:hover { color: var(--accent-2); }
-.pilot-card { margin-bottom: 12px; }
-.pilot-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-.pilot-head img { border-radius: 50%; }
-.pilot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
-.pilot-card .sub { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin: 8px 0 4px; }
-.skill-line { display: flex; justify-content: space-between; padding: 2px 0; }
+
 .pips { display: inline-flex; gap: 2px; } .pips i { width: 9px; height: 9px; background: #2a3441; border-radius: 1px; }
 .pips i.on { background: #e8edf3; }
-.result-line { display: grid; grid-template-columns: 110px 130px auto; align-items: center; gap: 8px; padding: 3px 0; }
-.result-line input { text-align: right; padding: 3px 6px; }
-.pilot-actions { display: flex; align-items: center; margin-top: 10px; }
-.bonus-form { display: flex; flex-direction: column; gap: 4px; }
-.bonus-form .result-line { grid-template-columns: 320px 90px auto; }
-.bonus-form button { align-self: flex-start; margin-top: 8px; }
+
 .check { display: inline-flex; gap: 6px; align-items: center; }
 .bad-text { color: var(--bad); }
 .lane .fold-body { padding: 8px 14px 10px; }
-.pilot-actions .spacer { flex: 1; }
+
 /* Autocomplete: the shared css/system-ac.css; this only keeps the box and its list together. */
 .ac { position: relative; display: inline-block; }
 .ore-hud .hv-jp-form { position: relative; z-index: 5; overflow: visible; }
@@ -70,72 +50,26 @@
 @media (max-width: 1100px) { .ore-hud .hv-cols.hv-cols-jp { grid-template-columns: 1fr; } }
 button.busy { opacity: .75; cursor: progress; }
 /* Pilots: fit counts */
-.fit-counts { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0 22px; }
-.fit-counts input { width: 52px; padding: 2px 6px; text-align: right; margin-right: 6px; }
+
 .ok-text { color: var(--ok); }
 /* Bulk haul */
-.haul-grid { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.3fr); gap: 14px; margin-bottom: 14px; }
-@media (max-width: 1100px) { .haul-grid { grid-template-columns: 1fr; } }
-.haul-form .sub { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin: 2px 0 8px; }
-.haul-form textarea { width: 100%; min-height: 260px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-.haul-where { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
-.haul-where label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.haul-where label.check { flex-direction: row; padding-bottom: 6px; }
-.haul-jfs input[type=number] { width: 56px; text-align: right; }
-.haul-jfs .cap-ov { width: 120px; margin-top: 4px; text-align: right; }
-.haul-jfs td { vertical-align: top; padding: 6px 8px; }
-.haul-form button.primary { margin-top: 10px; }
+
 .load { margin-bottom: 10px; padding: 10px 14px; }
-.load-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.load-head .spacer { flex: 1; }
-.load-fill { width: 140px; height: 6px; }
-.load-items { margin-top: 6px; }
 
 /* Route: loaded / empty leg switch */
-.leg-pick { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.leg-pick label { display: flex; cursor: pointer; margin: 0; }
-.leg-pick input { position: absolute; opacity: 0; pointer-events: none; }
-.leg-pick span { padding: 7px 12px; font-size: 13px; color: var(--muted); white-space: nowrap; }
-.leg-pick input:checked + span { background: var(--panel-2); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
-.leg-pick input:focus-visible + span { outline: 2px solid var(--accent-2); outline-offset: -2px; }
 
 /* Pilots & ships: live location and the hangar picker */
-.live-loc { color: var(--text); }
-.live-loc.not-jf { color: #e9b48a; }
-.live-row { flex-basis: 100%; margin-top: -2px; }
-.hangar { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 6px; }
-.hull-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
-  padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.015);
-  transition: transform .12s, border-color .12s; }
-.hull-tile:hover { transform: translateY(-2px); border-color: var(--accent); }
-.hull-tile.cant img { filter: grayscale(1); opacity: .45; }
-.hull-tile img { border-radius: 6px; background: #0b0f14; }
-.hull-tile.auto { justify-content: center; cursor: pointer; }
-.hull-tile.auto input { display: none; }
-.hull-auto { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 6px;
-  background: #0b0f14; color: var(--accent); font-weight: 700; letter-spacing: .1em; font-size: 12px; }
-.hull-name { font-weight: 700; }
-.hull-own { display: flex; gap: 6px; align-items: flex-start; text-align: left; width: 100%;
-  border-top: 1px solid var(--line); padding-top: 4px; cursor: pointer; }
-.hull-own.flying { color: var(--ok); }
-.ok-text { color: var(--ok); }
-.hull-tile:has(input[name=ship]:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 
-.home-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; }
-.home-leg form { margin-left: auto; }
+.hangar { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 6px; }
+
+.ok-text { color: var(--ok); }
 
 /* Required fields: the empty one is outlined in red with a small note under it. */
-.plan-form .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; margin-top: -2px; }
-.plan-form label.is-missing .req-note { visibility: visible; }
+
 .plan-form label.is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }
-.oneoff-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
-.oneoff-fields label { display: flex; flex-direction: column; gap: 2px; }
-.oneoff-fields .req-note { visibility: hidden; color: var(--bad, #f85149); font-size: 11px; }
-.oneoff-fields .is-missing .req-note { visibility: visible; }
-.oneoff-fields .is-missing input { border-color: var(--bad, #f85149); box-shadow: 0 0 0 1px var(--bad, #f85149); }
 
 /* Pilot, From and To share one baseline: the "*Required" note floats under its box instead of making that label taller */
 .plan-form label.req-f { position: relative; }
-.plan-form .req-note { position: absolute; top: 100%; left: 0; margin: 2px 0 0; white-space: nowrap; }
+
 .plan-form select, .plan-form input[name=frm], .plan-form input[name=to] { box-sizing: border-box; height: 34px; }
 .plan-form .ac { display: block; }

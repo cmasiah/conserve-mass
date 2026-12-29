@@ -117,14 +117,8 @@
 .ore-hud .bw-whatif tr.is-now td:first-child { border-left: 2px solid var(--amber); }
 
 /* Overview: the task list. Kind, what, size and value, then Done / Clear. */
-.ore-hud .pl-g.bw-task { grid-template-columns: 6.2rem minmax(0, 1fr) auto auto; }
-.ore-hud .bw-task a { color: inherit; text-decoration: none; }
-.ore-hud .bw-task a:hover { color: var(--amber); }
-.ore-hud .pl-g .bw-task-t { display: flex; flex-direction: column; white-space: normal; overflow: visible; min-width: 0; }   /* a long title takes a second line */
-.ore-hud .bw-task small { color: var(--steel); font-size: .8rem; }
-.ore-hud .bw-task-m { color: var(--steel); font-variant-numeric: tabular-nums; font-size: .85rem; }
-.ore-hud .bw-task.is-done { opacity: .6; }
-.ore-hud .bw-task-done { margin-top: .5rem; }
+
+   /* a long title takes a second line */
 
 /* Two-way choices (raw / compressed, normal / unrefined) and chip rows. */
 .ore-hud .bw-seg { display: inline-flex; align-items: center; gap: .25rem; }
@@ -183,8 +177,6 @@
 .ore-hud .pl-start.is-on { margin-top: .6rem; }
 
 /* Tasks: a drawer on every step of the Build page */
-.ore-hud .bw-tasks > :not(summary) { margin-left: .9rem; margin-right: .9rem; }
-.ore-hud .bw-tasks > .pl-th { margin-top: .5rem; margin-bottom: 0; justify-content: flex-end; }
 
 /* Ask the Orchard: the pop-up that says who asks and where the copies go */
 .ore-hud.bw-ask { width: min(540px, 94vw); }

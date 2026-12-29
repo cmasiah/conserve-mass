@@ -73,40 +73,39 @@
 .ore-hud .dot.on { background: var(--green); } .ore-hud .dot.off { background: var(--amber); }
 .ore-hud .pill-s { display: inline-block; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 2px; font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .1em; }
 .ore-hud .pill-s.warn { border-color: var(--amber); }
-.ore-hud .pi-next { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .95rem; white-space: nowrap; }
+
 @media (max-width: 900px) { .ore-hud .pi-ex { grid-template-columns: 1fr 1fr; } }
 
 /* ---------------------------------------------------------------- Jobs, Slots, Market, Wallet: the older pages in the ORE look */
 .hud.ore { --hud-bg: #0b0c0e; --hud-glass: #131519; --hud-line: #272a30; --hud-cyan: #f59e0b; --hud-text: #e4e4e7; --hud-dim: #71717a;
   --panel: #131519; --panel-2: #17191e; --line: #272a30; --accent: #f59e0b; --accent-2: #f59e0b; --amber: #f59e0b; --steel: #71717a; --bone: #e4e4e7; --green: #10b981; --red: #ef4444;
   background: #0b0c0e; border: 1px solid #272a30; border-radius: 2px; padding: 1.2rem 1.4rem 2rem; }
-.hud.ore h1, .hud.ore h2, .hud.ore h3, .hud.ore th, .hud.ore .kpi-l, .hud.ore .hud-l, .hud.ore .tabs a, .hud.ore .pill, .hud.ore .hud-badge, .hud.ore .ore-preset {
+.hud.ore h1, .hud.ore h2, .hud.ore h3, .hud.ore th, .hud.ore .tabs a, .hud.ore .pill, .hud.ore .ore-preset {
   font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .hud.ore h1 { font-size: 1.9rem; font-weight: 700; }
 .hud.ore h2 { color: var(--steel); letter-spacing: .08em; font-size: 1rem; }
-.hud.ore .num, .hud.ore td, .hud.ore .kpi-v, .hud.ore .hud-v, .hud.ore .hud-sub, .hud.ore .hud-badge, .hud.ore .small {
+.hud.ore .num, .hud.ore td, .hud.ore .small {
   font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .hud.ore th { font-size: .78rem; color: var(--steel); }
-.hud.ore .pill, .hud.ore .hud-badge, .hud.ore .tabs a, .hud.ore .tab-box, .hud.ore .slot-filters > a, .hud.ore .hud-alert, .hud.ore .sync-fill, .hud.ore .meter, .hud.ore .meter > span,
-.hud.ore .kpi, .hud.ore .hud-kpi, .hud.ore .hud-card, .hud.ore .home-card, .hud.ore .tip-body, .hud.ore .wb .wb-tip, .hud.ore .panel-box { border-radius: 2px; }
-.hud.ore .kpi, .hud.ore .hud-kpi, .hud.ore .hud-card, .hud.ore .home-card, .hud.ore .panel-box { background: #131519; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; overflow: visible;
+.hud.ore .pill, .hud.ore .tabs a, .hud.ore .tab-box, .hud.ore .slot-filters > a, .hud.ore .sync-fill, .hud.ore .meter, .hud.ore .meter > span,
+.hud.ore .kpi, .hud.ore .home-card, .hud.ore .tip-body, .hud.ore .wb .wb-tip, .hud.ore .panel-box { border-radius: 2px; }
+.hud.ore .kpi, .hud.ore .home-card, .hud.ore .panel-box { background: #131519; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; overflow: visible;
   background-image: linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b),
     linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b), linear-gradient(#f59e0b, #f59e0b);
   background-repeat: no-repeat; background-size: 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px, 6px 1px, 1px 6px;
   background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right; }
-.hud.ore .kpi::before, .hud.ore .hud-kpi::before { display: none; }
-.hud.ore .kpi:hover, .hud.ore .hud-kpi:hover { transform: none; border-color: var(--amber); }
-.hud.ore .kpi-v, .hud.ore .hud-v { font-size: 2rem; font-weight: 700; }
-.hud.ore .kpi.amber .kpi-v, .hud.ore .hud-kpi.amber .hud-v { color: var(--amber); } .hud.ore .kpi.good .kpi-v, .hud.ore .hud-kpi.good .hud-v { color: var(--green); }
-.hud.ore .meter { background: #20232a; height: 5px; } .hud.ore .meter > span, .hud.ore .hud-meter > span, .hud.ore .kpi-m > span { background: var(--amber); box-shadow: none; }
+.hud.ore .kpi::before { display: none; }
+.hud.ore .kpi:hover { transform: none; border-color: var(--amber); }
+
+.hud.ore .meter { background: #20232a; height: 5px; } .hud.ore .meter > span { background: var(--amber); box-shadow: none; }
 .hud.ore .meter.done > span { background: var(--green); }
-.hud.ore .tabs a.active, .hud.ore .wl-pills a.on { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .12); }
-.hud.ore .tabs a, .hud.ore .wl-pills a { border-radius: 2px; }
-.hud.ore .wl-pills a { border-radius: 2px; }
+.hud.ore .tabs a.active { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .12); }
+.hud.ore .tabs a { border-radius: 2px; }
+
 .hud.ore .sync-fill { background: #131519; }
-.hud.ore .hud-alert { border-radius: 2px; }
+
 .hud.ore .panel-box, .hud.ore .notify-card, .hud.ore .add-panel { background: #131519; border-radius: 2px; box-shadow: none; }
-.hud.ore .wl-chart .fill { opacity: .12; }
+
 .hud.ore table.sortable thead th { position: sticky; top: 0; z-index: 3; background: #131519; }
 .hud.ore tbody tr:hover { background: rgba(245, 158, 11, .06); }
 .hud.ore a { color: var(--amber); }
@@ -138,7 +137,7 @@
 .hud.ore tr.is-hidden { display: none; }
 @media (max-width: 900px) { .hud.ore .ore-kpis { grid-template-columns: repeat(2, 1fr); } }
 .hud.ore tbody.is-hidden { display: none; }
-.hud.ore .card.stat, .hud.ore .sync-now, .hud.ore .sync-now button, .hud.ore .wl-pills, .hud.ore .wl-pills a, .hud.ore .tab-group, .hud.ore .slotcell, .hud.ore .mkt-kpis .kpi, .hud.ore button, .hud.ore select { border-radius: 2px; }
+.hud.ore .card.stat, .hud.ore .sync-now, .hud.ore .sync-now button, .hud.ore .tab-group, .hud.ore .slotcell, .hud.ore button, .hud.ore select { border-radius: 2px; }
 .hud.ore .card.stat { background: #131519; border: 1px solid #272a30; }
 .hud.ore .card.stat:hover { border-color: var(--amber); }
 .hud.ore .sync-now button { border-color: #272a30; background: #131519; color: #e4e4e7; font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
