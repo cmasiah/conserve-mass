@@ -268,7 +268,7 @@ def test_one_strip_leads_round_the_workspace_and_the_old_pages_are_folded_into_b
         assert f'href="{me}" aria-pressed="true"' in page, url
         assert page.count('aria-label="Industry"') == 1 and page.count('class="ore-seg-b"') >= 5, url
         assert 'href="/industry/overview"' not in page, url
-        assert 'data-tip="Manufacturing"' not in page and 'data-tip="Planner"' not in page and 'data-tip="Build"' in page, url
+        assert 'data-tip="Build"' not in page and 'data-tip="Planner"' not in page and page.count('data-tip="Manufacturing"') == 1, url     # one entry, named Manufacturing on the menu only
 
 
 def test_stock_to_keep_shows_what_is_short_and_feeds_the_plans(client, seeded, monkeypatch):
