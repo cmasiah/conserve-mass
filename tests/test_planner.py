@@ -276,6 +276,36 @@ def test_a_job_bigger_than_one_build_needs_carries_on_to_the_next(client, seeded
     assert not planner.observe(seeded)                           # nothing more to count
 
 
+def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
+    """Wave 1 is everything that can start now. Fiber is made in this build, with some in
+    stock: the stock goes to the items it covers in full, smallest first, so those start in
+    wave 1 beside the reaction; an item it cannot cover waits for the fiber in wave 2, and the
+    hull for its parts after that."""
+    from types import SimpleNamespace as NS
+    from app.services import build_parts
+    FIBER, BATTERY, PLATES, BAY, HULL_ = 1, 2, 3, 4, 5
+
+    def step(t, materials, activity="manufacturing"):
+        return NS(type_id=t, materials=materials, runs=1, jobs=[1], seconds=60.0, row=None,
+                  facility=NS(name="Here"), recipe=NS(activity=activity))
+    steps = [step(FIBER, {34: 100}, "reaction"), step(BATTERY, {FIBER: 171, 34: 5}), step(PLATES, {FIBER: 513}),
+             step(BAY, {FIBER: 939}), step(HULL_, {BATTERY: 2, PLATES: 6, BAY: 6})]
+    names = {FIBER: "Reinforced Carbon Fiber", BATTERY: "Capital Capacitor Battery", PLATES: "Capital Armor Plates",
+             BAY: "Capital Cargo Bay", HULL_: "Hull"}
+
+    def waves(stock):
+        res = NS(plan=NS(steps=steps, from_stock=stock), names=names)
+        return [[it["name"] for it in w] for w in build_parts.build_order(res)]
+    assert waves({}) == [["Reinforced Carbon Fiber"], ["Capital Armor Plates", "Capital Capacitor Battery", "Capital Cargo Bay"], ["Hull"]]
+    # 700 fiber in stock: the batteries (171) and the plates (513) are covered, the bays (939) are not
+    assert waves({FIBER: 700}) == [["Reinforced Carbon Fiber", "Capital Armor Plates", "Capital Capacitor Battery"], ["Capital Cargo Bay"], ["Hull"]]
+    assert waves({FIBER: 200}) == [["Reinforced Carbon Fiber", "Capital Capacitor Battery"], ["Capital Armor Plates", "Capital Cargo Bay"], ["Hull"]]
+    # stock of something that is not waited for changes nothing; an item that starts now no longer lists the fiber as needed
+    res = NS(plan=NS(steps=steps, from_stock={FIBER: 200, 34: 9999}), names=names)
+    first = {it["name"]: it["needs"] for it in build_parts.build_order(res)[0]}
+    assert first == {"Reinforced Carbon Fiber": [], "Capital Capacitor Battery": []}
+
+
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
     for name in PAGES:
         f = APP / "templates" / name
@@ -1719,11 +1749,13 @@ def test_the_tree_starts_clean_on_a_view_swap_and_puts_panels_under_their_own_ti
     assert ".pn-strip .pn-tile.is-picked" in css and "border-top-color: #5b6272" in css
 
 
-def test_waves_list_the_job_then_how_its_runs_are_cut_into_jobs(client, seeded, monkeypatch):
-    """Job, Jobs, Item, Runs, Makes (then where and how long): a box a job with its runs, and
-    no fee column (fees are on Sell)."""
+def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monkeypatch):
+    """Every wave shares one table, so the columns line up down the page: the item, how many
+    jobs of how many runs, what comes out, where and how long. No fee column (fees are on Sell)."""
     _naglfar_x2(client, seeded, monkeypatch)
     waves = client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
-    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Job", "Jobs", "Item", "Runs", "Makes", "Where", "Time"]
-    assert '<b class="num">2</b><i class="pl-job">1</i><i class="pl-job">1</i>' in waves        # two hull copies: two jobs of one run
+    assert waves.count("<table") == 1 and waves.count('<tbody class="pl-wave">') == waves.count('class="pl-wave-b"') >= 2
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Item", "Install", "Makes", "Where", "Time"]
+    assert '<span class="pl-job"><b>2</b> jobs × <b>1</b> run</span>' in waves                  # two hull copies: two jobs of one run
+    assert '<i class="pl-kind ">Build</i>' in waves
     assert "Fee" not in waves

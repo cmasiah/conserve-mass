@@ -694,7 +694,11 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     """After the first-visit tour is done, the shop shows the copying reminder once per calendar
     month: it stays until the member presses its button, and comes back the month after."""
     from datetime import datetime, timezone
+    from app.models.manufacturing import SdeType
     from app.services import orchard
+    for tid, name in ((23912, "Thanatos Blueprint"), (11568, "Avatar Blueprint"), (5, "Thanatos")):
+        db.merge(SdeType(type_id=tid, name=name, group_id=1, category_id=9, published=True))
+    db.commit()
     _sign_in(portal, monkeypatch)
     first = portal.get("/").text
     assert 'id="or-reminder"' not in first                               # the tour comes first
@@ -702,12 +706,20 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     portal.post("/tour/done", json={"csrf": csrf, "tour": "shop"})
     page = portal.get("/").text
     assert 'id="or-reminder"' in page and "We need your help" in page and "/static/orchard/reminder.js" in page
-    assert 'id="or-rem-ok" disabled>Acknowledge</button>' in page and "reimbursement" in page and "New to copying?" in page   # greyed out at first
+    assert 'id="or-rem-ok" disabled>Acknowledge</button>' in page and "New to copying?" in page and "It copies while you sleep" in page
+    assert "reimburs" not in page and "Costs are covered" not in page and page.count("<li") - first.count("<li") == 3      # three points, no numbers   # greyed out at first
     assert "WAIT = 4000" in open("app/web/static/orchard/reminder.js").read()
+    # its picture: the game's original and copy pictures of a capital hull, picked in the page among the ones the game data knows
+    assert orchard.reminder_hulls(db) == [{"id": 23912, "name": "Thanatos"}, {"id": 11568, "name": "Avatar"}]
+    assert "&#34;name&#34;: &#34;Thanatos&#34;" in page and ">Original</b>" in page and ">Copy</b>" in page
+    js = open("app/web/static/orchard/reminder.js").read()
+    assert "Math.random()" in js and "'bpc'" in js and "'bp'" in js and "'+1'" in js
+    assert len(orchard.REMINDER_HULLS) == 20
     assert 'id="or-reminder"' in portal.get("/").text                    # not acknowledged: still there
     assert portal.post("/reminder/ack", json={"csrf": "bad"}).status_code == 403
     assert portal.post("/reminder/ack", json={"csrf": csrf}).json() == {"ok": True}
     assert 'id="or-reminder"' not in portal.get("/").text
+    assert 'id="or-reminder"' in portal.get("/?remind=1").text                  # to look at it again
     db.expire_all()
     now = datetime.now(timezone.utc)
     assert not orchard.reminder_due(db, 555, now)

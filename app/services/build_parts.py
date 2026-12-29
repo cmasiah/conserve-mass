@@ -19,19 +19,36 @@ BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off"
 
 
 def build_order(res: mfg.Result) -> list[list[dict]]:
-    """Stages to start jobs in: stage 1 needs nothing made, each later stage needs
-    something from an earlier one (so Safeguards come before what they go into)."""
+    """Stages to start jobs in: stage 1 can start now, each later stage needs something
+    from an earlier one (so Safeguards come before what they go into). An item whose made
+    inputs are already in stock waits for nothing: when some of an input is in stock and
+    more is being made for the rest of the build, the stock goes to the items it covers in
+    full, the smallest first, and those start in stage 1."""
     steps = {}
     for st in res.plan.steps:
         steps.setdefault(st.type_id, []).append(st)
     stage: dict[int, int] = {}
+    # what each item takes of things this build also makes, and the stock there is of those
+    takes = {t: {} for t in steps}
+    for t, sts in steps.items():
+        for st in sts:
+            for m, q in st.materials.items():
+                if m in steps:
+                    takes[t][m] = takes[t].get(m, 0) + q
+    left = {m: n for m, n in (res.plan.from_stock or {}).items() if m in steps and n > 0}
+    covered: dict[int, set[int]] = {t: set() for t in steps}       # the made inputs an item has in stock
+    for t in sorted((t for t in steps if takes[t]), key=lambda t: (sum(takes[t].values()), res.names.get(t, ""))):
+        if all(left.get(m, 0) >= q for m, q in takes[t].items()):
+            for m, q in takes[t].items():
+                left[m] -= q
+            covered[t] = set(takes[t])
 
     def level(t: int, seen: frozenset = frozenset()) -> int:
         if t in stage:
             return stage[t]
         if t in seen:
             return 1
-        kids = {m for st in steps[t] for m in st.materials if m in steps}
+        kids = set(takes[t]) - covered[t]
         stage[t] = 1 + max((level(k, seen | {t}) for k in kids), default=0)
         return stage[t]
 
@@ -39,7 +56,7 @@ def build_order(res: mfg.Result) -> list[list[dict]]:
         level(t)
     out: list[list[dict]] = [[] for _ in range(max(stage.values(), default=0))]
     for t, sts in steps.items():
-        needs = sorted({m for st in sts for m in st.materials if m in steps}, key=lambda m: res.names.get(m, ""))
+        needs = sorted(set(takes[t]) - covered[t], key=lambda m: res.names.get(m, ""))
         out[stage[t] - 1].append({
             "type_id": t, "name": res.names.get(t, str(t)), "runs": sum(st.runs for st in sts),
             "jobs": sum(len(st.jobs) for st in sts), "where": sts[0].facility.name,

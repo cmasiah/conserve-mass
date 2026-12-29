@@ -446,3 +446,55 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all",
     return {"orders": rows, "n_orders": n_orders, "trades": lines, "sums": sums,
             "open_orders": len(still_open), "more_orders": n_orders > len(rows), "more_trades": more_trades,
             "orders_since": db.scalar(select(func.min(OrderRecord.placed))), "trades_since": db.scalar(select(func.min(T.date)))}
+
+
+def corp_copies(db: Session) -> dict:
+    """What linked characters paid to copy the blueprint corporation's blueprints: the
+    "copying" lines of their own wallets whose job is one of that corporation's copy jobs.
+    Characters are the linked ones in that corporation (orchard.corp), so an alt
+    corporation's characters never count. A copying line whose job is the character's own
+    (a personal blueprint) is left out; one whose job the app never saw is shown apart as
+    unmatched, not counted. Goes back as far as the journal has been kept.
+    -> {corp, chars: [{id, name, isk, jobs}], months: [{month, isk, jobs, by: {id: isk}}],
+        isk, jobs, since, own: {isk, n}, unmatched: {isk, n}}"""
+    from app.models import Character, CherryCopyLog, JobHistory
+    from app.services import orchard
+    corp_id, corp_name = orchard.corp(db)
+    out = {"corp": corp_name, "chars": [], "months": [], "isk": 0.0, "jobs": 0, "since": None,
+           "own": {"isk": 0.0, "n": 0}, "unmatched": {"isk": 0.0, "n": 0}}
+    mains = {c.character_id: c.name for c in db.scalars(select(Character).where(Character.corporation_id == corp_id))} if corp_id else {}
+    if not mains:
+        return out
+    lines = list(db.scalars(select(WalletJournal).where(
+        WalletJournal.owner_type == "character", WalletJournal.owner_id.in_(list(mains)),
+        WalletJournal.ref_type == "copying").order_by(WalletJournal.date)))
+    ids = {ln.context_id for ln in lines if ln.context_id}
+    corp_jobs: set[int] = set()
+    own_jobs: set[int] = set()
+    if ids:
+        corp_jobs |= set(db.scalars(select(CherryCopyLog.job_id).where(CherryCopyLog.corporation_id == corp_id, CherryCopyLog.job_id.in_(ids))))
+        for jid, owner_type, owner_id in db.execute(select(JobHistory.job_id, JobHistory.owner_type, JobHistory.owner_id)
+                                                    .where(JobHistory.job_id.in_(ids))):
+            (corp_jobs if owner_type == "corporation" and owner_id == corp_id else own_jobs).add(jid)
+    per = {cid: {"id": cid, "name": name, "isk": 0.0, "jobs": 0} for cid, name in mains.items()}
+    months: dict[str, dict] = {}
+    for ln in lines:
+        paid = -(ln.amount or 0.0)
+        if ln.context_id in corp_jobs:
+            c = per[ln.owner_id]
+            c["isk"] += paid
+            c["jobs"] += 1
+            m = months.setdefault(ln.date.strftime("%Y-%m"), {"month": ln.date.strftime("%Y-%m"), "isk": 0.0, "jobs": 0, "by": {}})
+            m["isk"] += paid
+            m["jobs"] += 1
+            m["by"][ln.owner_id] = m["by"].get(ln.owner_id, 0.0) + paid
+            out["since"] = out["since"] or ln.date
+        else:
+            b = out["own"] if ln.context_id in own_jobs else out["unmatched"]
+            b["isk"] += paid
+            b["n"] += 1
+    out["chars"] = sorted(per.values(), key=lambda c: (-c["isk"], c["name"].lower()))
+    out["months"] = sorted(months.values(), key=lambda m: m["month"], reverse=True)
+    out["isk"] = sum(c["isk"] for c in per.values())
+    out["jobs"] = sum(c["jobs"] for c in per.values())
+    return out

@@ -240,27 +240,34 @@ input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-
 .or-rem { width: min(620px, 94vw); padding: 0 0 1.2rem; border-color: var(--cherry); overflow: hidden; box-shadow: 0 24px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(178, 58, 82, .25); animation: or-rem-in .45s cubic-bezier(.2, .9, .25, 1.1); }
 .or-rem::backdrop { background: rgba(4, 6, 8, .78); backdrop-filter: blur(3px); }
 .or-rem > :not(.or-rem-art) { margin-left: 1.5rem; margin-right: 1.5rem; }
-.or-rem-art { background: radial-gradient(120% 140% at 25% 50%, rgba(111, 180, 190, .16), transparent 60%), linear-gradient(180deg, #10161b, #0c1014); border-bottom: 1px solid var(--line); margin-bottom: 1.1rem; }
-.or-rem-art svg { display: block; width: 100%; height: auto; max-height: 190px; }
-.or-rem-art rect, .or-rem-art path, .or-rem-art circle { fill: none; stroke: var(--teal); stroke-width: 1.4; }
-.or-rem-art .or-rem-bpo > rect:first-child { fill: rgba(111, 180, 190, .12); stroke-width: 1.8; }
-.or-rem-art .or-rem-grid { stroke-opacity: .28; stroke-width: 1; }
-.or-rem-art .or-rem-ship { stroke-width: 1.6; }
-.or-rem-art .or-rem-scan { stroke: none; animation: or-rem-scan 2.6s ease-in-out infinite; }
-.or-rem-art text { fill: var(--dim); font: 600 11px "Rajdhani", sans-serif; letter-spacing: .22em; text-anchor: middle; }
-.or-rem-art .or-rem-rings circle { stroke-opacity: 0; transform-box: fill-box; transform-origin: center; animation: or-rem-ring 2.6s ease-out infinite; }
-.or-rem-art .or-rem-rings circle + circle { animation-delay: 1.3s; }
-.or-rem-art .or-rem-flow { stroke-dasharray: 4 6; stroke-linecap: round; animation: or-rem-flow .7s linear infinite; }
-.or-rem-art .or-rem-copy rect { fill: #12202a; stroke: var(--cherry-hi); }
-.or-rem-art .or-rem-copy .or-rem-ship, .or-rem-art .or-rem-copy .or-rem-grid { stroke: var(--cherry-hi); }
-.or-rem-art .or-rem-copy { opacity: 0; animation: or-rem-copy 5.2s cubic-bezier(.2, .8, .3, 1) infinite; }
-.or-rem-art .or-rem-c1 { animation-delay: 1.3s; } .or-rem-art .or-rem-c2 { animation-delay: 2.6s; } .or-rem-art .or-rem-c3 { animation-delay: 3.9s; }
+.or-rem-art { display: flex; align-items: center; justify-content: center; gap: 1.4rem; padding: 1.3rem 1rem 1rem; margin-bottom: 1.1rem; border-bottom: 1px solid var(--line);
+  background: radial-gradient(90% 130% at 28% 45%, rgba(40, 110, 200, .22), transparent 62%), radial-gradient(80% 120% at 74% 45%, rgba(110, 190, 235, .12), transparent 60%), linear-gradient(180deg, #10161b, #0c1014); }
+.or-rem-side { display: grid; justify-items: center; gap: .15rem; width: 11.5rem; }
+.or-rem-side > b { margin-top: .55rem; font: 700 .8rem "Rajdhani", sans-serif; letter-spacing: .24em; text-transform: uppercase; }
+.or-rem-o > b { color: #6aa5ee; } .or-rem-c > b { color: #9bd6f2; }
+.or-rem-side > em { color: var(--dim); font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .12em; text-transform: uppercase; font-style: normal; min-height: 1.1em; }
+.or-rem-card { position: relative; width: 96px; height: 96px; border: 1px solid #2f6fc4; border-radius: 3px; background: #0b1a2e; box-shadow: 0 0 22px rgba(47, 111, 196, .45); }
+.or-rem-card img { display: block; width: 96px; height: 96px; border-radius: 2px; }
+.or-rem-art.is-in .or-rem-card img, .or-rem-art.is-in #or-rem-name { animation: or-rem-fade .5s ease-out; }
+.or-rem-scan { position: absolute; inset: 0; overflow: hidden; border-radius: 2px; pointer-events: none; }
+.or-rem-scan::before { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; background: linear-gradient(90deg, transparent, rgba(150, 205, 255, .55), transparent); animation: or-rem-scan 1.3s ease-in-out infinite; }
+.or-rem-ring { position: absolute; inset: -10px; border: 1px solid rgba(90, 160, 240, .6); border-radius: 6px; opacity: 0; animation: or-rem-ring 2.6s ease-out infinite; pointer-events: none; }
+.or-rem-ring + .or-rem-ring { animation-delay: 1.3s; }
+.or-rem-flow { flex: none; width: 3.4rem; height: 2px; background: repeating-linear-gradient(90deg, #7fc4ea 0 6px, transparent 6px 12px); background-size: 12px 2px; animation: or-rem-flow .5s linear infinite; opacity: .8; }
+.or-rem-stack { position: relative; width: 138px; height: 96px; }
+.or-rem-copy { position: absolute; left: 0; top: 0; width: 96px; height: 96px; border: 1px solid #63b4e2; border-radius: 3px; background: #10283a; box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+  animation: or-rem-copy .7s cubic-bezier(.2, .85, .3, 1.05) both; transition: opacity .4s, transform .4s; }
+.or-rem-copy.s1 { left: 14px; top: -5px; } .or-rem-copy.s2 { left: 28px; top: -10px; } .or-rem-copy.s3 { left: 42px; top: -15px; }
+.or-rem-copy.is-out { opacity: 0; transform: translateX(26px); }
+.or-rem-plus { position: absolute; right: -6px; top: -14px; color: #b9e6ff; font: 700 1.25rem "Rajdhani", sans-serif; letter-spacing: .04em; font-style: normal; text-shadow: 0 0 10px rgba(110, 190, 235, .8);
+  animation: or-rem-plus 1.15s ease-out both; pointer-events: none; }
 @keyframes or-rem-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
-@keyframes or-rem-scan { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(92px); } }
-@keyframes or-rem-ring { 0% { transform: scale(.55); stroke-opacity: .5; } 100% { transform: scale(1.25); stroke-opacity: 0; } }
-@keyframes or-rem-flow { to { stroke-dashoffset: -10; } }
-@keyframes or-rem-copy { 0% { opacity: 0; transform: translate(-60px, 0) scale(.6); } 12% { opacity: 1; transform: translate(0, 0) scale(1); }
-  25% { opacity: 1; transform: translate(22px, -6px); } 50% { opacity: .8; transform: translate(44px, -12px); } 75% { opacity: .45; transform: translate(66px, -18px); } 100% { opacity: 0; transform: translate(88px, -24px); } }
+@keyframes or-rem-fade { from { opacity: 0; transform: scale(.92); } }
+@keyframes or-rem-scan { from { left: -40%; } to { left: 100%; } }
+@keyframes or-rem-ring { 0% { transform: scale(.9); opacity: .7; } 100% { transform: scale(1.35); opacity: 0; } }
+@keyframes or-rem-flow { to { background-position: 12px 0; } }
+@keyframes or-rem-copy { from { opacity: 0; transform: translateX(-150px) scale(.55); filter: brightness(1.8); } }
+@keyframes or-rem-plus { 0% { opacity: 0; transform: translateY(8px) scale(.7); } 20% { opacity: 1; transform: translateY(0) scale(1.1); } 100% { opacity: 0; transform: translateY(-26px) scale(1); } }
 .or-rem-kick { display: block; color: var(--cherry-hi); font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .2em; text-transform: uppercase; }
 .or-rem h2 { margin: .15rem 1.5rem .5rem; color: var(--ink); font-size: 1.9rem; line-height: 1.15; }
 .or-rem .or-rem-lead { color: var(--ink); font-size: 1rem; margin-bottom: .9rem; }
@@ -280,4 +287,4 @@ input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-
 .or-rem .or-rem-ok:disabled::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--cherry-hi); transform-origin: left; animation: or-rem-wait var(--or-rem-wait, 4000ms) linear forwards; }
 @keyframes or-rem-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .or-rem .or-rem-ok:hover:not(:disabled) { background: var(--cherry-hi); border-color: var(--cherry-hi); color: #fff; }
-@media (prefers-reduced-motion: reduce) { .or-rem, .or-rem-art *, .or-rem-pts li { animation: none !important; } .or-rem-pts li, .or-rem-art .or-rem-c0 { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .or-rem, .or-rem-art *, .or-rem-art *::before, .or-rem-pts li, .or-rem .or-rem-ok::after { animation: none !important; } .or-rem-pts li { opacity: 1; } .or-rem-ring, .or-rem-plus { display: none; } }

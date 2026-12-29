@@ -28,4 +28,4 @@ def page(request: Request, range: str = "30d", who: str = "all", item: str = "",
                   chart_data=svc.chart_data(pts, svc.day_moves(db, days, who)), months=svc.monthly(db, who),
                   career=svc.career(db, every), journal=svc.journal(db, days, who, limit=(svc.JOURNAL_MAX if more else svc.JOURNAL_SHOWN) + 1),
                   journal_cap=svc.JOURNAL_MAX if more else svc.JOURNAL_SHOWN, start=pts[0] if pts else None,
-                  end=pts[-1] if pts else None, now=utcnow())
+                  end=pts[-1] if pts else None, now=utcnow(), copies=svc.corp_copies(db))

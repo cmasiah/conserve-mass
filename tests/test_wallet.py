@@ -226,3 +226,48 @@ def test_the_wallet_draws_a_first_screenful_and_every_open_order(client, seeded)
     assert older.split('id="wallet-orders"')[1].split("</table>")[0].count("<tr><td") == 163
     assert older.split('id="wallet-journal"')[1].split("</table>")[0].count("<tr><td") == 140 and "Load older</a>" not in older
     assert len(page) < len(older) * 0.75
+
+
+def test_corp_blueprint_copies_counts_only_fees_for_the_blueprint_corps_jobs(client, db):
+    """Wallet › Corp blueprint copies: the copying fees a character in the blueprint
+    corporation paid for THAT corporation's copy jobs, month by month. Not counted: a copy of
+    their own blueprint, a fee whose job the app never read (shown apart), and anything an
+    alt-corporation character paid."""
+    from app.models import Character, CherryCopyLog, Corporation, JobHistory, WalletJournal
+    from app.services import cherry_contracts, wallet
+    BP, ALT = 98000777, 98000888
+    db.merge(Corporation(corporation_id=BP, name="Blueprint Holders"))
+    from app.models import EntityName
+    db.merge(EntityName(entity_id=BP, name="Blueprint Holders", category="corporation"))
+    for cid, name, corp in ((501, "Main One", BP), (502, "Main Two", BP), (601, "Alt Builder", ALT)):
+        db.merge(Character(character_id=cid, name=name, corporation_id=corp))
+    cherry_contracts.choose(db, 501)                       # the tracked seller: their corporation holds the blueprints
+    now = utcnow()
+
+    def fee(i, who, isk, job, days=3, ref="copying"):
+        db.add(WalletJournal(id=i, owner_type="character", owner_id=who, division=0, date=now - timedelta(days=days),
+                             ref_type=ref, amount=-isk, context_id=job, context_id_type="industry_job_id"))
+
+    def corp_job(jid, who):
+        db.add(CherryCopyLog(job_id=jid, corporation_id=BP, installer_id=who, blueprint_type_id=1, runs=5, status="delivered",
+                             start_date=now, end_date=now))
+    corp_job(11, 501); corp_job(12, 501); corp_job(13, 502)
+    db.add(JobHistory(job_id=14, owner_type="corporation", owner_id=BP, installer_id=502, activity_id=5, blueprint_type_id=1,
+                      runs=1, status="delivered", start_date=now, end_date=now))             # read as a tracked corporation's job
+    db.add(JobHistory(job_id=15, owner_type="character", owner_id=501, installer_id=501, activity_id=5, blueprint_type_id=1,
+                      runs=1, status="delivered", start_date=now, end_date=now))             # their own blueprint
+    fee(1, 501, 3e6, 11); fee(2, 501, 2e6, 12, days=70); fee(3, 502, 1e6, 13); fee(4, 502, 4e6, 14)
+    fee(5, 501, 9e6, 15)                                   # own blueprint: not a corp copy
+    fee(6, 501, 7e6, 99)                                   # job never read: shown apart, not counted
+    fee(7, 601, 8e6, 11)                                   # an alt-corporation character: never counted
+    fee(8, 501, 5e6, 11, ref="manufacturing")              # not a copying fee
+    db.commit()
+    got = wallet.corp_copies(db)
+    assert (got["isk"], got["jobs"], got["corp"]) == (10e6, 4, "Blueprint Holders")
+    assert [(c["name"], c["isk"], c["jobs"]) for c in got["chars"]] == [("Main One", 5e6, 2), ("Main Two", 5e6, 2)]
+    assert got["own"] == {"isk": 9e6, "n": 1} and got["unmatched"] == {"isk": 7e6, "n": 1}
+    assert len(got["months"]) >= 2 and sum(m["isk"] for m in got["months"]) == 10e6 and got["months"][0]["month"] >= got["months"][-1]["month"]
+    page = client.get("/wallet").text
+    panel = page.split('id="corp-copies"')[1].split("</section>")[0]
+    assert "Corp blueprint copies" in panel and "Main One" in panel and "Main Two" in panel and "Alt Builder" not in panel
+    assert "4 copy jobs" in panel and "1 unmatched" in panel and "1 own" in panel
