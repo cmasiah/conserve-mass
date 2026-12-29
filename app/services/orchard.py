@@ -608,6 +608,7 @@ CORP_KEY = "orchard:corp"              # {"id", "name"}: the corporation whose m
 TOURED_KEY = "orchard:toured"          # {tour: [character ids]} who finished or skipped that Getting started tour
 TOURS = ("shop", "stock")
 CLOSED_KEY = "orchard:closed"          # true: the corp mates' page shows "Closed" to everyone
+REMINDED_KEY = "orchard:reminded"      # {character id: "YYYY-MM"}: the month each member last acknowledged the copying reminder
 
 
 def _tours(db: Session) -> dict:
@@ -767,3 +768,78 @@ async def who_signed_in(code: str) -> tuple[int, str]:
         return int(str(claims["sub"]).split(":")[-1]), str(claims.get("name") or "")
     except (jwt.PyJWTError, KeyError, ValueError) as e:
         raise OrchardError("EVE sign-in could not be verified") from e
+
+
+# ---------------------------------------------------------------- copying: the monthly reminder, and who copies
+
+def reminder_due(db: Session, character_id: int, now=None) -> bool:
+    """Whether this member has yet to acknowledge the copying reminder this calendar month."""
+    seen = cherry._get(db, REMINDED_KEY, {}) or {}
+    return seen.get(str(character_id)) != (now or utcnow()).strftime("%Y-%m")
+
+
+def set_reminded(db: Session, character_id: int, now=None) -> None:
+    seen = dict(cherry._get(db, REMINDED_KEY, {}) or {})
+    seen[str(character_id)] = (now or utcnow()).strftime("%Y-%m")
+    cherry._put(db, REMINDED_KEY, seen)
+
+
+COPIER_DAYS = (30, 90, 0)              # the periods the Copiers view offers; 0 = everything kept
+
+
+def copiers(db: Session, days: int = 30, now=None) -> list[dict]:
+    """Who copies for the blueprint holders' corporation and who asks, per character:
+    [{id, name, jobs, made, orders, asked, balance, last}] with made = copies their copying
+    jobs made (started in the period), asked = copies they requested on the Orchard page
+    (declined orders left out) and balance = made - asked; the biggest takers first. Jobs come
+    from the corporation's copy jobs (Corporations: "copy jobs") and from jobs of linked
+    characters in that corporation. A character is one pilot here: alts are not joined."""
+    from app.models import CherryCopyLog, EntityName, JobHistory
+    since = (now or utcnow()) - timedelta(days=days) if days else None
+    corp_id = corp(db)[0]
+    rows: dict[int, dict] = {}
+
+    def row(cid: int) -> dict:
+        return rows.setdefault(cid, {"id": cid, "name": "", "jobs": 0, "made": 0, "orders": 0, "asked": 0, "last": None})
+    q = select(CherryCopyLog)
+    if corp_id:
+        q = q.where(CherryCopyLog.corporation_id == corp_id)
+    if since:
+        q = q.where(CherryCopyLog.start_date >= since)
+    seen: set[int] = set()
+    for j in db.scalars(q):
+        seen.add(j.job_id)
+        r = row(j.installer_id)
+        r["jobs"] += 1
+        r["made"] += j.runs or 0
+        r["last"] = max(r["last"], j.start_date) if r["last"] else j.start_date
+    # jobs the app read some other way (a linked character's own, a tracked corporation's)
+    h = select(JobHistory).where(JobHistory.activity_id == 5, JobHistory.status.notin_(("cancelled", "reverted")))
+    if since:
+        h = h.where(JobHistory.start_date >= since)
+    mates = {c.character_id for c in db.scalars(select(Character).where(Character.corporation_id == corp_id))} if corp_id else None
+    for j in db.scalars(h):
+        if j.job_id in seen:
+            continue
+        if corp_id and not ((j.owner_type == "corporation" and j.owner_id == corp_id) or j.installer_id in mates):
+            continue
+        r = row(j.installer_id)
+        r["jobs"] += 1
+        r["made"] += j.runs or 0
+        r["last"] = max(r["last"], j.start_date) if r["last"] else j.start_date
+    o = (select(OrchardOrder.character_id, func.max(OrchardOrder.name), func.count(func.distinct(OrchardOrder.id)),
+                func.coalesce(func.sum(OrchardOrderLine.copies), 0))
+         .join(OrchardOrderLine, OrchardOrderLine.order_id == OrchardOrder.id)
+         .where(OrchardOrder.status != "declined").group_by(OrchardOrder.character_id))
+    if since:
+        o = o.where(OrchardOrder.created_at >= since)
+    for cid, name, n, copies in db.execute(o):
+        r = row(cid)
+        r["name"], r["orders"], r["asked"] = name or "", int(n), int(copies or 0)
+    if rows:
+        known = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.entity_id.in_(list(rows))))}
+        known.update({m.character_id: m.name for m in db.scalars(select(OrchardMember).where(OrchardMember.character_id.in_(list(rows))))})
+        for cid, r in rows.items():
+            r["name"] = known.get(cid) or r["name"] or f"#{cid}"
+            r["balance"] = r["made"] - r["asked"]
+    return sorted(rows.values(), key=lambda r: (r["balance"], -r["asked"], r["name"].lower()))

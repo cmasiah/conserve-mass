@@ -235,3 +235,49 @@ a.or-chip b { font: 700 .75rem "JetBrains Mono", monospace; opacity: .8; }
 
 /* Every search field in the app says "Search.." in one quiet look: small, italic, dim, in the plain UI font. */
 input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: #6b7280 !important; opacity: 1 !important; }
+
+/* The monthly copying reminder */
+.or-rem { width: min(620px, 94vw); padding: 0 0 1.2rem; border-color: var(--cherry); overflow: hidden; box-shadow: 0 24px 80px rgba(0, 0, 0, .6), 0 0 0 1px rgba(178, 58, 82, .25); animation: or-rem-in .45s cubic-bezier(.2, .9, .25, 1.1); }
+.or-rem::backdrop { background: rgba(4, 6, 8, .78); backdrop-filter: blur(3px); }
+.or-rem > :not(.or-rem-art) { margin-left: 1.5rem; margin-right: 1.5rem; }
+.or-rem-art { background: radial-gradient(120% 140% at 25% 50%, rgba(111, 180, 190, .16), transparent 60%), linear-gradient(180deg, #10161b, #0c1014); border-bottom: 1px solid var(--line); margin-bottom: 1.1rem; }
+.or-rem-art svg { display: block; width: 100%; height: auto; max-height: 190px; }
+.or-rem-art rect, .or-rem-art path, .or-rem-art circle { fill: none; stroke: var(--teal); stroke-width: 1.4; }
+.or-rem-art .or-rem-bpo > rect:first-child { fill: rgba(111, 180, 190, .12); stroke-width: 1.8; }
+.or-rem-art .or-rem-grid { stroke-opacity: .28; stroke-width: 1; }
+.or-rem-art .or-rem-ship { stroke-width: 1.6; }
+.or-rem-art .or-rem-scan { stroke: none; animation: or-rem-scan 2.6s ease-in-out infinite; }
+.or-rem-art text { fill: var(--dim); font: 600 11px "Rajdhani", sans-serif; letter-spacing: .22em; text-anchor: middle; }
+.or-rem-art .or-rem-rings circle { stroke-opacity: 0; transform-box: fill-box; transform-origin: center; animation: or-rem-ring 2.6s ease-out infinite; }
+.or-rem-art .or-rem-rings circle + circle { animation-delay: 1.3s; }
+.or-rem-art .or-rem-flow { stroke-dasharray: 4 6; stroke-linecap: round; animation: or-rem-flow .7s linear infinite; }
+.or-rem-art .or-rem-copy rect { fill: #12202a; stroke: var(--cherry-hi); }
+.or-rem-art .or-rem-copy .or-rem-ship, .or-rem-art .or-rem-copy .or-rem-grid { stroke: var(--cherry-hi); }
+.or-rem-art .or-rem-copy { opacity: 0; animation: or-rem-copy 5.2s cubic-bezier(.2, .8, .3, 1) infinite; }
+.or-rem-art .or-rem-c1 { animation-delay: 1.3s; } .or-rem-art .or-rem-c2 { animation-delay: 2.6s; } .or-rem-art .or-rem-c3 { animation-delay: 3.9s; }
+@keyframes or-rem-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@keyframes or-rem-scan { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(92px); } }
+@keyframes or-rem-ring { 0% { transform: scale(.55); stroke-opacity: .5; } 100% { transform: scale(1.25); stroke-opacity: 0; } }
+@keyframes or-rem-flow { to { stroke-dashoffset: -10; } }
+@keyframes or-rem-copy { 0% { opacity: 0; transform: translate(-60px, 0) scale(.6); } 12% { opacity: 1; transform: translate(0, 0) scale(1); }
+  25% { opacity: 1; transform: translate(22px, -6px); } 50% { opacity: .8; transform: translate(44px, -12px); } 75% { opacity: .45; transform: translate(66px, -18px); } 100% { opacity: 0; transform: translate(88px, -24px); } }
+.or-rem-kick { display: block; color: var(--cherry-hi); font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .2em; text-transform: uppercase; }
+.or-rem h2 { margin: .15rem 1.5rem .5rem; color: var(--ink); font-size: 1.9rem; line-height: 1.15; }
+.or-rem .or-rem-lead { color: var(--ink); font-size: 1rem; margin-bottom: .9rem; }
+.or-rem .or-rem-lead b { color: var(--teal); }
+.or-rem-pts { list-style: none; padding: 0; margin-top: 0; margin-bottom: 0; display: grid; gap: .5rem; }
+.or-rem-pts li { padding: .55rem .8rem; background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--teal); border-radius: 2px; opacity: 0; animation: or-rem-pt .5s ease-out forwards; }
+.or-rem-pts li:nth-child(1) { animation-delay: .25s; } .or-rem-pts li:nth-child(2) { animation-delay: .45s; } .or-rem-pts li:nth-child(3) { animation-delay: .65s; }
+.or-rem-pts li.warn { border-left-color: var(--warn); }
+.or-rem-pts b { display: block; font: 700 .92rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+.or-rem-pts li.warn b { color: var(--warn); }
+.or-rem-pts span { color: var(--dim); font-size: .92rem; }
+@keyframes or-rem-pt { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.or-rem .or-rem-lead b { display: block; margin-top: .35rem; }
+.or-rem .or-dlg-b { margin-top: 1.2rem; justify-content: center; }
+.or-rem .or-rem-ok { position: relative; overflow: hidden; min-width: 13rem; padding: .6rem 1.8rem; background: var(--cherry); border-color: var(--cherry-hi); color: #fff; font-size: 1rem; transition: background .25s, color .25s, border-color .25s; }
+.or-rem .or-rem-ok:disabled { opacity: 1; background: var(--panel2); border-color: var(--line); color: var(--dim); cursor: wait; }
+.or-rem .or-rem-ok:disabled::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--cherry-hi); transform-origin: left; animation: or-rem-wait var(--or-rem-wait, 4000ms) linear forwards; }
+@keyframes or-rem-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.or-rem .or-rem-ok:hover:not(:disabled) { background: var(--cherry-hi); border-color: var(--cherry-hi); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .or-rem, .or-rem-art *, .or-rem-pts li { animation: none !important; } .or-rem-pts li, .or-rem-art .or-rem-c0 { opacity: 1; } }

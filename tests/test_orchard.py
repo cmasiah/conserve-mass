@@ -137,6 +137,7 @@ def test_a_member_browses_orders_and_sees_the_order_while_stock_stays_hidden(por
     admin = client.get("/cherry?tab=requests").text
     assert '<div class="ch-wrap"' not in admin and "Note and reply" in admin
     assert 'id="rq-q"' in admin and 'data-rq="pending"' in admin and 'data-st="pending"' in admin and "data-hay=" in admin
+    assert 'class="ch-req-tk"' not in admin                    # two blueprints: nothing to keep track of
     # status with only a decline (contracted and delivered follow the contracts on their own)
     assert 'value="declined"' in admin and 'data-tip="Decline"' in admin and 'value="contracted"' not in admin and 'value="delivered"' not in admin
     assert 'id="requests"' in admin and "Mate One" in admin and "2×</b> Genetic Lock Preserver" in admin
@@ -663,3 +664,94 @@ def test_long_orders_show_three_lines_and_fold_the_rest(portal, db, monkeypatch)
     hist = portal.get("/orders").text
     assert hist.count('class="or-x"') == 5 and '>+5 more</button>' in hist and hist.count('class="or-more"') == 1
     assert 'type="button" class="or-more"' in hist                     # inside the Remove form: never submits it
+
+
+def test_long_pending_requests_get_boxes_to_cross_blueprints_off(client, db):
+    """On the Requests tab: a pending request of three blueprints or more has a box per line,
+    kept only while the tab is open (nothing is posted or saved). Shorter requests and ones
+    that are no longer pending have none."""
+    from app.models.cherry import OrchardOrder, OrchardOrderLine
+    _world(db)
+
+    def order(status, n):
+        o = OrchardOrder(character_id=555, name="Mate One", status=status)
+        o.lines = [OrchardOrderLine(type_id=9001 + i, name=f"Part {i}", asked=1, runs=1, copies=1) for i in range(n)]
+        db.add(o)
+        db.flush()
+        return o.id
+    long_, short, done = order("pending", 3), order("pending", 2), order("delivered", 5)
+    db.commit()
+    page = client.get("/cherry?tab=requests").text
+    assert page.count('class="ch-req-tk"') == 3 and page.count('class="hv-pill ch-req-cnt" hidden') == 1
+    assert f'<td class="ch-req-bp" data-order="{long_}">' in page
+    assert f'data-order="{short}"' not in page and f'data-order="{done}"' not in page
+    # delivered: three blueprints shown, the rest behind a button
+    assert page.count('class="ch-req-row ch-rq-x"') == 2 and 'class="ore-chip ch-rq-more" data-more="+2 more"' in page
+    assert "sessionStorage.getItem(KEY)" in page and "'cherry.rq.done'" in page
+
+
+def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, monkeypatch):
+    """After the first-visit tour is done, the shop shows the copying reminder once per calendar
+    month: it stays until the member presses its button, and comes back the month after."""
+    from datetime import datetime, timezone
+    from app.services import orchard
+    _sign_in(portal, monkeypatch)
+    first = portal.get("/").text
+    assert 'id="or-reminder"' not in first                               # the tour comes first
+    csrf = re.search(r'data-csrf="([^"]+)"', first).group(1)
+    portal.post("/tour/done", json={"csrf": csrf, "tour": "shop"})
+    page = portal.get("/").text
+    assert 'id="or-reminder"' in page and "We need your help" in page and "/static/orchard/reminder.js" in page
+    assert 'id="or-rem-ok" disabled>Acknowledge</button>' in page and "reimbursement" in page and "New to copying?" in page   # greyed out at first
+    assert "WAIT = 4000" in open("app/web/static/orchard/reminder.js").read()
+    assert 'id="or-reminder"' in portal.get("/").text                    # not acknowledged: still there
+    assert portal.post("/reminder/ack", json={"csrf": "bad"}).status_code == 403
+    assert portal.post("/reminder/ack", json={"csrf": csrf}).json() == {"ok": True}
+    assert 'id="or-reminder"' not in portal.get("/").text
+    db.expire_all()
+    now = datetime.now(timezone.utc)
+    assert not orchard.reminder_due(db, 555, now)
+    assert orchard.reminder_due(db, 555, now.replace(year=now.year + 1))        # another month: due again
+    assert orchard.reminder_due(db, 556, now)                                   # someone else: their own
+
+
+def test_copiers_sets_copies_made_against_copies_requested(client, db):
+    """The Copiers tab: per character, the copies their copying jobs made for the blueprint
+    holders' corporation against the copies they requested. Finished jobs stay counted, a
+    cancelled one leaves, another corporation's jobs and declined requests are not counted."""
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import CherryCopyJob, CherryCopyLog, EntityName
+    from app.models.cherry import OrchardOrder, OrchardOrderLine
+    from app.services import industry, orchard
+    _world(db)
+    now = utcnow()
+
+    def job(jid, who, runs, status="active", days_ago=1):
+        at = (now - timedelta(days=days_ago)).isoformat().replace("+00:00", "Z")
+        return {"job_id": jid, "installer_id": who, "activity_id": 5, "blueprint_type_id": 9001, "blueprint_id": jid,
+                "runs": runs, "licensed_runs": 40, "status": status, "start_date": at, "end_date": at}
+    rows = [job(1, 700, 12), job(2, 700, 8, "delivered", 20), job(3, 701, 1, "delivered", 5), job(4, 701, 30, "cancelled"),
+            job(5, 700, 50, "delivered", 60), {**job(6, 700, 99), "activity_id": 1}]
+    assert industry._replace_copy_jobs(db, CORP, rows) == 1               # running now: one
+    industry._replace_copy_jobs(db, 777, [job(9, 702, 500)])              # some other corporation
+    db.add_all([EntityName(entity_id=700, name="Busy Copier", category="character"),
+                EntityName(entity_id=701, name="One Copy", category="character")])
+    for who, name, copies, status in ((701, "One Copy", 40, "delivered"), (701, "One Copy", 7, "declined"), (703, "Only Asks", 3, "pending")):
+        o = OrchardOrder(character_id=who, name=name, status=status)
+        o.lines = [OrchardOrderLine(type_id=9001, name="Genetic Lock Preserver", asked=1, runs=1, copies=copies)]
+        db.add(o)
+    db.commit()
+    assert db.query(CherryCopyJob).filter_by(corporation_id=CORP).count() == 1
+    assert {j.job_id for j in db.query(CherryCopyLog).filter_by(corporation_id=CORP)} == {1, 2, 3, 5}
+    got = {r["name"]: (r["jobs"], r["made"], r["orders"], r["asked"], r["balance"]) for r in orchard.copiers(db, 30)}
+    assert got == {"One Copy": (1, 1, 1, 40, -39), "Only Asks": (0, 0, 1, 3, -3), "Busy Copier": (2, 20, 0, 0, 20)}
+    assert [r["name"] for r in orchard.copiers(db, 30)] == ["One Copy", "Only Asks", "Busy Copier"]      # biggest takers first
+    assert {r["name"]: r["made"] for r in orchard.copiers(db, 0)}["Busy Copier"] == 70                  # everything kept
+    # a job cancelled later leaves the log
+    industry._replace_copy_jobs(db, CORP, [job(1, 700, 12, "cancelled")])
+    db.commit()
+    assert {r["name"]: r["made"] for r in orchard.copiers(db, 30)}["Busy Copier"] == 8
+    page = client.get("/cherry?tab=copiers").text
+    assert "One Copy" in page and 'data-v="-39"' in page and ">-39<" in page and "Made − requested" in page
+    assert 'href="/cherry?tab=copiers&days=90"' in page and 'href="/cherry?tab=copiers"' in client.get("/cherry").text

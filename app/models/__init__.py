@@ -9,7 +9,7 @@ from app.models.industry import (  # noqa: F401
     MarketGroup, MarketPrice, MaterialTarget, MiningEntry, PlaceTarget, SkillQueue, TypeInfo,
 )  # noqa: F401
 from app.models.cherry import (  # noqa: F401
-    CherryBox, CherryContract, CherryCopyJob, CherryContractItem, CherryHistory, CherryItem, CherryPaste, OrchardMark, OrchardMember, OrchardOrder, OrchardOrderLine,
+    CherryBox, CherryContract, CherryCopyJob, CherryCopyLog, CherryContractItem, CherryHistory, CherryItem, CherryPaste, OrchardMark, OrchardMember, OrchardOrder, OrchardOrderLine,
 )
 from app.models.jump import CynoPoint, JumpPilot, MapGate, MapSystem  # noqa: F401,E402
 from app.models.manufacturing import (  # noqa: F401,E402

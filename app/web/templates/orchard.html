@@ -82,6 +82,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) set(false); });
 })();
 </script>
+{% if remind %}{% include "partials/orchard_reminder.html" %}{% endif %}
 {% from "partials/orchard_tour.html" import orchard_tour with context %}
 {{ orchard_tour("shop", tour, csrf, [
   {"at": ["#or-list"], "place": "top", "title": "Browse the catalog", "text": "Everything the corp has available" ~ (", and how many are in stock." if stock else ".")},

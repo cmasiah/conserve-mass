@@ -321,13 +321,24 @@ def _copy_corp_ids(db: Session) -> list[int]:
 
 
 def _replace_copy_jobs(db: Session, corp_id: int, rows: list[dict]) -> int:
-    """Keep only the corp's copying jobs, in the Orchard's own table."""
-    from app.models import CherryCopyJob
+    """Keep only the corp's copying jobs, in the Orchard's own tables: the ones running now
+    (CherryCopyJob) and every one seen, finished ones too (CherryCopyLog: who copies, and
+    how much). A cancelled or reverted job made nothing and leaves the log."""
+    from app.models import CherryCopyJob, CherryCopyLog
     now = utcnow()
     db.execute(delete(CherryCopyJob).where(CherryCopyJob.corporation_id == corp_id))
     kept = 0
     for j in rows:
-        if j.get("activity_id") != 5 or j.get("status") not in ("active", "ready"):
+        if j.get("activity_id") != 5:
+            continue
+        if j.get("status") in ("cancelled", "reverted"):
+            db.execute(delete(CherryCopyLog).where(CherryCopyLog.job_id == j["job_id"]))
+        else:
+            db.merge(CherryCopyLog(
+                job_id=j["job_id"], corporation_id=corp_id, installer_id=j["installer_id"],
+                blueprint_type_id=j["blueprint_type_id"], runs=j.get("runs", 1), licensed_runs=j.get("licensed_runs"),
+                status=j["status"], start_date=_dt(j["start_date"]), end_date=_dt(j["end_date"])))
+        if j.get("status") not in ("active", "ready"):
             continue
         db.merge(CherryCopyJob(
             job_id=j["job_id"], corporation_id=corp_id, installer_id=j["installer_id"],
@@ -563,7 +574,7 @@ async def sync_jobs() -> None:
             try:
                 res = await _corp_get(db, corp_id, SCOPE_CORP_JOBS, f"cjobs:corp:{corp_id}",
                                       f"/corporations/{corp_id}/industry/jobs",
-                                      params={"include_completed": "false"})
+                                      params={"include_completed": "true"})    # finished ones too: who copied what
             except esi.EsiError as e:
                 log.warning("Copy job sync failed for %s: %s", corp_id, e)
                 db.commit()

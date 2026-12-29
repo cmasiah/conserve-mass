@@ -161,3 +161,21 @@ class CherryCopyJob(Base):
     start_date: Mapped[datetime] = mapped_column(UTCDateTime)
     end_date: Mapped[datetime] = mapped_column(UTCDateTime)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class CherryCopyLog(Base):
+    """Every copying job seen for a corporation that has "copy jobs" on, kept after the game
+    stops listing it: who copied what, and how many copies. (CherryCopyJob holds only the
+    jobs running now.)"""
+
+    __tablename__ = "cherry_copy_log"
+
+    job_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    corporation_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    installer_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    blueprint_type_id: Mapped[int] = mapped_column(BigInteger)
+    runs: Mapped[int] = mapped_column(Integer, default=1)               # copies made
+    licensed_runs: Mapped[int | None] = mapped_column(Integer)          # runs on each copy
+    status: Mapped[str] = mapped_column(String(16))
+    start_date: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    end_date: Mapped[datetime] = mapped_column(UTCDateTime)

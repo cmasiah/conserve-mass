@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "partials/tipcard.html" import tc %}
+{% block title %}Copiers · Cherry Orchard · {{ APP_NAME }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/cherry-ore.css?v={{ ASSET_V }}">{% endblock %}
+{% block content %}
+{#- Who copies blueprints for the corporation and who asks for copies, per character: copies made
+    by their copying jobs against copies requested on the Orchard page. Yours only, for now. -#}
+{% set made = rows | sum(attribute='made') %}{% set asked = rows | sum(attribute='asked') %}
+{% set takers = rows | selectattr('balance', 'lt', 0) | list | length %}
+<div class="ore-hud">
+<header class="ore-head">
+  <h1>Cherry Orchard</h1><span class="ore-sub">Blueprint Dispensary</span>
+</header>
+{% from "partials/cherry_tabs.html" import cherry_tabs %}{% call cherry_tabs("copiers", n_requests, boxes | length, n_users) %}
+<div class="ore-seg" role="group" aria-label="Period">
+  {% for d in periods %}<a class="ore-seg-b" href="/cherry?tab=copiers&days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ (d ~ ' days') if d else 'All' }}</a>{% endfor %}
+</div>{% endcall %}
+
+<div class="ore-kpis ch-users-k">
+  <div class="ore-kpi"><span class="k-l">Copies made</span><span class="k-v">{{ '{:,}'.format(made) }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Copies requested</span><span class="k-v">{{ '{:,}'.format(asked) }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Copiers</span><span class="k-v">{{ rows | selectattr('made') | list | length }}</span></div>
+  <div class="ore-kpi"><span class="k-l">Ask more than copy</span><span class="k-v {{ 'ch-neg' if takers }}">{{ takers }}</span></div>
+</div>
+{% if not copy_on %}<div class="ore-bar ch-cp-off"><span class="hv-pill hv-pill-front">Copy jobs off</span><a class="ore-preset small" href="/characters#corps">Characters › Corporations</a></div>{% endif %}
+
+{% if rows %}
+<table class="ore-t sortable ch-users ch-copiers" data-sort-key="orchard-copiers">
+  <thead><tr><th data-sort="text">Character</th><th class="num" data-sort="num">Copy jobs</th><th class="num" data-sort="num">Copies made</th>
+    <th class="num" data-sort="num">Requests</th><th class="num" data-sort="num">Copies requested</th>
+    <th class="num" data-sort="num">Made − requested</th><th data-sort="num">Last copy job</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td data-v="{{ r.name }}"><img src="/img/characters/{{ r.id }}/portrait?size=64" width="28" height="28" alt="" loading="lazy" decoding="async"> <b>{{ r.name }}</b></td>
+      <td class="num" data-v="{{ r.jobs }}">{{ '{:,}'.format(r.jobs) if r.jobs else '—' }}</td>
+      <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) if r.made else '—' }}</td>
+      <td class="num" data-v="{{ r.orders }}">{{ '{:,}'.format(r.orders) if r.orders else '—' }}</td>
+      <td class="num" data-v="{{ r.asked }}">{{ '{:,}'.format(r.asked) if r.asked else '—' }}</td>
+      <td class="num {{ 'ch-neg' if r.balance < 0 else ('ch-pos' if r.balance > 0) }}" data-v="{{ r.balance }}">{{ '{:+,}'.format(r.balance) if r.balance else '0' }}</td>
+      <td data-v="{{ r.last.timestamp() if r.last else 0 }}" class="ch-dim">{{ r.last | delta(now) if r.last else '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="ore-empty">No copy jobs or requests in this period.</div>{% endif %}
+</div>
+<script src="/static/tables.js?v={{ ASSET_V }}"></script>
+{% endblock %}
