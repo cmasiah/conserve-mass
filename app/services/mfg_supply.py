@@ -811,9 +811,12 @@ def jobs_without_a_copy(jobs: list[int], copies: list[int]) -> list[int]:
     return out
 
 
-def coverage(db: Session, steps) -> list[dict]:
+def coverage(db: Session, steps, held: dict | None = None) -> list[dict]:
     """Per blueprint the plan uses: runs and copies needed, and what you own. Copies are
-    matched job by job (see jobs_without_a_copy), not by adding up their runs."""
+    matched job by job (see jobs_without_a_copy), not by adding up their runs. A copy that
+    is in a running job is in use: it covers nothing more. held: {item: runs} other committed
+    builds still have to install (Planner): their copies are taken out first, run by run."""
+    from app.models import IndustryJob
     need: dict[int, dict] = {}
     for st in steps:
         bp = st.recipe.blueprint_type_id
@@ -830,19 +833,33 @@ def coverage(db: Session, steps) -> list[dict]:
     owned: dict[int, list[Blueprint]] = defaultdict(list)
     for b in db.scalars(select(Blueprint).where(Blueprint.type_id.in_(list(need)))):
         owned[b.type_id].append(b)
+    in_use = set(db.scalars(select(IndustryJob.blueprint_id).where(IndustryJob.status == "active",
+                                                                   IndustryJob.blueprint_type_id.in_(list(need)))))
+    held = {int(t): int(n) for t, n in (held or {}).items() if n and int(n) > 0}
     out = []
     for bp, d in need.items():
         bs = owned.get(bp, [])
         originals = [b for b in bs if not b.is_copy]
         copies = [b for b in bs if b.is_copy]
+        free = sorted(max(b.runs, 0) for b in copies if b.item_id not in in_use)
+        d["in_use"] = len(copies) - len(free)
+        d["held_runs"] = 0
+        for _ in range(sum(held.get(t, 0) for t in d["products"])):       # one run at a time, smallest copy first
+            if not free:
+                break
+            d["held_runs"] += 1
+            if free[0] <= 1:
+                free.pop(0)
+            else:
+                free[0] -= 1
         copy_runs = sum(max(b.runs, 0) for b in copies)
         best = max(bs, key=lambda b: (b.material_efficiency, b.time_efficiency), default=None)
         # jobs planned on an Original (or a reaction formula) need no copy; the rest one each
         jobs = d.pop("jobs") or ([d["runs"]] if d["bpo_planned"] else [])
-        uncovered = jobs_without_a_copy(jobs, [b.runs for b in copies])
+        uncovered = jobs_without_a_copy(jobs, free)
         if originals:
             status = "original"
-        elif not copies:
+        elif not free:
             status = "missing"
         elif uncovered:
             status = "short"

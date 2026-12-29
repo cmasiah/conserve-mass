@@ -116,6 +116,7 @@ async def hubs_check(request: Request, db: Session = Depends(get_db, scope="func
         if not data["rows"]:
             return set()
         data["_reserved"] = planner.held_for(db, data)
+        data["_reserved_bp"] = planner.copies_held_for(db, data)
         return {t for t, n in mfg.compute(db, data, compare_split=False).plan.buy.items() if n > 0}
     want = await run_in_threadpool(ids)
     db.commit()

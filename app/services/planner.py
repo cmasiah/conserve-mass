@@ -690,12 +690,22 @@ def made_by(b: dict, unsold: dict[int, int] | None = None) -> dict[int, int]:
     return out
 
 
+def _ahead_of(builds: list[dict], but: str | None) -> list[dict]:
+    """The builds whose holds count against a list: every one for a plan; for a committed
+    build (but), only those committed before it. The oldest build is served first, so two
+    builds never each hold the same stock or copies back from the other."""
+    if not but:
+        return list(builds)
+    ids = [b["id"] for b in builds]
+    return list(builds[:ids.index(but)]) if but in ids else list(builds)
+
+
 def reserved(db: Session, but: str | None = None, act: dict | None = None) -> dict[int, int]:
     """Everything this account's started builds still hold back, added up: the materials their
     jobs not yet installed will take (held_by) and the products their installed jobs are
     making (made_by). but: a build to leave out (the one the list on screen belongs to: its
-    stock is its own). act: actuals(db, builds) when the caller has them already."""
-    builds = [b for b in started(db) if not (but and b["id"] == but)]
+    stock is its own, and only builds committed before it hold anything back from it). act: actuals(db, builds) when the caller has them already."""
+    builds = _ahead_of(started(db), but)
     if not builds:
         return {}
     act = act if act is not None else actuals(db, started(db) + past(db))     # (a sale goes to the oldest build, released ones too)
@@ -724,6 +734,28 @@ def own(db: Session, data: dict) -> dict | None:
     """The committed build the list on screen shows, while that build is still running."""
     bid = data.get("build_id")
     return next((b for b in started(db) if b["id"] == bid), None) if bid else None
+
+
+def copies_held(db: Session, but: str | None = None) -> dict[int, int]:
+    """Blueprint runs this account's started builds still need for jobs not yet installed, by
+    product: {item: runs}. The copies for them are theirs, so another build does not count
+    them as owned. but: a build to leave out (the one the list on screen belongs to)."""
+    out: dict[int, int] = {}
+    for b in _ahead_of(started(db), but):
+        if b["done"]:
+            continue
+        have = installed(b)
+        for t, d in b["steps"].items():
+            left = max(0, d["runs"] - have.get(t, 0))
+            if left:
+                out[int(t)] = out.get(int(t), 0) + left
+    return out
+
+
+def copies_held_for(db: Session, data: dict) -> dict[int, int]:
+    """copies_held, for the list on screen: its own build holds nothing against it."""
+    mine = own(db, data)
+    return copies_held(db, but=mine["id"] if mine else None)
 
 
 def held_for(db: Session, data: dict) -> dict[int, int]:

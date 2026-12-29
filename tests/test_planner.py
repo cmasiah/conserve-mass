@@ -170,6 +170,53 @@ def test_what_a_committed_build_holds_comes_off_its_running_jobs_before_the_stoc
     assert not more.from_jobs.get(PART) and more.from_stock[PART] == stock0 - 2
 
 
+def test_two_committed_builds_never_count_the_same_blueprint_copies(client, seeded, monkeypatch):
+    """Two hulls committed, three more committed after, five one-run copies owned. The first
+    build has its two; the second sees three free and is short of none; a third plan of one
+    more hull is short of one. A copy in a running job covers nothing more."""
+    from app.models import Blueprint, IndustryJob, SdeProduct
+    from app.services import mfg, planner
+    from sqlalchemy import select
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    bp = seeded.scalar(select(SdeProduct.blueprint_type_id).where(SdeProduct.type_id == HULL, SdeProduct.activity == "manufacturing"))
+    for n in range(5):
+        seeded.add(Blueprint(item_id=9100 + n, owner_type="character", owner_id=1, type_id=bp, location_id=1,
+                             location_flag="Hangar", quantity=-2, material_efficiency=0, time_efficiency=0, runs=1))
+    seeded.commit()
+
+    def short(build=None):
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        data["_reserved_bp"] = planner.copies_held_for(seeded, data)
+        return next(d for d in mfg.compute(seeded, data).coverage if HULL in d["products"])
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    assert (short()["short_runs"], short()["held_runs"]) == (0, 2)             # 5 owned − 2 held = 3 free
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Three"})
+    seeded.expire_all()
+    one, two = planner.started(seeded)
+    assert planner.copies_held(seeded).get(HULL) == 5
+    assert planner.copies_held(seeded, but=one["id"]).get(HULL) is None        # the older build is served first
+    assert planner.copies_held(seeded, but=two["id"]).get(HULL) == 2
+    assert short()["short_runs"] == 0                                           # on screen: "Three", still covered
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    row = short()
+    assert (row["short_runs"], row["held_runs"], row["status"]) == (1, 5, "missing")
+    page = client.get("/industry/build/blueprints").text.replace("&#34;", '"')
+    assert '["Other builds hold", "5", "runs"]' in page
+    # the first build installs a hull: its copy is in the job; four are left, three of them held
+    seeded.add(IndustryJob(job_id=777, owner_type="character", owner_id=1, installer_id=1, activity_id=1, blueprint_id=9100,
+                           blueprint_type_id=bp, product_type_id=HULL, runs=1, status="active",
+                           start_date=planner.utcnow(), end_date=planner.utcnow()))
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    row = short()
+    assert (row["in_use"], row["held_runs"], row["short_runs"]) == (1, 4, 1)
+
+
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
     for name in PAGES:
         f = APP / "templates" / name

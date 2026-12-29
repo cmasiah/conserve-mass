@@ -161,6 +161,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
     res = None
     if data["rows"] and st.get("blueprints"):
         data["_reserved"] = held                       # this page only: never saved with the build
+        data["_reserved_bp"] = planner.copies_held_for(db, data)
         res = mfg.compute(db, data, compare_split=False)
         lap("costing")
     # What each build really cost so far, beside its plan (a plan that is not committed is not tracked).
@@ -393,6 +394,7 @@ def own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
     mine = planner.own(db, data)                      # the list on screen is this started build: count it once
     if data["rows"]:
         data["_reserved"] = planner.held_for(db, data)
+        data["_reserved_bp"] = planner.copies_held_for(db, data)
         res = mfg.compute(db, data, compare_split=False)
         for st in res.plan.steps:
             if st.recipe.activity == "reaction" and st.row is None:

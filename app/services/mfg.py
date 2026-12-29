@@ -1220,7 +1220,7 @@ def _costed_once(db: Session, data: dict) -> "Result":
     if has_unsaved_writes(db):
         timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)
-    plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp") and not v)}
     key = (owner.current(), _digest(settings(db)), _digest(plain))
     res = _costed.get(key)
     timing.note("costing", "kept" if res is not None else "worked out")
@@ -1239,7 +1239,7 @@ def build_key(db: Session, data: dict) -> tuple | None:
     None while this session holds changes that are not committed yet (nothing is kept then)."""
     if has_unsaved_writes(db):
         return None
-    plain = {k: v for k, v in data.items() if not (k == "_reserved" and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp") and not v)}
     return (owner.current(), _digest(settings(db)), _digest(plain))
 
 
@@ -1702,7 +1702,7 @@ def _compute(db: Session, data: dict) -> Result:
         hubs={"manufacturing": m_hub, "reaction": r_hub}, missing_adjusted=missing,
         stock=on_hand, stockpile=which, jobs_running={t: jobs[t] for t in p.from_jobs if t in jobs},
         stock_start=start, stock_used=used, stock_end=start - used + spare, spare_value=spare,
-        coverage=supply.coverage(db, p.steps), prices_at=supply.prices_age(db, seen | products),
+        coverage=supply.coverage(db, p.steps, data.get("_reserved_bp")), prices_at=supply.prices_age(db, seen | products),
         assets_at=supply.assets_synced(db) if chosen_places else (None, None), all_ids=seen | products,
         item_site=item_site,
         no_haul=_left_there(db, left_there, no_haul, tinfo),
