@@ -173,34 +173,6 @@ class MfgPriceNote(Base):
     set_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
-class MfgTask(Base):
-    """A to-do from a build, e.g. haul these items from one stockpile to another."""
-    __tablename__ = "mfg_tasks"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    kind: Mapped[str] = mapped_column(String(12), default="haul")
-    title: Mapped[str] = mapped_column(String(200), default="")
-    from_label: Mapped[str] = mapped_column(String(200), default="")
-    from_system: Mapped[str] = mapped_column(String(64), default="")
-    to_label: Mapped[str] = mapped_column(String(200), default="")
-    to_system: Mapped[str] = mapped_column(String(64), default="")
-    items: Mapped[str] = mapped_column(Text, default="[]")        # JSON [{type_id, name, qty}]
-    volume: Mapped[float] = mapped_column(Float, default=0.0)     # m3
-    value: Mapped[float] = mapped_column(Float, default=0.0)      # ISK
-    project: Mapped[str] = mapped_column(String(120), default="")   # its name, for showing
-    project_id: Mapped[int | None] = mapped_column(Integer, index=True)   # None: the unsaved build
-    owner_id: Mapped[str] = mapped_column(String(36), default="", index=True)
-    status: Mapped[str] = mapped_column(String(8), default="open", index=True)  # open | done
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-    done_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
-    # For closing itself: the destination stockpile and what it held when the task was
-    # made; done once it holds that plus what was hauled.
-    to_watch_id: Mapped[int | None] = mapped_column(Integer)
-    to_site_id: Mapped[int | None] = mapped_column(BigInteger)    # structure hauled to
-    baseline: Mapped[str] = mapped_column(Text, default="{}")     # JSON {type_id: qty}
-    done_how: Mapped[str] = mapped_column(String(12), default="")  # "" | by hand | arrived
-
-
 class SdeTypeMaterial(Base):
     """What an item reprocesses into (per portion), from CCP's static data. Used for
     unrefined (alchemy) reactions."""

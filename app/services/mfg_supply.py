@@ -15,7 +15,7 @@ import math
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (AssetWatch, Blueprint, IndustryJob, MarketPrice, MfgPriceNote, SdeType,
@@ -1088,33 +1088,3 @@ def haul_lists(db: Session, moves: dict, price: dict[int, float], names: dict[in
                     "items": rows, "m3": m3, "value": sum(r["value"] for r in rows), "stage": stage,
                     "how": "local" if same else "jump", "ship": local_ship(m3) if same else "Jump freighter"})
     return sorted(out, key=lambda h: (h["how"] != "local", -h["value"]))
-
-
-def close_arrived_tasks(db: Session, places: dict | None = None) -> int:
-    """Open haul tasks whose destination now holds what it had when the task was made plus
-    everything hauled: marked done ("arrived"). Returns how many closed."""
-    import json as _json
-    from app.db import utcnow
-    from app.models import MfgTask
-    tasks = list(db.scalars(select(MfgTask).where(MfgTask.status == "open", or_(
-        MfgTask.to_watch_id.is_not(None), MfgTask.to_site_id.is_not(None)))))
-    if not tasks:
-        return 0
-    places = stock_by_place(db) if places is None else places
-    at_site: dict[int, dict[int, int]] = {}
-    if any(t.to_site_id for t in tasks):
-        for (_w, site), d in stock_by_site(db).items():
-            acc = at_site.setdefault(site, {})
-            for k, v in d.items():
-                acc[k] = acc.get(k, 0) + v
-    closed = 0
-    for t in tasks:
-        here = at_site.get(t.to_site_id, {}) if t.to_site_id else places.get(t.to_watch_id, {})
-        b = _json.loads(t.baseline or "{}")
-        b = b.get("held", {}) if "key" in b else b
-        base = {int(k): v for k, v in b.items() if str(k).lstrip("-").isdigit()}
-        items = _json.loads(t.items or "[]")
-        if items and all(here.get(i["type_id"], 0) >= base.get(i["type_id"], 0) + i["qty"] for i in items):
-            t.status, t.done_at, t.done_how = "done", utcnow(), "arrived"
-            closed += 1
-    return closed

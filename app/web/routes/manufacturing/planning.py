@@ -1,11 +1,9 @@
 """Industry › Manufacturing: planning choices: hauling, tasks, slots, assignments, hubs, the window, build-in, notes."""
 from app.db import get_db
 from app.db import session_scope
-from app.db import utcnow
 from app.security import require_csrf
 from app.services import mfg
 from app.services import mfg_supply as supply
-from app.services import owner
 from app.utils import parse_amount
 from app.web.templating import flash
 from fastapi import Depends
@@ -15,7 +13,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from fastapi import APIRouter
-from app.web.routes.manufacturing._common import BUILD_KEYS, _back, _int, _mine
+from app.web.routes.manufacturing._common import BUILD_KEYS, _back, _int
 
 router = APIRouter()
 
@@ -57,38 +55,6 @@ async def haul_buy(request: Request, db: Session = Depends(get_db, scope="functi
     mfg.save_project_data(row, data)
     db.commit()
     return _back(request, anchor="haul")
-
-
-@router.post("/tasks-clear")
-def clear_all_tasks(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
-    """Clear every open task at once (override)."""
-    from app.services import mfg_tasks
-    require_csrf(request, csrf)
-    data = mfg.project_data(mfg.draft(db))
-    proj = _mine(db, data.get("project_id"))
-    n = mfg_tasks.clear_all(db, proj.id if proj else None)
-    db.commit()
-    if not n:
-        flash(request, "No open tasks.", "error")
-    return _back(request)
-
-
-@router.post("/tasks/{tid}")
-def edit_task(request: Request, tid: int, csrf: str = Form(""), action: str = Form(""),
-              db: Session = Depends(get_db, scope="function")):
-    from app.models import MfgTask
-    require_csrf(request, csrf)
-    t = db.get(MfgTask, tid)
-    if t is None or (t.project != "" and t.owner_id != owner.current()):
-        raise HTTPException(404)
-    if action == "delete":
-        db.delete(t)
-    elif action in ("done", "clear"):
-        t.status, t.done_at, t.done_how = "done", utcnow(), "by hand" if action == "done" else "cleared"
-    elif action == "open":
-        t.status, t.done_at, t.done_how = "open", None, ""
-    db.commit()
-    return _back(request)
 
 
 @router.post("/slots")
@@ -307,13 +273,10 @@ async def refresh_prices(request: Request, db: Session = Depends(get_db, scope="
 def clear(request: Request, csrf: str = Form(""), db: Session = Depends(get_db, scope="function")):
     """New build: empty the build list and what belongs to it; keep your choices."""
     require_csrf(request, csrf)
-    from app.services import mfg_tasks
     row = mfg.draft(db)
     from app.web.routes.manufacturing._common import keep_unsaved
     kept = keep_unsaved(db, row)               # a list with changes no project holds is saved first
     data = mfg.project_data(row)
-    cur = _mine(db, data.get("project_id"))
-    mfg_tasks.clear_all(db, cur.id if cur else None, "build cleared")
     for k in BUILD_KEYS:
         data.pop(k, None)
     data.update(rows=[], buy=[], overrides={})

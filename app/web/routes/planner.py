@@ -252,9 +252,6 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
                             for t, n in res.plan.buy.items() if n > 0}
         ctx["buffer_pct"] = pct
         ctx["shopping"] = "\n\n".join(sec["text"] for sec in shop)
-        # what the task list is kept in step with (the workspace's Overview ticks them off)
-        ctx["_tasks"] = (buffered, sum((buffered[t] - n) * res.price.get(t, 0) for t, n in res.plan.buy.items()),
-                         [dict(m, how=mfg_handover.how(m)) for m in hand["moves"]])
         ctx["sell"] = res.sell
         lap("gate")
         hub_names = {h.system_id: h.name for h in mfg.hub_systems(db)}

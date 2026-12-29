@@ -1165,15 +1165,13 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
 
 
 def test_the_build_steps_carry_no_task_list_the_track_says_what_waits(client, seeded, monkeypatch):
-    """The task drawer repeated the Buy and Haul steps' own lines, so it is gone from every
-    step. The tasks are still kept in step with the plan (the Manufacturing page lists them),
-    and the track lights each step that has something waiting."""
-    from sqlalchemy import select
-    from app.models import MfgTask
-    _naglfar_x2(client, seeded, monkeypatch)
+    """The task list repeated the Buy and Haul steps' own lines, so it is gone: no drawer, no
+    stored tasks, no routes. The track lights each step that has something waiting."""
+    from sqlalchemy import inspect
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
     pages = {k: client.get(f"/industry/build/{k}").text for k in ("plan", "blueprints", "buy", "haul", "build", "sell")}
-    seeded.expire_all()
-    assert list(seeded.scalars(select(MfgTask).where(MfgTask.status == "open")))
+    assert "mfg_tasks" not in inspect(seeded.get_bind()).get_table_names()
+    assert client.post("/industry/manufacturing/tasks-clear", data={"csrf": csrf}).status_code in (404, 405)
     assert all('id="bw-tasks"' not in p for p in pages.values())
     assert re.search(r'class="bw-step[^"]* is-todo"[^>]*href="/industry/build/buy"', pages["plan"])
 

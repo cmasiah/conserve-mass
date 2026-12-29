@@ -27,7 +27,7 @@ def claim_legacy(db, account_id: str) -> None:
         return
     import json
     from sqlalchemy import select, update
-    from app.models import MfgProject, MfgTask
+    from app.models import MfgProject
 
     def empty(p) -> bool:
         try:
@@ -49,7 +49,6 @@ def claim_legacy(db, account_id: str) -> None:
         for p in mine:
             if p is not keep and empty(p):
                 db.delete(p)
-    db.execute(update(MfgTask).where(MfgTask.owner_id == "", MfgTask.project != "").values(owner_id=account_id))
     from app.services import mfg
     from app.services.jump import _get_json, _set_json
     stored = _get_json(db, mfg.SETTINGS_KEY, {})

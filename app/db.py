@@ -208,8 +208,7 @@ _WROTE = "cm_wrote"
 # Tables that only record what the app worked out or did, which nothing kept between
 # requests is worked out from. Writing them leaves the count alone. Keep this short: a
 # table wrongly listed here means stale numbers, one wrongly left out only costs a recount.
-#   mfg_tasks: the to-do list made from a costed build; the build page tidies it on every view.
-_NOT_COUNTED = ("mfg_tasks",)
+_NOT_COUNTED: tuple[str, ...] = ()
 _TARGET = re.compile(r'^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`\[]?(\w+)', re.I)
 
 

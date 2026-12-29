@@ -163,7 +163,7 @@ def projects_view(db: Session, data: dict, projects: list) -> dict:
 def _step_extras(db: Session, ctx: dict, step: str) -> None:
     """What one step shows that the others do not: only worked out on that step."""
     from app.services import mfg
-    _tasks(db, ctx)                      # the task list, in step with the plan: a drawer on every step
+    ctx["projects"] = _projects(db)
     res, data = ctx.get("res"), ctx.get("data") or {}
     ctx["proj"] = projects_view(db, data, ctx["projects"])     # the Projects pop-up opens from the builds bar on every step
     if not res:
@@ -219,19 +219,6 @@ def _needs_you(db: Session) -> dict:
     return {"ready": len(ready), "running": len(running),
             "next_end": min((j.end_date for j in running), default=None), "people": people, "free": free}
 
-
-def _tasks(db: Session, ctx: dict) -> None:
-    """The task list of the build on screen, brought in step with its plan (no page lists it
-    since the Manufacturing page went; it is kept in step until that is decided), and the
-    saved projects for the Projects pop-up."""
-    from app.services import mfg_supply, mfg_tasks
-    ctx["projects"] = _projects(db)
-    data = ctx.get("data") or {}
-    if ctx.get("res") is not None and ctx.get("_tasks"):
-        mfg_tasks.sync_build(db, ctx["res"], data, ctx["projects"], *ctx["_tasks"])
-        db.commit()
-    ctx.update(mfg_tasks.view(db, data, ctx["projects"]))
-    ctx["local_ship"] = mfg_supply.local_ship
 
 
 @overview.get("")
