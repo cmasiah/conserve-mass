@@ -267,8 +267,8 @@
         h += opt('Automatic', !t.own && !t.fixed, [step, { source: 'auto' }], t.own ? '' : t.src, t.home_auto ? 'pos' : '');
         h += fly('Other', t.own && !t.fixed, t.own ? src : '', prices(t.own));
       }
-      if (t.fixed) h += `<div class="pn-menu-n">Fixed buy price ${isk(t.price)} is used. Change it under Prices.</div>`;
-      else if (t.never) h += '<div class="pn-menu-n">On your Never build list.</div>';
+      if (t.fixed) h += `<a class="pn-menu-n" href="/industry/build/prices">Fixed buy price · ${isk(t.price)}</a>`;
+      else if (t.never) h += '<a class="pn-menu-n" href="/industry/build/settings#st-buying">Never build list</a>';
     }
     if (t.kind === 'final') {
       h += '<div class="pn-menu-l">Sold by</div>';

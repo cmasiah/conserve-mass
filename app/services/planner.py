@@ -32,6 +32,7 @@ Plan, commit, update
 """
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -204,9 +205,9 @@ def says(t: dict) -> dict:
         how, got = (sp.get("how"), sp.get("isk")) if isinstance(sp, dict) else (sp, t.get("spare_isk"))
         sold = {"jbv": f"sold at JBV · {fmt_isk(got or 0)}", "jsv": f"sold at JSV · {fmt_isk(got or 0)}",
                 "fountain": f"sold in Fountain · {fmt_isk(got or 0)}"}.get(how)
-        rows.append(["Spare", f"{more:,}", sold, "note-pos"] if sold else ["Spare", f"{more:,}", "made on top, kept as stock"])
+        rows.append(["Spare", f"{more:,}", sold, "note-pos"] if sold else ["Spare", f"{more:,}", "kept as stock"])
     if covered:
-        rows.append(["Already covered", f"{covered:,}", "by parts made or in stock"])
+        rows.append(["Already covered", f"{covered:,}", "parts already made"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
              ["Building", f"{coming:,}", "running jobs"],
              ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
@@ -744,6 +745,129 @@ def difference(b: dict, data: dict, names: dict[int, str]) -> dict:
     added = [line(t, n - was.get(t, 0)) for t, n in now.items() if n > was.get(t, 0)]
     removed = [line(t, n - now.get(t, 0)) for t, n in was.items() if n > now.get(t, 0)]
     return {"added": added, "removed": removed, "choices": not added and not removed and pending(b, data)}
+
+
+# The words for a list's whole-build choices, where they are named in "what changed".
+_STOCK_MODES = {"watched": "Watched places", "pasted": "Pasted list only", "none": "Nothing"}
+_SPARES = {"jbv": "JBV", "jsv": "JSV", "fountain": "Fountain", "keep": "Not sold"}
+
+
+def changes(db: Session, was: dict, now: dict) -> list[list[str]]:
+    """Every difference between two lists, one row each, as hover rows [what, from → to,
+    note]: how many of each product first, then each choice made on an item (blueprint
+    levels, build or buy, how many are made, who builds it and where), then the choices for
+    the whole list (stock counted, characters left out). A click that takes one list for the
+    other can say exactly what it changes."""
+    was, now = was or {}, now or {}
+
+    def units(d: dict) -> dict[int, int]:
+        out: dict[int, int] = {}
+        for r in d.get("rows") or []:
+            out[int(r["type_id"])] = out.get(int(r["type_id"]), 0) + int(r.get("units") or 0)
+        return out
+
+    def ids(d: dict, k: str) -> set[int]:
+        return {int(x) for x in d.get(k) or [] if str(x).lstrip("-").isdigit()}
+
+    def per(d: dict, k: str) -> dict[int, object]:
+        return {int(t): v for t, v in (d.get(k) or {}).items() if str(t).lstrip("-").isdigit()}
+
+    def levels(d: dict) -> dict[int, tuple]:
+        out: dict[int, tuple] = {}
+        for r in d.get("rows") or []:
+            out.setdefault(int(r["type_id"]), (int(r.get("me") or 0), int(r.get("te") or 0), bool(r.get("bpo"))))
+        return out
+    a, b = units(was), units(now)
+    items = set(a) | set(b)
+    for k in ("buy", "compressed", "compressed_off", "alchemy", "alchemy_off"):
+        items |= ids(was, k) | ids(now, k)
+    for k in ("overrides", "make_total", "spare_sell", "assign", "build_in", "buy_qty"):
+        items |= set(per(was, k)) | set(per(now, k))
+    names = mfg.names(db, items) if items else {}
+    name = lambda t: names.get(t) or str(t)                                    # noqa: E731
+    order = lambda ts: sorted(ts, key=lambda t: name(t).lower())               # noqa: E731
+    num = lambda v: f"{int(v):,}"                                              # noqa: E731
+    rows: list[list[str]] = []
+    for t in order(items):                                    # how many of each product
+        if a.get(t, 0) != b.get(t, 0):
+            rows.append([name(t), f"{num(a.get(t, 0))} → {num(b.get(t, 0))}", f"{b.get(t, 0) - a.get(t, 0):+,}".replace("-", "−")])
+    la, lb = levels(was), levels(now)
+    for t in order(set(la) & set(lb)):                        # a product's own blueprint
+        (m1, t1, o1), (m2, t2, o2) = la[t], lb[t]
+        if m1 != m2:
+            rows.append([name(t), f"ME {m1} → {m2}", ""])
+        if t1 != t2:
+            rows.append([name(t), f"TE {t1} → {t2}", ""])
+        if o1 != o2:
+            rows.append([name(t), "Copy → Original" if o2 else "Original → Copy", ""])
+    ba, bb = ids(was, "buy"), ids(now, "buy")
+    for t in order(ba ^ bb):                                  # build or buy
+        rows.append([name(t), "Build → Buy" if t in bb else "Buy → Build", ""])
+    oa, ob = per(was, "overrides"), per(now, "overrides")
+    for t in order(set(oa) | set(ob)):                        # a part's blueprint and job size
+        x, y = oa.get(t) or {}, ob.get(t) or {}
+        for k, label in (("me", "ME"), ("te", "TE"), ("runs_per_job", "Runs a job")):
+            if x.get(k) != y.get(k):
+                rows.append([name(t), f"{label} {x.get(k, 'auto')} → {y.get(k, 'auto')}", ""])
+        if bool(x.get("bpo")) != bool(y.get("bpo")):
+            rows.append([name(t), "Copy → Original" if y.get("bpo") else "Original → Copy", ""])
+    ma, mb = per(was, "make_total"), per(now, "make_total")
+    for t in order(set(ma) | set(mb)):                        # made on top of the need
+        if (ma.get(t) or 0) != (mb.get(t) or 0):
+            rows.append([name(t), f"{num(ma[t]) if ma.get(t) else 'as needed'} → {num(mb[t]) if mb.get(t) else 'as needed'}", "made in all"])
+    sa, sb = per(was, "spare_sell"), per(now, "spare_sell")
+    for t in order(set(sa) | set(sb)):
+        if (sa.get(t) or "jbv") != (sb.get(t) or "jbv"):
+            rows.append([name(t), f"{_SPARES.get(sa.get(t) or 'jbv', '?')} → {_SPARES.get(sb.get(t) or 'jbv', '?')}", "spare sold at"])
+    qa, qb = per(was, "buy_qty"), per(now, "buy_qty")
+    for t in order(set(qa) | set(qb)):                        # an amount typed on the Buy step
+        if qa.get(t) != qb.get(t):
+            rows.append([name(t), f"{num(qa[t]) if qa.get(t) else 'worked out'} → {num(qb[t]) if qb.get(t) else 'worked out'}", "to buy"])
+    for key, on, off in (("compressed", "Compressed", "Raw"), ("alchemy", "Unrefined", "Normal")):
+        ca, cb = ids(was, key) - ids(was, key + "_off"), ids(now, key) - ids(now, key + "_off")
+        xa, xb = ids(was, key + "_off"), ids(now, key + "_off")
+        for t in order((ca ^ cb) | (xa ^ xb)):
+            before = on if t in ca else off if t in xa else "Cheaper one"
+            after = on if t in cb else off if t in xb else "Cheaper one"
+            if before != after:
+                rows.append([name(t), f"{before} → {after}", ""])
+    wa, wb = per(was, "assign"), per(now, "assign")
+    ia, ib = per(was, "build_in"), per(now, "build_in")
+    people = ({int(x) for x in wa.values() if x} | {int(x) for x in wb.values() if x}
+              | ids(was, "slot_off") | ids(now, "slot_off"))
+    who: dict[int, str] = {}
+    if people:
+        from app.models import Character
+        who = {c.character_id: c.name for c in db.scalars(select(Character).where(Character.character_id.in_(people)))}
+    for t in order(set(wa) | set(wb)):                        # who builds it
+        if wa.get(t) != wb.get(t):
+            rows.append([name(t), f"{who.get(int(wa[t]), '?') if wa.get(t) else 'Automatic'} → {who.get(int(wb[t]), '?') if wb.get(t) else 'Automatic'}", "built by"])
+    if ia != ib:                                              # where it is built
+        hubs = {h.system_id: h.name for h in mfg.hub_systems(db)}
+        for t in order(set(ia) | set(ib)):
+            if ia.get(t) != ib.get(t):
+                rows.append([name(t), f"{hubs.get(int(ia[t]), '?') if ia.get(t) else 'Usual hub'} → {hubs.get(int(ib[t]), '?') if ib.get(t) else 'Usual hub'}", "built in"])
+    for c in sorted(ids(was, "slot_off") ^ ids(now, "slot_off"), key=lambda c: who.get(c, "")):
+        rows.append([who.get(c, str(c)), "In → Left out" if c in ids(now, "slot_off") else "Left out → In", ""])
+    ca, cb = supply.stock_choice(was), supply.stock_choice(now)
+    if ca["mode"] != cb["mode"]:
+        rows.append(["Stock counted", f"{_STOCK_MODES[ca['mode']]} → {_STOCK_MODES[cb['mode']]}", ""])
+    if ca["off"] != cb["off"]:
+        rows.append(["Places left out", f"{len(ca['off'])} → {len(cb['off'])}", ""])
+    if (ca["manual"] or "").strip() != (cb["manual"] or "").strip():
+        lines = lambda t: len([x for x in (t or "").splitlines() if x.strip()])    # noqa: E731
+        rows.append(["Pasted list", f"{lines(ca['manual'])} → {lines(cb['manual'])}", "lines"])
+    if bool(was.get("use_jobs", True)) != bool(now.get("use_jobs", True)):
+        rows.append(["Running jobs", "Counted → Left out" if was.get("use_jobs", True) else "Left out → Counted", ""])
+    # anything else a list can hold: named, so nothing differs without a row
+    seen = {"rows", "buy", "overrides", "make_total", "spare_sell", "buy_qty", "compressed", "compressed_off", "alchemy",
+            "alchemy_off", "assign", "build_in", "slot_off", "stock_mode", "stock_off", "stock_manual", "use_jobs", "project_id",
+            "capital_me", "capital_te", "stockpile", "stock_home", *mfg.LIST_MARKS}
+    plain = lambda v: json.dumps(v, sort_keys=True, default=str)               # noqa: E731
+    for k in sorted((set(was) | set(now)) - seen):
+        if not str(k).startswith("_") and plain(was.get(k)) != plain(now.get(k)):
+            rows.append([str(k).replace("_", " ").capitalize(), "changed", ""])
+    return rows
 
 
 def stash(db: Session, data: dict) -> bool:

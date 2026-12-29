@@ -63,7 +63,7 @@
     <div class="ore-pop-h"><h3>Fee check</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">what the plan predicts against what the game charged · jobs installed in the last day and a half</span></div>
     <div class="bw-pop-pills"><i class="hv-pill">{{ fee.jobs }} jobs</i><i class="hv-pill">Paid {{ fee.paid | isk }}</i><i class="hv-pill">Predicted {{ fee.predicted | isk }}</i>
-      <i class="hv-pill {{ 'hv-pill-cap' if fee.off_pct | abs > 2 else 'hv-pill-ok' }}" {{ tc('Reading it', [['Over', 'the plan predicts more', 'than you paid: it is cautious'], ['Under', 'the plan predicts less', 'than you paid: real fees are higher'], ['Usual causes', 'a cost index that moved', 'or a structure set up differently']]) }}>plan {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }}</i></div>
+      <i class="hv-pill {{ 'hv-pill-cap' if fee.off_pct | abs > 2 else 'hv-pill-ok' }}" {{ tc('Plan against paid', [['Difference', ('+' if fee.predicted >= fee.paid else '−') ~ ((fee.predicted - fee.paid) | abs | isk), 'predicted − paid']]) }}>plan {{ '%.1f' | format(fee.off_pct | abs) }}% {{ 'over' if fee.off_pct > 0 else 'under' }}</i></div>
     <table class="ore-t sortable" data-sort-key="build-feecheck">
       <thead><tr><th data-sort="text">Job</th><th data-sort="text">Where</th><th class="num" data-sort="num">Runs</th><th class="num" data-sort="num">Paid in game</th><th class="num" data-sort="num">Predicted</th><th class="num" data-sort="num" data-default="desc">Plan against paid</th></tr></thead>
       <tbody>{% for r in fee.all or fee.rows %}

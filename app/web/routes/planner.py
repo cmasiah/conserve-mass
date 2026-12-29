@@ -187,6 +187,9 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
            "mine_diff": (planner.difference(mine, data, mfg.names(db, {int(r["type_id"]) for r in data["rows"]}
                                                                     | {int(i["type_id"]) for i in mine.get("items") or []}))
                          if mine and planner.pending(mine, data) else None),
+           # the same, difference by difference: what Update takes, and (turned round) what Discard puts back
+           "mine_changes": planner.changes(db, mine["list"], data) if mine and planner.pending(mine, data) else [],
+           "mine_back": planner.changes(db, data, mine["list"]) if mine and planner.pending(mine, data) else [],
            "held_n": len(held), "names": mfg.names(db, {r["type_id"] for r in data["rows"]}),
            "targets": planner.targets_view(db, pj.settings(db)["targets"]) if st.get("blueprints") else [],
            "fee": planner.fee_check(db) if st.get("blueprints") else {"jobs": 0},
@@ -312,12 +315,14 @@ def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, mo
 
 def _bought_for(b: dict, a: dict) -> dict:
     """The Buy step's line on what was bought for the committed build on screen: since when
-    purchases count, and how much came from the market and by contract so far."""
+    purchases count (beside the day it was committed), how much came from the market and by
+    contract so far, and what the plan priced those purchases at."""
     try:
         when = planner._opened(b)
     except (KeyError, ValueError):
         when = None
-    return {"name": b["name"], "since": when,
+    return {"name": b["name"], "since": when, "at": str(b.get("at") or ""),
+            "planned": (b.get("plan") or {}).get("buy") or 0.0,
             "market": (a.get("bought") or 0.0) - (a.get("bought_contract") or 0.0),
             "market_units": (a.get("bought_units") or 0) - (a.get("bought_contract_units") or 0),
             "contract": a.get("bought_contract") or 0.0, "contract_units": a.get("bought_contract_units") or 0}
@@ -333,17 +338,32 @@ def _holds(db: Session, rows: list, limit: int = 2) -> str:
     return shown + (f" · +{len(units) - limit} more" if len(units) > limit else "")
 
 
+def _lines(db: Session, rows: list, limit: int = 12) -> list[list]:
+    """A list as hover rows: [product, how many, ""], and one row for what does not fit."""
+    units: dict[int, int] = {}
+    for r in rows or []:
+        units[int(r["type_id"])] = units.get(int(r["type_id"]), 0) + int(r.get("units") or 0)
+    names = mfg.names(db, set(units)) if units else {}
+    out = [[names.get(t) or str(t), f"{n:,}", ""] for t, n in list(units.items())[:limit]]
+    return out + ([["More", str(len(units) - limit), "products"]] if len(units) > limit else [])
+
+
 def _builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict) -> dict:
     """The switcher over every step: each committed build (the one on screen marked, and
     whether it has changes waiting for Update), and the plan: on screen, set aside, or none."""
     aside = planner.parked(db)
-    chips = [{"id": b["id"], "name": b["name"], "pct": planner.progress(b)["pct"], "done": b["done"],
-              "here": mine is not None and b["id"] == mine["id"],
-              "waiting": bool(b.get("work")) or (mine is not None and b["id"] == mine["id"] and planner.pending(b, data)),
-              "holds": _holds(db, planner.list_of(b).get("rows"), 3)} for b in builds]
+    chips = []
+    for b in builds:
+        p, here = planner.progress(b), mine is not None and b["id"] == mine["id"]
+        work = data if here else b.get("work")            # its list with changes it has not taken yet
+        waiting = bool(b.get("work")) or (here and planner.pending(b, data))
+        chips.append({"id": b["id"], "name": b["name"], "pct": p["pct"], "done": b["done"], "here": here, "waiting": waiting,
+                      "at": b.get("at"), "installed": p["installed"], "runs": p["runs"],
+                      "changes": len(planner.changes(db, b.get("list"), work)) if waiting and b.get("list") and work else 0,
+                      "holds": _holds(db, planner.list_of(b).get("rows"), 3), "lines": _lines(db, planner.list_of(b).get("rows"))})
     here = mine is None and bool(data["rows"])        # an empty list is not a plan yet: one set aside can come back
     rows = data["rows"] if here else (aside or {}).get("rows") or []
-    return {"builds": chips, "plan": {"here": here, "empty": not rows, "holds": _holds(db, rows),
+    return {"builds": chips, "plan": {"here": here, "empty": not rows, "holds": _holds(db, rows), "lines": _lines(db, rows),
                                       "blank": mine is None and not data["rows"]}}
 
 

@@ -637,7 +637,7 @@ def test_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monke
     assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
     assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
     assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
-    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "by parts made or in stock"],
+    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "parts already made"],
                                 ["In stock", "2,000", "uses 1,898"]]
     # Something really short says how much, and its bar stops there.
     seeded.get(Asset, 2).quantity = 1000
@@ -736,7 +736,7 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
     assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
     page = _steps(client)
-    assert "Job fees paid" in page and "of it by contract" in page and "Past builds" not in page
+    assert "Job fees paid" in page and '["By contract", "' in page.replace("&#34;", '"') and "Past builds" not in page
     # Released: it is a past build, with the same figures.
     client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
     seeded.expire_all()
@@ -919,7 +919,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
     page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
-    assert ["Spare", "10", "made on top, kept as stock"] in tile["card"] and tile["spare"] == "keep"
+    assert ["Spare", "10", "kept as stock"] in tile["card"] and tile["spare"] == "keep"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "jsv"})
     sold, _ = now()
     jsv = float(seeded.get(MarketPrice, PART).jita_sell)
@@ -979,7 +979,7 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     from app.config import get_settings
     cfg = get_settings()
     if cfg.orchard_ready:
-        assert f'href="{cfg.orchard_root}"' in chip and 'target="_blank" rel="noopener"' in chip and "the Orchard website" in chip and "↗" in chip
+        assert f'href="{cfg.orchard_root}"' in chip and 'target="_blank" rel="noopener"' in chip and "Orchard website" in chip and "↗" in chip
     else:
         assert 'href="/cherry"' in chip and "target=" not in chip
 
@@ -1396,7 +1396,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
         return {p.name: mfg.project_data(p) for p in seeded.scalars(select(MfgProject).where(MfgProject.is_draft.is_(False)))}
     d = drawer()
     assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
-    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "the list is not saved" in d
+    assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "list not saved" in d
     # Projects is a pop-up now, opened from the builds bar on every step; it comes back open after a save
     assert 'data-open-dialog="bw-projects-dlg"' in client.get("/industry/build/buy").text
     assert "bw-pj-open" in Path("app/web/static/build-projects.js").read_text()
@@ -1411,7 +1411,10 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     # The list changes: the drawer says so and offers to put the list into the project.
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Winter Order" in d and "the list has changed" in d and "Update Winter Order</button>" in d
+    assert "Changed since Winter Order · 1" in d and "1 changed since Winter Order" in d and "Update Winter Order</button>" in d
+    # the pill and the Update button say what differs, as values: the plates went from none to five
+    assert d.count('data-tip-head="Changed since Winter Order"') == 1 and 'data-tip-head="Update Winter Order"' in d
+    assert re.search(r'Capital Armor Plates(&#34;|"), ?(&#34;|")0 (→|\\u2192) 5(&#34;|"), ?(&#34;|")\+5', d)
     assert "On the list · changed" in d and "Open again</button>" in d
     assert [r["type_id"] for r in saved()["Winter Order"]["rows"]] == [HULL]
     page = client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "project_id": str(pid)},
@@ -1431,7 +1434,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Spring Order"})
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Spring Order" in d and "kept as a project first" in d
+    assert "Changed since Spring Order" in d and "saved as a project" in d        # (what Open does with the unsaved list)
     page = client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf},
                        headers={"referer": "http://testserver/industry/build/plan"}).text
     assert "Opened “Winter Order”. The list you had is kept as “Spring Order (kept " in page
@@ -1511,7 +1514,9 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     plan = client.get("/industry/build/plan").text
     advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
     assert '<span data-copy="Capital Armor Plates">Capital Armor Plates</span></td><td class="num" data-v="20">20</td>' in advice
-    assert "Titanium Carbide" not in advice and "1 cheaper built" in advice     # cheaper to build: counted, not listed
+    # cheaper to build: counted, not listed; the count's hover names it and what buying would add
+    assert "Titanium Carbide" not in advice.split("<table")[1] and "1 cheaper built" in advice
+    assert re.search(r'\["Titanium Carbide", "[^"]+", "dearer bought"\]', advice.replace("&#34;", '"'))
     # "Bought at" is a choice on the row: it prices the part another way without switching it to Buy
     assert '<option value="buy" selected>JBV</option>' in advice.replace("selected >", "selected>")
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "price_at": "depth"})

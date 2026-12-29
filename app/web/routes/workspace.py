@@ -141,13 +141,22 @@ def projects_view(db: Session, data: dict, projects: list) -> dict:
         shown = " · ".join(f"{n:,} × {name}" for name, n in lines[:4])
         return shown + (f" · +{len(lines) - 4} more" if len(lines) > 4 else "")
     src = next(((p, d) for p, d in saved if p.id == data.get("project_id")), None)
-    now = holds(data.get("rows"))
     changed = bool(src) and not same_build(data, src[1])
+
+    def delta(lines: list[tuple[str, int]], same: bool) -> list[list[str]]:
+        """What updating a project with the list changes in it, product by product (hover rows)."""
+        was, to = dict(lines), dict(now)
+        out = [[n, f"{was.get(n, 0):,} → {to.get(n, 0):,}", ""] for n in dict.fromkeys([*was, *to]) if was.get(n, 0) != to.get(n, 0)]
+        return out[:14] or ([] if same else [["Choices", "differ", ""]])
+    now = holds(data.get("rows"))
     rows = [{"id": p.id, "name": p.name, "saved": p.updated_at, "lines": holds(d.get("rows")),
              "holds": words(holds(d.get("rows"))) or "Empty", "current": bool(src) and p.id == src[0].id,
-             "same": same_build(data, d)} for p, d in saved]
+             "same": same_build(data, d), "delta": delta(holds(d.get("rows")), same_build(data, d))} for p, d in saved]
+    from app.services import planner
     return {"current": {"lines": now, "empty": not now, "source": {"id": src[0].id, "name": src[0].name} if src else None,
-                        "changed": changed, "unsaved": bool(now) and (src is None or changed)},
+                        "changed": changed, "unsaved": bool(now) and (src is None or changed),
+                        # what differs from the project it came from, difference by difference
+                        "changes": planner.changes(db, src[1], data) if changed else []},
             "rows": rows}
 
 

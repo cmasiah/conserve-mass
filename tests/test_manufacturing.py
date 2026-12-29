@@ -559,7 +559,7 @@ def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
     # price at all (Jita's feed means nothing for a hull), and the build shows no profit.
     sv = res.sell[HULL]
     assert sv["channel"] == "contract" and sv["gross"] is None and sv["net"] is None
-    assert sv["export"] == 0 and sv["fee_pct"] == 0 and "set your contract price" in sv["source"]
+    assert sv["export"] == 0 and sv["fee_pct"] == 0 and "no contract price set" in sv["source"]
     assert res.unpriced == [HULL] and res.profit is None and res.sell_net == 0
     page = _steps(client)
     assert "Naglfar has no sale price" in page
@@ -2092,7 +2092,7 @@ def test_highsec_reactions_are_flagged_and_the_buy_order_fee_is_optional(client,
     seeded.commit()
     res = now()
     assert res.highsec_reactions == ["AC2E-3"]
-    assert "Reactions can't run in high security space: AC2E-3" in _steps(client)
+    assert '["AC2E-3", "highsec", "no reactions there"]' in _steps(client).replace("&#34;", '"')      # the hover names the systems
     assert "Highsec reactions" in _steps(client) and "Highsec reactions" in _steps(client, "plan")
     seeded.get(MapSystem, 30000001).security = -0.38
     seeded.commit()
@@ -2481,7 +2481,7 @@ def test_the_fountain_market_is_bought_from_by_itself_when_it_covers_all_of_it_f
     page = _steps(client)
     assert "1 item bought there" in page and "Not there" in page
     page = _steps(client)
-    assert "Bought in the Fountain market" in page          # its own shopping section
+    assert "Bought in Fountain" in page and 'id="bw-fountain"' in page          # its own shopping section
     assert "Fountain saves" in _steps(client, "plan")
     # dearer for the whole amount (the cheap orders run out): not taken
     _fountain(seeded, {TRIT: [[4.0, 400], [5.2, need]]})

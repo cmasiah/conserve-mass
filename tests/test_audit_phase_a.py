@@ -1,4 +1,6 @@
 """Audit phase A (security and wrong numbers): what was fixed stays fixed."""
+import re
+
 import pytest
 
 from tests.test_characters import client, seeded      # noqa: F401 (fixtures)
@@ -241,13 +243,13 @@ def test_the_build_page_says_how_old_its_prices_are(client, seeded, monkeypatch)
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
     fresh = client.get("/industry/build/buy").text
     assert " old</a>" not in fresh                       # every price in use was read this hour: no warning
-    assert '"Prices", "' in fresh.replace("&#34;", '"') and "the oldest Jita price used" in fresh      # the age is on the hover
+    assert re.search(r'\["Oldest price", "\d+m old", "Jita"\]', fresh.replace("&#34;", '"'))       # the age is on the hover, as a figure
     seeded.get(MarketPrice, TRIT).updated_at = utcnow() - timedelta(days=3, hours=2)
     seeded.commit()
     mfg.clear_caches()
     for step in ("plan", "buy", "sell"):
         page = client.get(f"/industry/build/{step}").text
-        assert "prices 3d old" in page and "Oldest Jita price" in page and "3d 2h ago" in page, step
+        assert "prices 3d old" in page and "Oldest price" in page and "3d 2h ago" in page, step
     seeded.get(MarketPrice, TRIT).updated_at = utcnow() - timedelta(hours=5)
     seeded.commit()
     mfg.clear_caches()

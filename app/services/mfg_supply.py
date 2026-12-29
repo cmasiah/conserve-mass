@@ -633,7 +633,7 @@ def sell_prices(db: Session, ids, s: dict, units: dict[int, int] | None = None) 
             out[tid] = {"gross": gross, "net": gross, "source": src, "note": n, "market": jita_sell,
                         "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {},
                         "home": home_sell, "home_name": home_name} if gross else \
-                {"gross": None, "net": None, "source": "set your contract price", "note": None, "market": jita_sell,
+                {"gross": None, "net": None, "source": "no contract price set", "note": None, "market": jita_sell,
                  "fee_pct": 0.0, "export": 0.0, "channel": channel, "options": {}, "home": home_sell,
                  "home_name": home_name}
             continue
@@ -651,7 +651,7 @@ def sell_prices(db: Session, ids, s: dict, units: dict[int, int] | None = None) 
             opts["fountain"] = {"gross": f_list, "fee_pct": f_fee, "export": 0.0,
                                 "net": f_list * (1 - f_fee / 100),
                                 "source": ("your price" if n is not None else
-                                           f"undercut in {home_name}" if home_sell else "undercut Jita's price (no Fountain orders seen)")}
+                                           f"undercut in {home_name}" if home_sell else "undercut Jita · Fountain empty")}
         j_list = n.value if n is not None else undercut(jita_low)
         if j_list:
             export = ship_cost(rate, vol, j_list)
