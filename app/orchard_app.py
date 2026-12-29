@@ -211,7 +211,7 @@ def shop(request: Request, m: OrchardMember = Depends(member), db: Session = Dep
     imgcache.prewarm([("types", h["id"], v) for h in hulls for v in ("bp", "bpc")], size=128)
     return _page(request, "orchard.html", me=m, role=svc.role_of(db, m), items=items, presets=svc.PRESETS,
                  stock=stock, orders=svc.orders_of(db, m.character_id, 5), tour=not toured,
-                 remind=remind, remind_hulls=hulls, remind_stats=svc.reminder_stats(db) if remind else None)
+                 remind=remind, remind_hulls=hulls)
 
 
 @app.post("/reminder/ack")

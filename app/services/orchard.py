@@ -799,14 +799,6 @@ def reminder_hulls(db: Session) -> list[dict]:
     return [{"id": got[n], "name": h} for n, h in want.items() if n in got]
 
 
-def reminder_stats(db: Session) -> dict:
-    """The last 30 days in three numbers for the reminder, totals only (nobody is named):
-    {made, pilots, asked}: copies made, how many pilots made them, copies requested."""
-    rows = copiers(db, 30)
-    return {"made": sum(r["made"] for r in rows), "pilots": sum(1 for r in rows if r["made"]),
-            "asked": sum(r["asked"] for r in rows)}
-
-
 COPIER_DAYS = (30, 90, 0)              # the periods the Copiers view offers; 0 = everything kept
 
 

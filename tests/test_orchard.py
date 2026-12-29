@@ -707,7 +707,7 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     page = portal.get("/").text
     assert 'id="or-reminder"' in page and "We need your help" in page and "/static/orchard/reminder.js" in page
     assert 'id="or-rem-ok" disabled>Acknowledge</button>' in page and "New to copying?" in page and "It copies while you sleep" in page
-    assert "reimburs" not in page and "Costs are covered" not in page and 'class="or-rem-stats"' not in page    # no copies yet: no numbers   # greyed out at first
+    assert "reimburs" not in page and "Costs are covered" not in page and page.count("<li") - first.count("<li") == 3      # three points, no numbers   # greyed out at first
     assert "WAIT = 4000" in open("app/web/static/orchard/reminder.js").read()
     # its picture: the game's original and copy pictures of a capital hull, picked in the page among the ones the game data knows
     assert orchard.reminder_hulls(db) == [{"id": 23912, "name": "Thanatos"}, {"id": 11568, "name": "Avatar"}]
@@ -720,16 +720,6 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     assert portal.post("/reminder/ack", json={"csrf": csrf}).json() == {"ok": True}
     assert 'id="or-reminder"' not in portal.get("/").text
     assert 'id="or-reminder"' in portal.get("/?remind=1").text                  # to look at it again
-    # with copy jobs read, the last 30 days show as totals (nobody is named)
-    from app.models import CherryCopyLog, EntityName
-    from app.db import utcnow
-    db.add(CherryCopyLog(job_id=1, corporation_id=CORP, installer_id=700, blueprint_type_id=9001, runs=12, status="delivered",
-                         start_date=utcnow(), end_date=utcnow()))
-    db.add(EntityName(entity_id=700, name="Busy Copier", category="character"))
-    db.commit()
-    assert orchard.reminder_stats(db) == {"made": 12, "pilots": 1, "asked": 0}
-    again = portal.get("/?remind=1").text
-    assert 'class="or-rem-stats"' in again and '<b data-count="12">12</b>copies made' in again and "Busy Copier" not in again
     db.expire_all()
     now = datetime.now(timezone.utc)
     assert not orchard.reminder_due(db, 555, now)
