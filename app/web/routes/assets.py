@@ -223,7 +223,7 @@ def _lines_for(db: Session, ctx: dict, q: str, site: int, owner: str, division: 
     import time
     from app.db import write_generation
     from app.services import owner as account
-    from app.web import timing
+    from app import timing
     key = (account.current(), write_generation(), q, site, owner, division, container, watched, who, kind,
            skip, len(hidden), hash(frozenset(hidden)))
     hit = _KEPT.get(key)
@@ -337,7 +337,7 @@ def _owners(db: Session, ctx: dict) -> list[tuple[int, str]]:
 def assets_page(request: Request, q: str = "", site: int = 0, owner: str = "",
                 division: str = "", container: int = 0, watched: int = 0, who: str = "",
                 kind: str = "", skip: str = "", ships: str = "", db: Session = Depends(get_db, scope="function")):
-    from app.web import timing
+    from app import timing
     with timing.span("places"):
         ctx = _context(db)
     kind = ",".join(kind_list(kind))

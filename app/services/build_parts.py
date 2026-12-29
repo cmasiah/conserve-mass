@@ -452,3 +452,54 @@ def own_project(db: Session, pid) -> MfgProject | None:
     """A saved project, only if it's yours."""
     p = db.get(MfgProject, int(pid)) if pid else None
     return p if p is not None and p.owner_id == owner.current() else None
+
+
+def set_source(db: Session, data: dict, type_id: int, src: str) -> None:
+    """Price one item a set way (JBV, market depth, depth + shipping) in one go, where the
+    per-item button steps through them. A made item is switched to buy; the price choice is
+    kept for the item (every build), build-or-buy is this build's."""
+    s = mfg.settings(db)
+    srcs = dict(s.get("item_sources") or {})
+    if src == "auto":                   # back to its category's price, and Fountain when that is cheaper
+        srcs.pop(str(type_id), None)
+        mfg.save_settings(db, {"item_sources": srcs})
+        return
+    srcs[str(type_id)] = src
+    if type_id in mfg.recipes(db):
+        group = supply.groups_for(db, {type_id}).get(type_id, "")
+        never = supply.rule_hit(s.get("never_build") or [], type_id, group,
+                                mfg.names(db, {type_id}).get(type_id, ""))
+        buy = set(data["buy"])
+        if not never and type_id not in buy:
+            buy.add(type_id)
+            data["buy"] = sorted(buy)
+    mfg.save_settings(db, {"item_sources": srcs})
+
+
+def cycle_source(db: Session, data: dict, type_id: int, price_only: bool = False) -> None:
+    """The per-item button on the production tree: Build → Buy at JBV → Buy by market
+    depth → Buy by depth + shipping → Build. Raw materials cycle the three buy prices.
+    The price choice is kept for the item (every build); build-or-buy is this build's."""
+    s = mfg.settings(db)
+    srcs = dict(s.get("item_sources") or {})
+    made = type_id in mfg.recipes(db)
+    group = supply.groups_for(db, {type_id}).get(type_id, "")
+    never = supply.rule_hit(s.get("never_build") or [], type_id, group,
+                            mfg.names(db, {type_id}).get(type_id, ""))
+    buy = set(data["buy"])
+    cat = supply.categories_for(db, {type_id}).get(type_id)
+    cur = srcs.get(str(type_id)) or supply.source_for(s, cat)[0] + ("+ship" if supply.source_for(s, cat)[1] else "")
+    states = ([] if (not made or never or price_only) else [None]) + list(supply.ITEM_CYCLE)
+    if made and not never and type_id not in buy and not price_only:
+        i = 0
+    else:
+        i = states.index(cur) if cur in states else (len(states) - 1)
+    nxt = states[(i + 1) % len(states)]
+    if nxt is None:
+        buy.discard(type_id)
+    else:
+        srcs[str(type_id)] = nxt
+        if made and not never:
+            buy.add(type_id)
+    data["buy"] = sorted(buy)
+    mfg.save_settings(db, {"item_sources": srcs})

@@ -529,12 +529,12 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
 
 def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
     """They used to print the raw owner keys: ('corp', 98000001) → ('char', 90000001)."""
-    from app.web.routes import planner as route
     move = {"site": 1, "site_label": "AC2E-3 - Sotiyo", "system": "AC2E-3", "kind": "before",
             "from": ("corp", 98000001), "to": ("char", 90000001), "from_label": "Test Corp", "to_label": "Test Pilot's hangar",
             "items": [{"type_id": TRIT, "name": "Tritanium", "qty": 7, "value": 31.5, "m3": 0.07, "for": ["Capital Armor Plates"]}],
             "value": 31.5, "m3": 0.07, "key": "hand:1"}
-    monkeypatch.setattr(route.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
+    from app.services import build_page
+    monkeypatch.setattr(build_page.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
     _naglfar_x2(client, seeded, monkeypatch)                  # (after the stand-in: adding to the list draws the page)
     page = _steps(client, "haul")
     assert re.search(r"<b>Test Corp</b> <i[^>]*>→</i> <b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
@@ -866,7 +866,7 @@ def test_homes_list_is_built_again_as_soon_as_something_is_saved(client, seeded,
 def test_home_never_sets_off_a_price_or_order_fetch(client, seeded, monkeypatch):
     """Home reloads itself every two minutes. It shows the build from what is already kept and
     asks nothing of Jita or ESI; the Build page is where prices are brought up to date."""
-    from app.web.routes import planner as routes
+    from app.services import build_page as routes
     _naglfar_x2(client, seeded, monkeypatch)
     asked = []
     monkeypatch.setattr(routes, "_refresh_prices", lambda *a, **k: asked.append("prices"))
@@ -1266,7 +1266,8 @@ def test_isk_tied_up_runs_from_the_first_purchase_to_the_sale(client, seeded, mo
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3b"})
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    waves = routes._waves(res, routes._build_order(res), None)
+    from app.services import build_parts
+    waves = routes._waves(res, build_parts.build_order(res), None)
     T = planner.tied_up(res, waves, res.profit)
     start = res.material_cost + res.stock_used + res.bpc_cost + res.haul_cost
     assert T["start"] == pytest.approx(start) and T["peak"] == pytest.approx(start + res.job_cost)

@@ -1216,7 +1216,7 @@ def _costed_once(db: Session, data: dict) -> "Result":
     """The build costed (see _compute_alch), from the kept copy when nothing it rests on
     changed. A session holding changes of its own that are not committed yet always costs
     afresh and keeps nothing: what it sees is not what everyone else would."""
-    from app.web import timing
+    from app import timing
     if has_unsaved_writes(db):
         timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)

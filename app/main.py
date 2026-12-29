@@ -126,9 +126,10 @@ class SecurityHeaders:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
-        from app.web import csp, timing
+        from app import timing
+        from app.web import csp
         nonce, token = csp.start()
-        # How long the page took and where (see app/web/timing.py). Not for static files, and
+        # How long the page took and where (see app/timing.py). Not for static files, and
         # not for the link page, the one address that may be open to the internet.
         timed = None if scope.get("path", "").startswith(("/static/", "/link")) else timing.begin()
 

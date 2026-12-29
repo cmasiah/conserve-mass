@@ -158,7 +158,7 @@ def _page_ctx(db: Session, request: Request) -> tuple:
 
 @router.get("")
 def command_center(request: Request, db: Session = Depends(get_db, scope="function")):
-    from app.web import timing
+    from app import timing
     with timing.span("plan"):
         ctx, pilots, stand_in, s = _page_ctx(db, request)
     with timing.span("fuel"):
