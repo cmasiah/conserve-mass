@@ -123,6 +123,33 @@
     {% else %}<span class="ore-empty">No journal yet</span>{% endif %}
   </section>
 
+  {#- What your characters in the blueprint corporation paid to copy its blueprints (all time,
+      whatever period and wallets are picked above). -#}
+  {% if copies.chars %}
+  <section class="ore-panel" id="corp-copies">
+    <div class="ore-bar">
+      <h2>Corp blueprint copies</h2><span class="ore-tag">{{ copies.corp or 'Blueprint corporation' }} · all time</span>
+      <span class="ore-spacer"></span>
+      <span class="hv-pills">
+        <i class="hv-pill hv-pill-front">{{ copies.isk | isk }} paid</i><i class="hv-pill">{{ '{:,}'.format(copies.jobs) }} copy jobs</i>
+        {% if copies.since %}<i class="hv-pill">since {{ copies.since.strftime('%Y-%m-%d') }}</i>{% endif %}
+        {% if copies.unmatched.n %}<i class="hv-pill hv-pill-cap" {{ tc('Not counted', [['Copy fees', copies.unmatched.isk | isk, ''], ['Lines', copies.unmatched.n, ''], ['Job', 'never read', '']]) }}>{{ copies.unmatched.n }} unmatched</i>{% endif %}
+        {% if copies.own.n %}<i class="hv-pill" {{ tc('Not counted', [['Copy fees', copies.own.isk | isk, ''], ['Lines', copies.own.n, ''], ['Job', 'own blueprint', '']]) }}>{{ copies.own.n }} own</i>{% endif %}
+      </span>
+    </div>
+    {% if copies.months %}
+    <table class="ore-t sortable" data-sort-key="wallet-corp-copies">
+      <thead><tr><th data-sort="text">Month</th>{% for c in copies.chars %}<th class="num" data-sort="num">{{ c.name }}</th>{% endfor %}<th class="num" data-sort="num">Copy jobs</th><th class="num" data-sort="num">Paid</th></tr></thead>
+      <tbody>{% for m in copies.months %}
+        <tr><td data-v="{{ m.month }}">{{ m.month }}</td>{% for c in copies.chars %}<td class="num" data-v="{{ m.by.get(c.id, 0) }}">{{ m.by.get(c.id) | isk if m.by.get(c.id) else '—' }}</td>{% endfor %}
+          <td class="num" data-v="{{ m.jobs }}">{{ '{:,}'.format(m.jobs) }}</td><td class="num" data-v="{{ m.isk }}"><b>{{ m.isk | isk }}</b></td></tr>{% endfor %}
+      </tbody>
+      <tfoot><tr><th>All time</th>{% for c in copies.chars %}<th class="num">{{ c.isk | isk if c.isk else '—' }}</th>{% endfor %}<th class="num">{{ '{:,}'.format(copies.jobs) }}</th><th class="num">{{ copies.isk | isk }}</th></tr></tfoot>
+    </table>
+    {% else %}<span class="ore-empty">No copy fees matched to a corp job yet</span>{% endif %}
+  </section>
+  {% endif %}
+
   <section class="ore-panel">
     <h2>Wallets</h2>
     <table class="ore-t sortable" data-sort-key="wallet-list">
