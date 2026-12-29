@@ -142,10 +142,32 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     planner.observe(seeded)
     seeded.commit()
     b = planner.started(seeded)[0]
-    assert "400" not in b["seen"] and b["done"] and planner.reserved(seeded) == {}
+    assert "400" not in b["seen"] and b["done"] and planner.held_by(b) == {}
+    # every job is in: it holds no material any more, but the two hulls its jobs are making are
+    # its own. A second order of the same hull does not count them as on their way...
+    assert planner.made_by(b) == {HULL: 2} and planner.reserved(seeded) == {HULL: 2}
+    # (a build that needs that hull as a part would otherwise count the two as on their way)
+    # ...until the build is finished: then nothing is held for it
     assert client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf}, follow_redirects=False).status_code == 303
     seeded.expire_all()
-    assert planner.started(seeded) == []
+    assert planner.started(seeded) == [] and planner.reserved(seeded) == {}
+
+
+def test_what_a_committed_build_holds_comes_off_its_running_jobs_before_the_stock(client, seeded, monkeypatch):
+    """A committed build's jobs are its own. Ten plates held for it, ten in production and
+    plates in stock: the next plan counts none of the ten in production and all of the stock."""
+    from app.services import mfg
+    csrf, _home, _far = _two_stockpiles(client, seeded, monkeypatch)
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    stock0 = mfg.compute(seeded, dict(data)).plan.from_stock[PART]
+    _job(seeded, 601, PART, 10)
+    free = mfg.compute(seeded, dict(data)).plan
+    assert free.from_jobs.get(PART)                                               # the rest of the need, after stock
+    held = mfg.compute(seeded, {**data, "_reserved": {PART: 10}}).plan
+    assert not held.from_jobs.get(PART) and held.from_stock[PART] == stock0
+    more = mfg.compute(seeded, {**data, "_reserved": {PART: 12}}).plan              # two more than the jobs make
+    assert not more.from_jobs.get(PART) and more.from_stock[PART] == stock0 - 2
 
 
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
@@ -737,7 +759,7 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
     assert (a["bought_units"], a["bought"]) == (2752, 2000 * 5.0 + 752 * 6.0)
     assert (a["sold_units"], a["sold"]) == (1, 3.1e9)
     page = _steps(client)
-    assert "Job fees paid" in page and '["By contract", "' in page.replace("&#34;", '"') and "Past builds" not in page
+    assert "Job fees paid" in page and '["By contract", "' in page.replace("&#34;", '"') and "Past builds ·" not in page
     # Released: it is a past build, with the same figures.
     client.post(f"/industry/planner/started/{b['id']}/finish", data={"csrf": csrf})
     seeded.expire_all()
@@ -1515,7 +1537,7 @@ def test_a_count_beside_a_copyable_name_copies_the_name_and_the_number(client, s
     advice = plan.split('id="bw-advice"')[1].split("</section>")[0]
     assert '<span data-copy="Capital Armor Plates">Capital Armor Plates</span></td><td class="num" data-v="20">20</td>' in advice
     # cheaper to build: counted, not listed; the count's hover names it and what buying would add
-    assert "Titanium Carbide" not in advice.split("<table")[1] and "1 cheaper built" in advice
+    assert 'data-copy="Titanium Carbide"' not in advice and "1 cheaper built" in advice
     assert re.search(r'\["Titanium Carbide", "[^"]+", "dearer bought"\]', advice.replace("&#34;", '"'))
     # "Bought at" is a choice on the row: it prices the part another way without switching it to Buy
     assert '<option value="buy" selected>JBV</option>' in advice.replace("selected >", "selected>")

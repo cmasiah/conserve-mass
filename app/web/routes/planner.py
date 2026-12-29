@@ -292,9 +292,25 @@ async def set_began(request: Request, db: Session = Depends(get_db, scope="funct
 async def finish_build(request: Request, bid: str, db: Session = Depends(get_db, scope="function")):
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    if not planner.finish(db, bid):
+    return _end_build(request, db, bid, keep=True)
+
+
+@router.post("/started/{bid}/drop")
+async def drop_build(request: Request, bid: str, db: Session = Depends(get_db, scope="function")):
+    """Back out of a committed build: it is taken off the builds and nothing is kept of it.
+    Its list is not lost: on screen it becomes a plan again (or a saved project, when another
+    plan is already set aside)."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    return _end_build(request, db, bid, keep=False)
+
+
+def _end_build(request: Request, db: Session, bid: str, keep: bool):
+    name = build_page.end_build(db, bid, keep)
+    if name is None:
         raise HTTPException(404)
     db.commit()
+    flash(request, f"{name} finished: it is under Past builds on the Sell step." if keep else f"{name} dropped.")
     return _back()
 
 

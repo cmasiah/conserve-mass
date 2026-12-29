@@ -162,7 +162,13 @@ def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0),
     if system_id.isdigit():
         sup = {h.system_id for h in mfg.hub_systems(db) if h.name in (mfg.settings(db).get("super_hubs") or [])}
         if int(system_id) in sup and not mfg.is_super(db, type_id):
-            return _back(request, anchor="plan")      # only supers and titans may go to the alliance hub
+            flash(request, "Only supers and titans are built in the supers' hub.", "error")
+            return _back(request, anchor="plan")
+        s = mfg.settings(db)
+        hub = next((h for h in mfg.hub_systems(db) if h.system_id == int(system_id)), None)
+        if hub is not None and hub.name in (s.get("planning_hubs") or []):
+            flash(request, f"{hub.name} is a Monthly window hub: compared, never built in. Untick Monthly window on Settings › Hubs to build there.", "error")
+            return _back(request, anchor="plan")
         moves[str(type_id)] = int(system_id)
     else:
         moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it

@@ -791,6 +791,14 @@ def test_compressed_gas_compared_and_swapped(client, seeded, monkeypatch):
     auto = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert auto.gas[0]["use"] and auto.gas[0]["auto"] and GAS not in auto.plan.buy
     assert auto.plan.buy[CGAS] == auto.gas[0]["need_c"]
+    # The Buy step's line for the compressed gas says what it stands for: the raw gas the build
+    # needs, what decompressing keeps, and the compressed amount (it used to show a dash).
+    buy = client.get("/industry/build/buy").text.replace("&#34;", '"')
+    line = buy.split('data-v="Compressed Atmospheric Gases"')[1].split("</tr>")[0]
+    g = auto.gas[0]
+    assert f'["Build needs", "{g["need"]:,}", "Atmospheric Gases"], ["Kept decompressing", "95%", ""], ["Compressed needed", "{g["need_c"]:,}", ""]' in line
+    assert f'<td class="num dim" data-v="{g["need_c"]}" data-tip-head="Decompressed"' in line and f'>{g["need_c"]:,}</td>' in line
+    assert 'name="qty"' in line                                   # and its amount can be typed, like any other line
     # Picking raw sticks, even though compressed is cheaper.
     client.post("/industry/manufacturing/compressed", data={"csrf": csrf, "type_id": GAS, "on": "0"})
     seeded.expire_all()
@@ -1113,6 +1121,15 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     assert part["plan"]["name"] == "L-A5XP" and part["plan"]["planning"] and part["plan"]["runs_30d"] > 0
     page = _steps(client)
     assert "Where to build" in page
+    # A Monthly window hub is compared, never built in: the menu marks it, and asking says why.
+    marked = re.findall(r'\{[^{}]*"name": "L-A5XP"[^{}]*\}', page.replace("&#34;", '"'))
+    assert marked and all('"plan": true' in m for m in marked)
+    from pathlib import Path
+    assert "compare only" in (Path(mfg.__file__).parents[1] / "web" / "static" / "plan.js").read_text()
+    back = client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000003"})
+    assert "L-A5XP is a Monthly window hub" in back.text
+    seeded.expire_all()
+    assert not (mfg.project_data(mfg.draft(seeded)).get("build_in") or {}).get(str(PART))
     # Move the hull to R3W: its job runs there; hauls follow once structures are real.
     client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": PART, "system_id": "30000002"})
     seeded.expire_all()

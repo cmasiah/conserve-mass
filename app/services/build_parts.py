@@ -12,6 +12,12 @@ from app.services import mfg_supply as supply
 from app.services.industry import GOLD_SLOTS
 
 
+# What a new build starts without; everything else (stock choice, hubs, hauling,
+# capital ME/TE...) carries over.
+BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
+              "tasks", "assign", "no_haul", "make_total", "buy_qty", "began", "build_id", "spare_sell")
+
+
 def build_order(res: mfg.Result) -> list[list[dict]]:
     """Stages to start jobs in: stage 1 needs nothing made, each later stage needs
     something from an earlier one (so Safeguards come before what they go into)."""

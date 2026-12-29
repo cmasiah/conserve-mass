@@ -78,7 +78,9 @@
       <thead><tr><th data-sort="text">Part</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Build each</th><th class="num" data-sort="num">Buy each</th><th data-sort="text">Bought at</th><th class="num" data-sort="num" data-default="desc">Buying saves</th><th data-nosort></th></tr></thead>
       <tbody>{% for r in cheaper %}
         <tr><td data-v="{{ r.name }}">{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.units }}">{{ '{:,}'.format(r.units) }}</td>
-          <td class="num" data-v="{{ r.build_each }}">{{ r.build_each | isk }}</td><td class="num" data-v="{{ r.buy_each }}">{{ r.buy_each | isk }}</td>
+          {#- what making it is made of: every input and the fees, so the figure can be checked -#}
+          {% set bp = namespace(r=[]) %}{% for what, v, note in r.parts[:9] %}{% set bp.r = bp.r + [[what, v | isk, note]] %}{% endfor %}{% if r.parts | length > 9 %}{% set bp.r = bp.r + [['And', (r.parts | length - 9) ~ ' more', (r.parts[9:] | sum(attribute=1)) | isk]] %}{% endif %}
+          <td class="num" data-v="{{ r.build_each }}" {{ tc('Make ' ~ '{:,}'.format(r.units) ~ ' · ' ~ (r.build_all | isk), bp.r) }}>{{ r.build_each | isk }}</td><td class="num" data-v="{{ r.buy_each }}">{{ r.buy_each | isk }}</td>
           <td class="dim" data-v="{{ r.source }}"><form method="post" action="/industry/manufacturing/step/{{ r.type_id }}" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
             <select name="price_at" class="bw-at" aria-label="Price {{ r.name }} is bought at">
               <option value="auto" {{ 'selected' if not r.own }}>{{ r.source if not r.own else 'Automatic' }}</option>
@@ -164,6 +166,8 @@
 {% elif step == 'buy' %}
   <section class="ore-panel" id="bw-buy">
     {% set by_name = namespace(m={}, id={}) %}{% for t in tree.buys %}{% set _ = by_name.m.update({t.name: t.m}) %}{% set _ = by_name.id.update({t.name: t.type_id}) %}{% endfor %}
+    {#- Gas bought compressed: the line is the compressed gas; what the build needs is the raw one, decompressed. -#}
+    {% set gasc = {} %}{% for o in res.gas if o.use %}{% set _ = gasc.update({res.names.get(o.compressed, ''): o}) %}{% set _ = by_name.id.update({res.names.get(o.compressed, ''): o.compressed}) %}{% endfor %}
     {% set typed = data.buy_qty or {} %}
     {% set exact = namespace(t='') %}{% for t, n in res.plan.buy.items() if n > 0 %}{% set exact.t = exact.t ~ res.names.get(t, t) ~ ' ' ~ n ~ '\n' %}{% endfor %}
     {% set typed_n = (data.buy_qty or {}) | select('in', buy_worked | map('string') | list) | list | length %}
@@ -190,9 +194,11 @@
         <button type="button" class="ore-chip" data-copy="{{ sec.text }}">Copy list</button></summary>
       <table class="ore-t sortable" data-sort-key="build-buy-items"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Build needs</th><th class="num" data-sort="num">In stock</th><th data-nosort>Stock · to buy</th><th class="num" data-sort="num">To buy</th><th class="num" data-sort="num">Extra</th>{% if ingame().window %}<th data-nosort></th>{% endif %}</tr></thead>
         <tbody>{% for line in lines if line %}{% set p = line.rsplit(' ', 1) %}{% set m = by_name.m.get(p[0]) %}{% set tid = by_name.id.get(p[0]) %}{% set mine = tid and (tid | string) in typed %}
-          <tr><td class="pl-gx-n" data-v="{{ p[0] }}" {% if m %}{{ tc(p[0], m.card) }}{% endif %}><span data-copy="{{ p[0] }}">{{ p[0] }}</span></td>
-            <td class="num dim" data-v="{{ m.qty if m else 0 }}">{{ '{:,}'.format(m.qty) if m else '—' }}</td>
-            <td class="num dim" data-v="{{ m.have if m else 0 }}">{{ '{:,}'.format(m.have) if m else '—' }}</td>
+          {% set cg = gasc.get(p[0]) %}{% set chave = res.stock.get(cg.compressed, 0) if cg else 0 %}
+          {% set ccard = [['Build needs', '{:,}'.format(cg.need), res.names.get(cg.raw, 'raw gas')], ['Kept decompressing', '%g%%' | format(cg.kept), ''], ['Compressed needed', '{:,}'.format(cg.need_c), ''], ['Raw would cost', (cg.raw_cost | isk) if cg.raw_cost else '—', ''], ['Compressed costs', (cg.comp_cost | isk) if cg.comp_cost else '—', ''], ['Saves', (cg.saving | isk) if cg.saving else '—', '']] if cg else [] %}
+          <tr><td class="pl-gx-n" data-v="{{ p[0] }}" {% if m %}{{ tc(p[0], m.card) }}{% elif cg %}{{ tc(p[0], ccard) }}{% endif %}><span data-copy="{{ p[0] }}">{{ p[0] }}</span></td>
+            <td class="num dim" data-v="{{ m.qty if m else (cg.need_c if cg else 0) }}" {% if cg %}{{ tc('Decompressed', ccard[:3]) }}{% endif %}>{{ '{:,}'.format(m.qty) if m else ('{:,}'.format(cg.need_c) if cg else '—') }}</td>
+            <td class="num dim" data-v="{{ m.have if m else chave }}">{{ '{:,}'.format(m.have) if m else ('{:,}'.format(chave) if cg and chave else '—') }}</td>
             <td>{% if m %}<span class="bw-bar"><i class="m-stock" style="width:{{ m.bar[0] }}%"></i><i class="m-jobs{{ ' is-part' if m.part }}" style="width:{{ m.bar[1] }}%"></i></span>{% endif %}</td>
             <td class="num" data-v="{{ p[1] }}">{% if tid %}<form method="post" action="/industry/manufacturing/buy-qty" data-post data-auto class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ tid }}">
               <input class="pl-n bw-amt {{ 'warn' if mine }}" name="qty" value="{{ '{:,}'.format(p[1] | int) }}" inputmode="numeric" aria-label="Amount of {{ p[0] }} to buy" {{ tc('To buy', [['Worked out', '{:,}'.format(buy_worked.get(tid, 0)), 'need + extra'], ['Typed', '{:,}'.format(typed[tid | string] | int) if mine else '—', '']]) }} data-tip-side="top"></form>{% else %}{{ '{:,}'.format(p[1] | int) }}{% endif %}</td>

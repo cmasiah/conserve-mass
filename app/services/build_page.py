@@ -339,6 +339,9 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
     never = res.never or set()
     every = [x for lv in tree["levels"] for x in lv] + tree["buys"]
     cats = supply.categories_for(db, {x["type_id"] for x in every})
+    # hubs an item cannot be moved to: the supers' hub takes supers and titans only
+    sup_hubs = {h.system_id for h in mfg.hub_systems(db) if h.name in (s.get("super_hubs") or [])}
+    groups = supply.groups_for(db, {x["type_id"] for x in every}) if sup_hubs else {}
     tiles: dict[str, dict] = {}
     for t in every:
         tid, r = t["type_id"], rows.get(t["type_id"]) or {}
@@ -374,6 +377,7 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
             # build's jump fuel (null: can't be priced); net: both. m3 / trips: what moving it carries.
             "hubs": [{"id": o["system_id"], "name": o["name"], "delta": o["delta"], "cur": o["current"],
                       "home": o["default"], "ok": o["structure"], "plan": o["planning"],
+                      "sup": o["system_id"] in sup_hubs and groups.get(tid) not in mfg.SUPER_GROUPS,
                       "haul": o["haul"], "net": o["net"], "m3": o["haul_m3"], "trips": o["haul_trips"],
                       "idx": ix[0], "no_idx": ix[1] == "missing"}      # no index known: not "0.00%"
                      for o in (hub["options"] if hub else [])
@@ -575,3 +579,36 @@ def orchard_ask(db: Session) -> dict:
             "contract_to": str(saved.get("contract_to") or ""),
             "corp": corp_name, "left_out": left_out,
             "site": cfg.orchard_root if cfg.orchard_ready else ""}
+
+
+def end_build(db: Session, bid: str, keep: bool) -> str | None:
+    """Finish a committed build (keep: it moves to the past builds) or drop it (you backed out:
+    nothing is kept of it). Its name, or None when there is no such build. When it was the
+    build on screen, the steps do not go on showing it: finished, the plan set aside comes back
+    (else an empty list, your choices kept); dropped, its list is a plan again (or a saved
+    project, when a plan is already set aside, which then comes back)."""
+    import json
+
+    from app.models import MfgProject
+    from app.services import owner
+    from app.services.build_parts import BUILD_KEYS
+    row, data = draft_data(db)
+    on_screen = data.get("build_id") == bid
+    ended = next((b for b in planner.started(db) if b["id"] == bid), None)
+    if ended is None or not planner.finish(db, bid, keep=keep):
+        return None
+    aside = planner.parked(db)
+    if on_screen and not keep and aside is None:
+        mfg.save_project_data(row, planner.clean(data))
+    elif on_screen:
+        if not keep:
+            now = utcnow()
+            db.add(MfgProject(name=f"{ended['name']} (dropped)"[:120], owner_id=owner.current(),
+                              data=json.dumps(planner.clean(data)), created_at=now, updated_at=now))
+        new = aside
+        planner.park(db, None)
+        if new is None:
+            new = {k: v for k, v in planner.clean(data).items() if k not in BUILD_KEYS}
+            new.update(rows=[], buy=[], overrides={})
+        mfg.save_project_data(row, new)
+    return ended["name"]

@@ -2,7 +2,7 @@
 from app.services import mfg
 from app.services import owner
 from app.utils import parse_amount
-from app.services.build_parts import keep_unsaved, own_project as _mine, resolve_rule as _resolve_rule, rule_label, typed_amounts  # noqa: F401 (routes and tests take them from here)
+from app.services.build_parts import BUILD_KEYS, keep_unsaved, own_project as _mine, resolve_rule as _resolve_rule, rule_label, typed_amounts  # noqa: F401 (routes and tests take them from here)
 from app.services.background import _tasks  # noqa: F401
 from app.web.templating import flash
 from fastapi import Request
@@ -87,9 +87,3 @@ def too_big(request: Request, db: Session, data: dict) -> bool:
 def _isk_amount(text: str) -> float | None:
     v = parse_amount(text)
     return v if v else None
-
-# What a new build starts without; everything else (stock choice, hubs, hauling,
-# capital ME/TE...) carries over.
-BUILD_KEYS = ("rows", "buy", "overrides", "project_id", "price_skip", "slot_off",
-              "tasks", "assign", "no_haul", "make_total", "buy_qty", "began", "build_id", "spare_sell")
-

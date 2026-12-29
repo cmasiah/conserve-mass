@@ -292,9 +292,10 @@ def _auto_name(res: mfg.Result, items: list[dict]) -> str:
     return ", ".join(f"{i['units']}× {res.names.get(i['type_id'], i['type_id'])}" for i in items[:3]) or "Build"
 
 
-def finish(db: Session, bid: str, now: datetime | None = None) -> bool:
-    """Release a started build (it is delivered, or you dropped it): nothing is held for it
-    any more. It moves to the past builds, where its plan stays beside what it really cost."""
+def finish(db: Session, bid: str, now: datetime | None = None, keep: bool = True) -> bool:
+    """End a committed build: nothing is held for it any more. Finished (keep), it moves to the
+    past builds, where its plan stays beside what it really cost. Dropped (keep=False: you
+    backed out of it), nothing is kept of it."""
     me = owner.current()
     if not any(b["id"] == bid for b in started(db)):
         return False
@@ -310,6 +311,8 @@ def finish(db: Session, bid: str, now: datetime | None = None) -> bool:
     change_json(db, STARTED_KEY, {}, release)
     if not took:
         return False
+    if not keep:
+        return True
     closed = {**took[0], "closed": (now or utcnow()).isoformat()}
     change_json(db, PAST_KEY, {}, lambda everything: {
         **everything, me: (list(everything.get(me) or []) + [closed])[-PAST_KEEP:]})
@@ -422,6 +425,7 @@ def actuals(db: Session, builds: list[dict]) -> dict[str, dict]:
     _contract_buys(db, buyers, left, out, since)
     _off_market_sales(db, order, left, out)
     for b in builds:
+        out[b["id"]]["unsold"] = {t: n for t, n in left[b["id"]]["sell"].items() if n > 0}   # by item: what is still its to sell
         _actual_profit(b, out[b["id"]])
     return out
 
@@ -664,14 +668,43 @@ def held_by(b: dict) -> dict[int, int]:
     return out
 
 
-def reserved(db: Session, but: str | None = None) -> dict[int, int]:
-    """Everything this account's started builds still hold back, added up. but: a build to
-    leave out (the one the list on screen belongs to: its stock is its own)."""
-    out: dict[int, int] = {}
-    for b in started(db):
-        if but and b["id"] == but:
+def made_by(b: dict, unsold: dict[int, int] | None = None) -> dict[int, int]:
+    """The products a committed build has in the making or made and not yet sold: what its
+    installed jobs give of each item it set out to sell, less what it has sold. They are its
+    own until it is finished or dropped: another build of the same hull does not count them
+    as on their way. unsold: {item: units it still has to sell} (actuals); without it, nothing
+    is taken as sold."""
+    want = {int(t): int(n) for t, n in ((b.get("plan") or {}).get("sell_units") or {}).items()}
+    if not want:
+        want = {int(i["type_id"]): int(i["units"]) for i in b.get("items") or []}
+    have = installed(b)
+    out = {}
+    for t, units in want.items():
+        d = b["steps"].get(str(t))
+        if not d or units <= 0:
             continue
-        for t, n in held_by(b).items():
+        made = min(units, min(have.get(str(t), 0), d["runs"]) * d["per_run"])
+        sold = units - (unsold or {}).get(t, units) if unsold is not None else 0
+        if made - sold > 0:
+            out[t] = int(made - sold)
+    return out
+
+
+def reserved(db: Session, but: str | None = None, act: dict | None = None) -> dict[int, int]:
+    """Everything this account's started builds still hold back, added up: the materials their
+    jobs not yet installed will take (held_by) and the products their installed jobs are
+    making (made_by). but: a build to leave out (the one the list on screen belongs to: its
+    stock is its own). act: actuals(db, builds) when the caller has them already."""
+    builds = [b for b in started(db) if not (but and b["id"] == but)]
+    if not builds:
+        return {}
+    act = act if act is not None else actuals(db, started(db) + past(db))     # (a sale goes to the oldest build, released ones too)
+    out: dict[int, int] = {}
+    for b in builds:
+        mine = dict(held_by(b))
+        for t, n in made_by(b, (act.get(b["id"]) or {}).get("unsold", {})).items():
+            mine[t] = mine.get(t, 0) + n
+        for t, n in mine.items():
             out[t] = out.get(t, 0) + n
     return out
 

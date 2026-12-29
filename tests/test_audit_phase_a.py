@@ -151,7 +151,7 @@ def test_a_cancelled_job_stops_counting_towards_a_started_build(client, seeded, 
 
     plates, gel, hulls = job(501, PART, 20, 900_000.0), job(502, GEL, 1, 50_000.0, activity=11), job(503, HULL, 2, 4_000_000.0)
     changed, b = sync([plates, gel, hulls])
-    assert changed and b["done"] and planner.progress(b)["pct"] == 100 and planner.reserved(seeded) == {}
+    assert changed and b["done"] and planner.progress(b)["pct"] == 100 and planner.held_by(b) == {} and planner.reserved(seeded) == {HULL: 2}   # no material held; its two hulls are its own
 
     # The hull job leaves the game's list nine days early: cancelled.
     changed, b = sync([plates, gel])

@@ -359,7 +359,7 @@ def gas_options(plan: calc.Plan, price: dict[int, float], variants: dict[int, in
         best = ("compressed" if comp_cost is not None and (raw_cost is None or comp_cost < raw_cost)
                 else "raw" if raw_cost is not None else None)
         out.append({"raw": t, "compressed": c, "need": n, "need_c": need_c, "raw_cost": raw_cost,
-                    "comp_cost": comp_cost, "best": best, "use": t in chosen,
+                    "comp_cost": comp_cost, "best": best, "use": t in chosen, "kept": y * 100,
                     "saving": (raw_cost - comp_cost) if raw_cost is not None and comp_cost is not None else None})
     return sorted(out, key=lambda o: -abs(o["saving"] or 0))
 
@@ -1499,10 +1499,19 @@ def _compute(db: Session, data: dict) -> Result:
     others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
     site_places: dict[int, list[str]] = {}
     labels = {w.id: w.label or f"Watched {w.kind}" for w in supply.stockpiles(db)} if by_site else {}
-    # Parts and materials another build you already started still needs (Planner): they are
-    # taken off the stock first (home structures before the others), then off the running jobs.
+    # Parts and materials another build you already committed still needs, and what its own
+    # jobs are making (Planner): they come off the running jobs first (a build's jobs are its
+    # own), then off the stock (home structures before the others).
     held = {int(t): int(n) for t, n in (data.get("_reserved") or {}).items() if n and int(n) > 0}
-    if held:
+    # Running jobs feed the build only where you build: in the hubs set in Settings.
+    far_jobs: list = []
+    coming, jobs = (supply.running_jobs(db, rec, set(hub_by_id), far_jobs)
+                    if data.get("use_jobs", True) else ({}, {}))
+    for t in [t for t in coming if held.get(t)]:
+        take = min(coming[t], held[t])
+        coming[t] -= take
+        held[t] -= take
+    if any(held.values()):
         chosen_sites = {k: dict(d) for k, d in chosen_sites.items()}
         for home_first in (True, False):
             for (_w, st), d in chosen_sites.items():
@@ -1542,14 +1551,6 @@ def _compute(db: Session, data: dict) -> Result:
     for d in pool.values():
         for t, n in d.items():
             on_hand[t] = on_hand.get(t, 0) + n
-    # Running jobs feed the build only where you build: in the hubs set in Settings.
-    far_jobs: list = []
-    coming, jobs = (supply.running_jobs(db, rec, set(hub_by_id), far_jobs)
-                    if data.get("use_jobs", True) else ({}, {}))
-    for t in [t for t in coming if held.get(t)]:
-        take = min(coming[t], held[t])
-        coming[t] -= take
-        held[t] -= take
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
                   in_production=coming, **args) if (on_hand or coming) else before
 
@@ -2013,6 +2014,19 @@ def build_or_buy(db: Session, res: Result, data: dict, limit: int = 12) -> list[
         if t not in whole:
             whole[t] = step_cost(by[t], above)
         return whole[t]
+    def parts(st) -> list[tuple[str, float, str]]:
+        """What making one step is made of, dearest first: (what, ISK, note). An input the
+        build makes itself counts at what it costs to make; the rest at this build's prices."""
+        out = [("Job fees", st.fee.total if st.fee else 0.0, f"{st.runs:,} runs")]
+        if not st.bpo and st.recipe.activity == "manufacturing" and res.bpc_each.get(st.type_id):
+            out.append(("Blueprint copies", st.runs * res.bpc_each[st.type_id], ""))
+        for m, q in st.materials.items():
+            sub = by.get(m)
+            made = sub is not None and sub is not st and sub.units_needed and m != st.type_id
+            isk = cost(m, (st.type_id,)) * min(1.0, q / sub.units_needed) if made else q * res.price.get(m, 0)
+            out.append((res.names.get(m, str(m)), isk, f"{q:,} {'made' if made else 'bought'}"))
+        return sorted((x for x in out if x[1] > 0), key=lambda x: -x[1])
+
     # A part that is also on the build list in its own right: Buy switches both, so both count.
     listed: dict[int, list] = {}
     for st in res.before.steps:
@@ -2029,7 +2043,7 @@ def build_or_buy(db: Session, res: Result, data: dict, limit: int = 12) -> list[
         rows.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "units": units,
                      "build_each": build_all / units, "buy_each": buy_each, "build_all": build_all,
                      "buy_all": buy_each * units, "saves": build_all - buy_each * units,
-                     "source": (detail.get(st.type_id) or {}).get("short") or "",
+                     "source": (detail.get(st.type_id) or {}).get("short") or "", "parts": parts(st),
                      # the price it is set to buy at, when it has one of its own (else its kind's rule)
                      "own": (s.get("item_sources") or {}).get(str(st.type_id))})
     rows.sort(key=lambda r: -r["saves"])
