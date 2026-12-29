@@ -259,13 +259,25 @@
 .ore-hud .bw-pop-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .7rem 0; }
 .ore-hud .bw-pop-tools .ore-find { width: 15rem; }
 .ore-hud .bw-pop-tools [data-filter-n] { margin-left: auto; }
-/* Waves: how an item's runs are cut into jobs. One box a job (its runs), or "n × runs" when there are many. */
-.ore-hud .pl-jobs { white-space: nowrap; }
-.ore-hud .pl-jobs > b { display: inline-block; min-width: 1.6rem; margin-right: .45rem; color: var(--bone); font-size: 1rem; }
-.ore-hud .pl-job { display: inline-block; min-width: 1.9rem; margin: 0 .2rem .1rem 0; padding: .02rem .35rem; border: 1px solid #3a3f4b; border-radius: 2px; background: #15181d;
-  color: var(--bone); font: 400 .8rem "JetBrains Mono", monospace; font-style: normal; text-align: center; }
-.ore-hud .pl-job.is-many { color: var(--bone); }
-.ore-hud .pl-wave-t th:nth-child(1) { width: 5rem; }
+/* Waves: one table, the same columns for every wave */
+.ore-hud .pl-wave-t { table-layout: fixed; width: 100%; }
+.ore-hud .pl-wave-t .c-it { width: 30%; } .ore-hud .pl-wave-t .c-jb { width: 27%; } .ore-hud .pl-wave-t .c-mk { width: 9%; }
+.ore-hud .pl-wave-t .c-wh { width: 25%; } .ore-hud .pl-wave-t .c-tm { width: 9%; }
+.ore-hud .pl-wave-t td { vertical-align: middle; }
+.ore-hud .pl-wave-h th { padding: .9rem 0 .3rem; background: none; border-bottom: 1px solid rgba(245, 158, 11, .35); text-align: left; }
+.ore-hud .pl-wave:first-of-type .pl-wave-h th { padding-top: .5rem; }
+.ore-hud .pl-wave-b:not(#_) { display: inline-flex; align-items: baseline; gap: .7rem; padding: 0; border: 0; background: none; color: #f59e0b; cursor: pointer;
+  font: 700 1.05rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .pl-wave-b::before { content: "▾"; font-size: .8em; }
+.ore-hud .pl-wave-b[aria-expanded="false"]::before { content: "▸"; }
+.ore-hud .pl-wave.is-shut tr:not(.pl-wave-h) { display: none; }
+.ore-hud .pl-it { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ore-hud .pl-kind { display: inline-block; width: 3.4rem; margin-right: .6rem; padding: .05rem 0; border: 1px solid rgba(16, 185, 129, .55); border-radius: 2px; color: #34d399;
+  font: 600 .7rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .1em; text-align: center; text-transform: uppercase; font-style: normal; }
+.ore-hud .pl-kind.is-react { border-color: rgba(167, 139, 250, .6); color: #c4b5fd; }
+.ore-hud .pl-job { display: block; color: var(--steel); font-size: .92rem; white-space: nowrap; }
+.ore-hud .pl-job b { color: var(--bone); font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 600; }
+.ore-hud .pl-wh { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Stockpiles: the header's button (amber when the build is not counting everything) and its pop-up */
 .ore-hud #bw-stockb i { margin-left: .3rem; font-style: normal; font-family: "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; }
 .ore-hud .bw-stockb-off { border-color: var(--amber); color: var(--amber); }

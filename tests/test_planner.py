@@ -1719,11 +1719,13 @@ def test_the_tree_starts_clean_on_a_view_swap_and_puts_panels_under_their_own_ti
     assert ".pn-strip .pn-tile.is-picked" in css and "border-top-color: #5b6272" in css
 
 
-def test_waves_list_the_job_then_how_its_runs_are_cut_into_jobs(client, seeded, monkeypatch):
-    """Job, Jobs, Item, Runs, Makes (then where and how long): a box a job with its runs, and
-    no fee column (fees are on Sell)."""
+def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monkeypatch):
+    """Every wave shares one table, so the columns line up down the page: the item, how many
+    jobs of how many runs, what comes out, where and how long. No fee column (fees are on Sell)."""
     _naglfar_x2(client, seeded, monkeypatch)
     waves = client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
-    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Job", "Jobs", "Item", "Runs", "Makes", "Where", "Time"]
-    assert '<b class="num">2</b><i class="pl-job">1</i><i class="pl-job">1</i>' in waves        # two hull copies: two jobs of one run
+    assert waves.count("<table") == 1 and waves.count('<tbody class="pl-wave">') == waves.count('class="pl-wave-b"') >= 2
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Item", "Install", "Makes", "Where", "Time"]
+    assert '<span class="pl-job"><b>2</b> jobs × <b>1</b> run</span>' in waves                  # two hull copies: two jobs of one run
+    assert '<i class="pl-kind ">Build</i>' in waves
     assert "Fee" not in waves
