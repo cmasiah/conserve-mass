@@ -21,8 +21,16 @@
   <span class="or-rem-kick">Monthly reminder · BPC copying program</span>
   <h2 id="or-rem-h">We need your help</h2>
   <p class="or-rem-lead">Every copy you request here is copied from our BPO library by corp mates.<b>If you have free copy slots, put them to work.</b></p>
+  {#- The service in numbers, when there is something to show: totals only, nobody is named. -#}
+  {% if remind_stats and remind_stats.made %}
+  <div class="or-rem-stats"><span class="or-rem-stats-l">Last 30 days</span>
+    <span><b data-count="{{ remind_stats.made }}">{{ '{:,}'.format(remind_stats.made) }}</b>copies made</span>
+    <span><b data-count="{{ remind_stats.pilots }}">{{ remind_stats.pilots }}</b>pilot{{ 's' if remind_stats.pilots != 1 }} copying</span>
+    <span><b data-count="{{ remind_stats.asked }}">{{ '{:,}'.format(remind_stats.asked) }}</b>copies requested</span>
+  </div>
+  {% endif %}
   <ul class="or-rem-pts">
-    <li><b>Costs are covered</b><span>Send in your copying costs for reimbursement, or donate them to the program.</span></li>
+    <li><b>It copies while you sleep</b><span>Start a copy job before you log off. It keeps turning out copies for days.</span></li>
     <li class="warn"><b>No copiers, no copies</b><span>Without pilots copying BPOs, this service cannot keep running.</span></li>
     <li><b>New to copying?</b><span>Ask. Our team likes teaching it and will get you started.</span></li>
   </ul>

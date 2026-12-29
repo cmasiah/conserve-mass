@@ -21,6 +21,19 @@
   dlg.style.setProperty('--or-rem-wait', WAIT + 'ms');
   setTimeout(() => { ok.disabled = false; ok.classList.add('is-ready'); ok.focus(); }, WAIT);
 
+  // The numbers count up from zero as the reminder opens.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    dlg.querySelectorAll('.or-rem-stats b[data-count]').forEach((b) => {
+      const to = Number(b.dataset.count) || 0, t0 = performance.now(), D = 1400;
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / D), v = Math.round(to * (1 - Math.pow(1 - k, 3)));
+        b.textContent = v.toLocaleString('en-US');
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
   const art = document.getElementById('or-rem-art');
   if (!art) return;
   let hulls = [];
