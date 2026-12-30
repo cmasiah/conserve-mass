@@ -81,6 +81,17 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
       if (window.cmassFoldAll) window.cmassFoldAll(b.dataset.foldAll === '1', document.getElementById(b.dataset.foldRoot) || document);
     }
   });
+  // Every pop-up closes on a click outside it: pressed and released on the dimmed page, not on
+  // the box (so dragging a selection out of the box does not close it). <dialog data-keep> stays.
+  let pressedOut = null;
+  const outside = (e) => {
+    const d = e.target;
+    if (!(d instanceof HTMLDialogElement) || !d.open || d.hasAttribute('data-keep')) return null;
+    const r = d.getBoundingClientRect();
+    return (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ? d : null;
+  };
+  document.addEventListener('mousedown', (e) => { pressedOut = outside(e); });
+  document.addEventListener('click', (e) => { const d = outside(e); if (d && d === pressedOut) d.close(); pressedOut = null; });
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches && t.matches('[data-autosubmit]') && t.form) t.form.submit();

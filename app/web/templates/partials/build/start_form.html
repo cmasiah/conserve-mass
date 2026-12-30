@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows with context %}
   {% if mine %}
   {#- The list on screen is a committed build: say so. Changes to it wait for Update (the notice under the step track). -#}
   {% set me = (started or []) | selectattr('id', 'equalto', mine.id) | first %}

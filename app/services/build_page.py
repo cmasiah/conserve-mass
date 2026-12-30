@@ -160,9 +160,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
     lap("started")
     res = None
     if data["rows"] and st.get("blueprints"):
-        data["_reserved"] = held                       # this page only: never saved with the build
-        data["_reserved_bp"] = planner.copies_held_for(db, data)
-        data["_reserved_jobs"] = planner.jobs_held(db, (planner.own(db, data) or {}).get("id"))
+        data.update(planner.holds(db, data))           # this page only: never saved with the build
         res = mfg.compute(db, data, compare_split=False)
         lap("costing")
     # What each build really cost so far, beside its plan (a plan that is not committed is not tracked).
@@ -175,7 +173,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
     ctx["buys"] = build_buys.rows_for(db, builds + past, act, buy_names)
     # the purchases of the committed build on screen, and since when they count
     ctx["bought_for"] = bought_for(mine, act[mine["id"]]) if mine else None
-    ctx["bar"] = builds_bar(db, builds, mine, data)
+    ctx["bar"] = builds_bar(db, builds, mine, data, act)
     lap("actuals")
     if res is not None:
         rec = mfg.recipes(db)
@@ -307,9 +305,10 @@ def list_lines(db: Session, rows: list, limit: int = 12) -> list[list]:
     return out + ([["More", str(len(units) - limit), "products"]] if len(units) > limit else [])
 
 
-def builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict) -> dict:
-    """The switcher over every step: each committed build (the one on screen marked, and
-    whether it has changes waiting for Update), and the plan: on screen, set aside, or none."""
+def builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict, act: dict | None = None) -> dict:
+    """The switcher over every step: each committed build (the one on screen marked, how far
+    it is, what it really cost so far (act: planner.actuals) and whether it has changes
+    waiting for Update), and the plan: on screen, set aside, or none."""
     aside = planner.parked(db)
     chips = []
     for b in builds:
@@ -318,6 +317,7 @@ def builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict) -
         waiting = bool(b.get("work")) or (here and planner.pending(b, data))
         chips.append({"id": b["id"], "name": b["name"], "pct": p["pct"], "done": b["done"], "here": here, "waiting": waiting,
                       "at": b.get("at"), "installed": p["installed"], "runs": p["runs"],
+                      "a": (act or {}).get(b["id"]), "held": len(planner.held_by(b)), "plan": b.get("plan") or {},
                       "changes": len(planner.changes(db, b.get("list"), work)) if waiting and b.get("list") and work else 0,
                       "holds": holds_text(db, planner.list_of(b).get("rows"), 3), "lines": list_lines(db, planner.list_of(b).get("rows"))})
     here = mine is None and bool(data["rows"])        # an empty list is not a plan yet: one set aside can come back
@@ -394,9 +394,7 @@ def own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
     _row, data = draft_data(db)
     mine = planner.own(db, data)                      # the list on screen is this started build: count it once
     if data["rows"]:
-        data["_reserved"] = planner.held_for(db, data)
-        data["_reserved_bp"] = planner.copies_held_for(db, data)
-        data["_reserved_jobs"] = planner.jobs_held(db, (planner.own(db, data) or {}).get("id"))
+        data.update(planner.holds(db, data))
         res = mfg.compute(db, data, compare_split=False)
         for st in res.plan.steps:
             if st.recipe.activity == "reaction" and st.row is None:

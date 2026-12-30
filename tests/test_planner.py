@@ -306,6 +306,59 @@ def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
     assert first == {"Reinforced Carbon Fiber": [], "Capital Capacitor Battery": []}
 
 
+def test_a_job_goes_to_the_build_committed_to_make_that_item(client, seeded, monkeypatch):
+    """An older build needs twenty plates for its hulls; a newer build is committed to make
+    forty plates. A job of forty plates is the newer build's own, in full: it is not dealt to
+    the older one first. A job counted the old way is put right the next time jobs are read
+    and on its own page the build sees all forty as running."""
+    from app.services import planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
+    seeded.expire_all()
+    hulls, plates = planner.started(seeded)
+    assert hulls["steps"][str(PART)]["runs"] == 20 and plates["steps"][str(PART)]["runs"] == 40
+    _job(seeded, 901, PART, 40)
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    hulls, plates = planner.started(seeded)
+    assert plates["seen"] == {"901": [PART, 40]} and hulls["seen"] == {}
+    # counted the old way (oldest build first): the next read deals it out again
+    key = next(iter(planner._all(seeded)))
+    planner.change_json(seeded, planner.STARTED_KEY, {}, lambda now: (now[key][0]["seen"].update({"901": [PART, 20]}),
+                                                                      now[key][1]["seen"].update({"901": [PART, 20]}), now)[-1])
+    seeded.commit()
+    assert planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    hulls, plates = planner.started(seeded)
+    assert plates["seen"] == {"901": [PART, 40]} and hulls["seen"] == {}
+    # a second job of twenty has nowhere to go but the hulls
+    _job(seeded, 902, PART, 20)
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    assert planner.started(seeded)[0]["seen"] == {"902": [PART, 20]}
+
+
+def test_buy_step_folds_to_one_line_when_nothing_is_left_to_buy(client, seeded, monkeypatch):
+    """With every material in stock the Buy step shows one line, "Nothing to buy": the buying
+    plan and the hub comparison have nothing to say."""
+    from app.services import mfg
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/build/buy").text
+    assert 'id="bw-hubs"' in page and "Nothing to buy" not in page
+    seeded.expire_all()
+    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    have = "\n".join(f"{res.names[t]} {n * 10}" for t, n in res.plan.buy.items() if n > 0)
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "pasted", "stock_manual": have})
+    page = client.get("/industry/build/buy").text
+    assert '<i class="hv-pill hv-pill-ok">Nothing to buy</i>' in page and 'id="bw-hubs"' not in page and 'id="buy-table"' not in page
+
+
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
     for name in PAGES:
         f = APP / "templates" / name
@@ -654,8 +707,9 @@ def test_a_haul_says_what_it_carries_and_can_be_bought_instead(client, seeded, m
     assert carried[PART] == 10 and carried[TRIT] == 500 and not res.no_haul
     buy0, plates0 = res.plan.buy.get(TRIT, 0), res.plan.from_stock[PART]
     page = _steps(client)
-    row = page[page.index('<details class="pl-gx">'):]
-    assert f"{haul['label']} → {haul['to_label']}" in row and "2 items" in row      # the line: place to place
+    row = page[page.index('<tr class="pl-hl"'):]
+    assert f"<b>{haul['label']}</b>" in row and f"<b>{haul['to_label']}</b>" in row and "2 items" in row      # the line: place to place
+    assert page.count('id="bw-haul-t"') == 1 and re.findall(r"<th[^>]*>([^<]*)</th>", page.split('id="bw-haul-t"')[1].split("</thead>")[0]) == ["By", "From", "To", "Carries", "Volume", "Jump fuel", ""]
     assert 'class="hv-pill pl-ship' in row and haul["ship"] in ("Blockade runner", "Jump freighter", "Freighter", "Deep space transport")   # the ship that flies it, first
     assert 'data-tip-rows=' in row and "Capital Armor Plates" in row and "for Naglfar" in row  # its hover: what, and what for
     assert 'action="/industry/manufacturing/haul/buy"' in row and "Buy instead" in row and "Buy all 2 instead" in row
@@ -695,7 +749,7 @@ def test_hand_overs_name_who_gives_and_who_gets(client, seeded, monkeypatch):
     monkeypatch.setattr(build_page.mfg_handover, "plan", lambda db, res, slots: {"moves": [move], "builders": {}})
     _naglfar_x2(client, seeded, monkeypatch)                  # (after the stand-in: adding to the list draws the page)
     page = _steps(client, "haul")
-    assert re.search(r"<b>Test Corp</b> <i[^>]*>→</i> <b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
+    assert re.search(r"<b>Test Corp</b></td>\s*<td[^>]*><i[^>]*>→</i><b>Test Pilot[^<]*</b>", page) and "(&#39;corp&#39;" not in page and "('corp'" not in page
     assert "Corp member contracts to Test Pilot." in page and "for Capital Armor Plates" in page
 
 
@@ -1058,6 +1112,17 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.plan.demand[PART] == 30 and res.plan.more == {PART: 10} and st.excess >= 10
     assert res.plan.buy[TRIT] > base.plan.buy[TRIT] and res.material_cost > base.material_cost   # the spare's materials are bought
     assert res.spare_value >= st.excess * res.price[PART] > 0                        # and the spare counts as stock made
+    # A job for all thirty is the making itself: nothing left to install (it used to count 20 and ask for 10 more).
+    from app.models import IndustryJob
+    _job(seeded, 4401, PART, 30)
+    res30, _ = now()
+    assert res30.plan.from_jobs.get(PART) == 30 and PART not in {x.type_id for x in res30.plan.steps}
+    seeded.get(IndustryJob, 4401).runs = 24
+    seeded.commit()
+    res24, _ = now()
+    assert res24.plan.from_jobs.get(PART) == 24 and next(x for x in res24.plan.steps if x.type_id == PART).runs == 6
+    seeded.delete(seeded.get(IndustryJob, 4401))
+    seeded.commit()
     page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
     assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
@@ -1287,13 +1352,14 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     cards, who = page.split('id="bw-people"')[1].split("</section>")[0], page.split('id="bw-who-dlg"')[1].split("</dialog>")[0]
     assert "Slot Tester" in who and 'data-open-dialog="bw-who-dlg"' in cards
     assert cards.count('class="bw-char"') == page.count('<dialog id="bw-jobs-') <= who.count('name="character_id"')
-    assert 'aria-pressed="true">In</button>' in who and "Left out</button>" not in who and "1 left out" not in page
+    assert '<i class="hv-pill hv-pill-ok">In</i>' in who and ">Leave out</button>" in who and ">Put back</button>" not in who and "1 left out" not in page
+    assert "Who is on this build" in who and "Give a kind of work to one character" in who and "In → Left out" in who.replace("\\u2192", "→")
     for pe in re.findall(r'data-open-dialog="bw-jobs-(\d+)"', cards):                  # every card has its jobs pop-up
         assert f'<dialog id="bw-jobs-{pe}"' in page
     assert re.findall(r'data-open-dialog="bw-jobs-(\d+)"', cards)
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": ""})
     page = client.get("/industry/build/build").text
-    assert "1 left out" in page and 'aria-pressed="false">Left out</button>' in page
+    assert "1 left out" in page and '<i class="hv-pill hv-pill-cap">Left out</i>' in page and ">Put back</button>" in page
     client.post("/industry/manufacturing/slots", data={"csrf": csrf, "character_id": "9001", "on": "1"})
     assert "1 left out" not in client.get("/industry/build/build").text
     # Projects: save this build, see it on the overview, open it again.
@@ -1755,7 +1821,7 @@ def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monke
     _naglfar_x2(client, seeded, monkeypatch)
     waves = client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
     assert waves.count("<table") == 1 and waves.count('<tbody class="pl-wave">') == waves.count('class="pl-wave-b"') >= 2
-    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Item", "Install", "Makes", "Where", "Time"]
+    assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Item", "Install", "Runs", "Makes", "Where", "Time"]
     assert '<span class="pl-job"><b>2</b> jobs × <b>1</b> run</span>' in waves                  # two hull copies: two jobs of one run
     assert '<i class="pl-kind ">Build</i>' in waves
     assert "Fee" not in waves

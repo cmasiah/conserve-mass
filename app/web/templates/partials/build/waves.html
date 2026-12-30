@@ -7,14 +7,15 @@
 <section class="ore-panel" id="pl-waves">
   <h2>Waves <span class="ore-tag">{{ waves | sum(attribute='jobs') }} jobs</span></h2>
   <table class="ore-t pl-wave-t" data-nosort>
-    <colgroup><col class="c-it"><col class="c-jb"><col class="c-mk"><col class="c-wh"><col class="c-tm"></colgroup>
-    <thead><tr><th>Item</th><th>Install</th><th class="num">Makes</th><th>Where</th><th class="num">Time</th></tr></thead>
+    <colgroup><col class="c-it"><col class="c-jb"><col class="c-rn"><col class="c-mk"><col class="c-wh"><col class="c-tm"></colgroup>
+    <thead><tr><th>Item</th><th>Install</th><th class="num">Runs</th><th class="num">Makes</th><th>Where</th><th class="num">Time</th></tr></thead>
     {% for w in waves %}
     <tbody class="pl-wave">
-      <tr class="pl-wave-h"><th colspan="5"><button type="button" class="pl-wave-b" aria-expanded="true">Wave {{ w.n }}<span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></button></th></tr>
+      <tr class="pl-wave-h"><th colspan="6"><button type="button" class="pl-wave-b" aria-expanded="true">Wave {{ w.n }}<span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></button></th></tr>
       {% for r in w.rows %}
       <tr><td class="pl-it"><i class="pl-kind {{ 'is-react' if r.activity == 'reaction' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i>{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td>
         <td class="pl-jobs" {{ tc('{:,}'.format(r.big) ~ ' runs take', r.takes) }}>{% for n, size in r.split %}<span class="pl-job"><b>{{ n }}</b> job{{ 's' if n != 1 }} × <b>{{ '{:,}'.format(size) }}</b> run{{ 's' if size != 1 }}</span>{% endfor %}</td>
+        <td class="num pl-runs">{{ '{:,}'.format(r.runs) }}</td>
         <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) }}</td>
         <td class="dim pl-wh">{{ r.where }}</td>
         <td class="num" {{ tc('Time', [['Your slots', r.seconds | duration, ''], ['One slot', r.one_slot | duration, '']]) }}>{{ r.seconds | duration }}</td></tr>

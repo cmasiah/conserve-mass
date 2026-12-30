@@ -88,6 +88,9 @@
 @media (max-width: 1100px) { .ore-hud .ore-cols { grid-template-columns: 1fr; } .ore-hud .ore-kpis { grid-template-columns: repeat(2, 1fr); } }
 .ore-hud button.ore-chip { cursor: pointer; background: transparent; }
 .ore-hud button.ore-chip:hover { background: var(--amber); color: #0b0d11; }
+/* A link drawn as a chip looks and answers the pointer exactly as a chip button does. */
+.ore-hud a.ore-chip { border-radius: 8px; text-decoration: none; transition: background .16s ease, border-color .16s ease, color .16s ease; }
+.ore-hud a.ore-chip:hover { background: var(--hov-bg); border-color: var(--hov-bd); color: var(--text); }
 .ore-hud .ore-preset.small { padding: .3rem .7rem; font-size: .85rem; }
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .12); }
 .ore-hud .ore-preset[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }

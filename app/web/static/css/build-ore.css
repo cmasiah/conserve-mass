@@ -155,7 +155,6 @@
 .ore-hud .bw-pop-scroll { max-height: 66vh; overflow-y: auto; margin-top: .6rem; }
 .ore-hud .bw-who-t { margin-bottom: 1rem; }
 .ore-hud .bw-who-t td { vertical-align: middle; }
-.ore-hud .bw-who-t tr.is-out td { opacity: .55; }
 .ore-hud .bw-who-c { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
 .ore-hud .bw-who-c .ore-chip, .ore-hud .bw-who-t .ore-chip { display: inline-flex; align-items: center; gap: .3rem; }
 .ore-hud .bw-who-c .ore-chip small { color: var(--steel); }
@@ -213,7 +212,21 @@
   color: var(--bone); font: inherit; font-size: .9rem; cursor: pointer; transition: border-color .15s, background .15s; }
 .ore-hud .bw-chip b { font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .ore-hud button.bw-chip:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); }
-.ore-hud .bw-chip.is-here { border-color: var(--amber); background: rgba(245, 158, 11, .12); cursor: default; box-shadow: inset 0 -2px 0 var(--amber); }
+.ore-hud .bw-chip.is-here { border-color: var(--amber); background: rgba(245, 158, 11, .12); cursor: default; }
+/* A committed build's chip: its name, how far it is in small figures, the same as a bar along
+   its bottom edge, and an X beside it that releases the build. */
+.ore-hud .bw-chipw { display: inline-flex; align-items: stretch; }
+.ore-hud .bw-chipw > .pl-inline:not(#_) { display: flex; align-items: stretch; margin: 0; }
+.ore-hud .bw-chipw .bw-chip { position: relative; padding-bottom: .5rem; border-right: 0; border-radius: 2px 0 0 2px; overflow: hidden; }
+.ore-hud .bw-chip-t { color: var(--steel); font: 600 .72rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .bw-chip.is-here .bw-chip-t { color: var(--amber); }
+.ore-hud .bw-chip-p { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(148, 163, 184, .16); }
+.ore-hud .bw-chip-p i { display: block; height: 100%; min-width: 2px; background: var(--steel); }
+.ore-hud .bw-chip.is-here .bw-chip-p i { background: var(--amber); }
+.ore-hud .bw-chip-p.is-done i { background: var(--green); }
+.ore-hud .bw-chip-x:not(#_) { padding: 0 .5rem; background: transparent; border: 1px solid var(--line); border-radius: 0 2px 2px 0; color: var(--steel); font-size: .78rem; line-height: 1; cursor: pointer; }
+.ore-hud .bw-chipw:has(.is-here) .bw-chip-x:not(#_) { border-color: var(--amber); }
+.ore-hud .bw-chip-x:not(#_):hover { color: #f87171; border-color: #f87171; background: rgba(248, 113, 113, .1); }
 .ore-hud .bw-chip.is-new { border-style: dashed; color: var(--steel); }
 .ore-hud .bw-chip.is-new:hover { color: var(--amber); }
 .ore-hud .bw-chip-h { color: var(--steel); font-size: .82rem; }
@@ -261,8 +274,9 @@
 .ore-hud .bw-pop-tools [data-filter-n] { margin-left: auto; }
 /* Waves: one table, the same columns for every wave */
 .ore-hud .pl-wave-t { table-layout: fixed; width: 100%; }
-.ore-hud .pl-wave-t .c-it { width: 30%; } .ore-hud .pl-wave-t .c-jb { width: 27%; } .ore-hud .pl-wave-t .c-mk { width: 9%; }
-.ore-hud .pl-wave-t .c-wh { width: 25%; } .ore-hud .pl-wave-t .c-tm { width: 9%; }
+.ore-hud .pl-wave-t .c-it { width: 29%; } .ore-hud .pl-wave-t .c-jb { width: 22%; } .ore-hud .pl-wave-t .c-rn { width: 8%; } .ore-hud .pl-wave-t .c-mk { width: 9%; }
+.ore-hud .pl-wave-t .c-wh { width: 23%; } .ore-hud .pl-wave-t .c-tm { width: 9%; }
+.ore-hud .pl-wave-t .pl-runs { color: var(--bone); font-weight: 700; }
 .ore-hud .pl-wave-t td { vertical-align: middle; }
 .ore-hud .pl-wave-h th { padding: .9rem 0 .3rem; background: none; border-bottom: 1px solid rgba(245, 158, 11, .35); text-align: left; }
 .ore-hud .pl-wave:first-of-type .pl-wave-h th { padding-top: .5rem; }
@@ -290,3 +304,17 @@
 .ore-hud .bw-su-places .ore-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ore-hud .bw-su-v textarea { width: 100%; }
 .ore-hud .bw-su-bad { color: var(--steel); font-size: .82rem; overflow-wrap: anywhere; }
+
+/* Who builds: two numbered parts */
+.ore-hud .bw-who-h { display: flex; align-items: center; gap: .6rem; margin: 1rem 0 .45rem; }
+.ore-hud .bw-who-h:first-child { margin-top: .2rem; }
+.ore-hud .bw-who-h > b { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--amber); border-radius: 50%; color: var(--amber); font: 700 .85rem "Rajdhani", sans-serif; }
+.ore-hud .bw-who-h h4 { margin: 0; color: var(--bone); font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .bw-who-t { table-layout: fixed; width: 100%; }
+.ore-hud .bw-who-t th:nth-child(2), .ore-hud .bw-who-t th:nth-child(3) { width: 6.5rem; }
+.ore-hud .bw-who-t th:first-child { width: 24%; }
+.ore-hud .bw-who-t tr.is-out td:first-child { opacity: .5; }
+.ore-hud .bw-who-a { text-align: right; }
+.ore-hud .bw-who-now span { display: inline-block; margin-right: .8rem; white-space: nowrap; }
+.ore-hud .bw-who-c { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.ore-hud .bw-who-c .ore-chip { margin-left: 0; }

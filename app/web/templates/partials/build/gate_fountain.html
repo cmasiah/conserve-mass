@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows with context %}
     {% if res.fountain_bought %}{% set fb = res.fountain_bought %}{% set fsec = gate.shop | selectattr('key', 'equalto', 'fountain') | first %}
     <details class="pl-gx" id="bw-fountain">
       <summary class="pl-g" data-tip-head="Bought in Fountain" data-tip-rows='{{ fb_rows(fb) }}'>

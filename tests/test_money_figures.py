@@ -531,9 +531,15 @@ def test_a_plan_is_not_tracked_until_it_is_committed_and_then_stays_on_screen_as
     other = {k: v for k, v in data.items() if k != "build_id"}
     other["_reserved"] = planner.held_for(seeded, other)
     assert mfg.compute(seeded, other).plan.buy[TRIT] == need
-    for step in ("plan", "build"):
-        start = client.get(f"/industry/build/{step}").text.split('id="bw-start"')[1].split("</section>")[0]
-        assert "Committed " in start and "Tracked" in start and "Commit build</button>" not in start
+    start = client.get("/industry/build/plan").text.split('id="bw-start"')[1].split("</section>")[0]
+    assert "Committed " in start and "Tracked" in start and "Commit build</button>" not in start
+    # the Build step has no panel for it: the build's chip on the bar carries it (how far, its date, an X to release it)
+    build = client.get("/industry/build/build").text
+    assert 'id="bw-start"' not in build and 'class="pl-started"' not in build
+    chip = build.split('class="bw-chip is-here"')[1].split("</span>\n")[0]
+    assert "Two Naglfars" in chip and 'class="bw-chip-t">0%</small>' in chip and '<span class="bw-chip-p "><i style="width:0%"></i></span>' in chip
+    assert '[["Committed", "' in chip
+    assert 'data-confirm="Release Two Naglfars? It moves to Past builds."' in build and 'class="bw-chip-x"' in build
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Again"})       # a second click: nothing
     seeded.expire_all()
     assert [x["name"] for x in planner.started(seeded)] == ["Two Naglfars"]
@@ -847,8 +853,7 @@ def test_build_hovers_carry_figures_never_an_explanation(client, seeded, monkeyp
 
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
     build = q(client.get("/industry/build/build").text)
-    pill = build.split('id="bw-start"')[1].split("</section>")[0]
-    assert re.search(r'data-tip-head="Hulls" data-tip-rows=\'\[\["Runs installed", "0 of \d+", "0%"\], \["Job fees paid", ', pill)
+    assert re.search(r'data-tip-head="Hulls" data-tip-rows=\'\[\["Committed", "[\d-]+", ""\], \["Runs installed", "0 of \d+", "0%"\], (\["Items held", \d+, ""\], )?\["Job fees paid", ', build)
 
     sell = q(client.get("/industry/build/sell").text)
     sold = sell.split('id="bw-sold"')[1].split("</section>")[0]

@@ -168,13 +168,10 @@ async def start_build(request: Request, db: Session = Depends(get_db, scope="fun
     if mine is not None:                              # one click too many: it is committed already
         flash(request, f"This list is already committed as “{mine['name']}”.")
         return _back()
-    data["_reserved"] = planner.reserved(db)          # a new build holds nothing yet: every committed build counts
-    data["_reserved_bp"] = planner.copies_held(db)
-    data["_reserved_jobs"] = planner.jobs_held(db)
+    data.update(planner.holds(db))                    # a new build holds nothing yet: every committed build counts
     res = mfg.compute(db, data, compare_split=False)
-    data.pop("_reserved", None)
-    data.pop("_reserved_bp", None)
-    data.pop("_reserved_jobs", None)
+    for k in planner.HOLD_KEYS:
+        data.pop(k, None)
     b = planner.start(db, str(form.get("name", "")), res, data)
     data["build_id"] = b["id"]                        # the list stays on screen, as this build
     if form.get("clear") == "1":                      # straight on to the next order: the build keeps its list

@@ -590,9 +590,10 @@ def _uncount_cancelled(db: Session, everything: dict) -> bool:
 
 
 def observe(db: Session) -> bool:
-    """Count newly installed jobs towards the started builds (every account's; oldest build
-    first; a job's runs count once per account, and a job bigger than one build needs carries on to
-    the next). Jobs are remembered by id, so a delivered job stays
+    """Count installed jobs towards the started builds (every account's). A job goes to a
+    build that has the item on its own build list, else to one needing exactly that many
+    runs, else to the oldest with room; its runs count once per account, and a job bigger
+    than one build needs carries on to the next. Jobs are remembered by id, so a delivered job stays
     counted; a cancelled one stops counting. Runs with each jobs sync and when the Planner
     opens. True when something changed."""
     everything = _all(db)                 # a look first, with no lock: most of the time nothing has changed
@@ -613,32 +614,33 @@ def _count_jobs(db: Session, everything: dict) -> bool:
     jobs = [j for j in db.scalars(select(IndustryJob).where(
         IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.product_type_id]
     jobs.sort(key=lambda j: _aware(j.start_date))
+    live = {str(j.job_id) for j in jobs}
     changed = uncounted
     for builds in everything.values():
-        used: dict[str, int] = {}                # runs of each job the builds have counted so far
+        before = [(dict(b["seen"]), b["done"]) for b in builds]
+        # Jobs still in the game's list are dealt out afresh each time, so a better home found
+        # later (a build committed to make that very item) gets them; finished ones stay put.
         for b in builds:
-            for k, (_t, runs) in b["seen"].items():
-                used[k] = used.get(k, 0) + int(runs)
-        for b in builds:
-            if b["done"]:
-                continue
-            since = _when(b["at"])
-            have = installed(b)
-            for j in jobs:
-                key, t = str(j.job_id), str(j.product_type_id)
-                if key in b["seen"] or t not in b["steps"] or _aware(j.start_date) < since:
-                    continue
-                # A job bigger than the oldest build needs: the runs left over go to the next build.
-                take = min((j.runs or 0) - used.get(key, 0), b["steps"][t]["runs"] - have.get(t, 0))
+            b["seen"] = {k: v for k, v in b["seen"].items() if k not in live}
+        have = [installed(b) for b in builds]
+        tops = [{str(r["type_id"]) for r in (b.get("list") or {}).get("rows", [])} for b in builds]
+        for j in jobs:
+            key, t, left = str(j.job_id), str(j.product_type_id), j.runs or 0
+            room = {i: b["steps"][t]["runs"] - have[i].get(t, 0) for i, b in enumerate(builds)
+                    if t in b["steps"] and _aware(j.start_date) >= _when(b["at"])}
+            # Whose job is it: a build with the item on its own build list first, then one
+            # that needs exactly this many runs, then the oldest. What is left over carries on.
+            for i in sorted((i for i, n in room.items() if n > 0), key=lambda i: (t not in tops[i], room[i] != left, i)):
+                take = min(left, room[i])
                 if take <= 0:
-                    continue
-                b["seen"][key] = [j.product_type_id, take]
-                have[t] = have.get(t, 0) + take
-                used[key] = used.get(key, 0) + take
-                changed = True
-            if all(have.get(t, 0) >= d["runs"] for t, d in b["steps"].items()):
-                b["done"] = True
-                changed = True
+                    break
+                builds[i]["seen"][key] = [j.product_type_id, take]
+                have[i][t] = have[i].get(t, 0) + take
+                left -= take
+        for i, b in enumerate(builds):
+            b["done"] = all(have[i].get(t, 0) >= d["runs"] for t, d in b["steps"].items())
+        if before != [(b["seen"], b["done"]) for b in builds]:
+            changed = True
     return changed
 
 
@@ -761,11 +763,17 @@ def jobs_held(db: Session, but: str | None = None) -> dict[int, int]:
 def holds(db: Session, data: dict | None = None) -> dict:
     """What a costing is told to leave alone, as the keys mfg.compute reads: the units older
     committed builds hold (_reserved), the blueprint runs they still need (_reserved_bp) and
-    every other build's own jobs (_reserved_jobs). data: the list on screen (its own build
-    holds nothing against it); None for a list that is no build yet."""
+    every other build's own jobs (_reserved_jobs); and what the build on screen has in its
+    own jobs (_own_units), which nothing held by another build is ever taken from. data:
+    the list on screen (its own build holds nothing against it); None for a list that is no
+    build yet."""
     mine = own(db, data) if data is not None else None
     but = mine["id"] if mine else None
-    return {"_reserved": reserved(db, but=but), "_reserved_bp": copies_held(db, but=but), "_reserved_jobs": jobs_held(db, but=but)}
+    return {"_reserved": reserved(db, but=but), "_reserved_bp": copies_held(db, but=but), "_reserved_jobs": jobs_held(db, but=but),
+            "_own_units": _in_the_making(db, mine) if mine else {}}
+
+
+HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units")
 
 
 def _in_the_making(db: Session, b: dict) -> dict[int, int]:

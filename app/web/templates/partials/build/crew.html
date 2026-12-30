@@ -51,40 +51,44 @@
   </div>
 </dialog>
 {% endfor %}
-{#- Who builds: the slot plan spreads the jobs by itself. Here it is overruled: a kind of work
-    given to one character (kept for later builds), or a character left out of this build. -#}
+{#- Who builds: the slot plan spreads the jobs over everyone by itself. Two things overrule it,
+    each under its own heading: taking a character off this build, and giving every job of one
+    kind of work to one character (kept for later builds). A button says what a click does. -#}
 <dialog id="bw-who-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide" data-reopen>
   <div class="ore-pop">
     <div class="ore-pop-h"><h3>Who builds</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ (data.assign or {}) | length }} picked by hand · {{ left_out | length }} left out · the rest automatic</span></div>
     <div class="bw-pop-scroll">
-    {% if who_groups %}
+    <div class="bw-who-h"><b>1</b><h4>Who is on this build</h4><span class="ore-tag">{{ people | length - left_out | length }} in · {{ left_out | length }} left out</span></div>
     <table class="ore-t bw-who-t" data-nosort>
-      <thead><tr><th>Kind of work</th><th class="num">Items</th><th class="num">Jobs</th><th>Now</th><th>Built by</th></tr></thead>
+      <thead><tr><th>Character</th><th class="num">Jobs here</th><th class="num">Free slots</th><th>On this build</th><th></th></tr></thead>
+      <tbody>{% for c in people %}{% set out = c.id in left_out %}{% set k = c.card %}
+        <tr class="{{ 'is-out' if out }}"><td><img class="bw-av" src="/img/characters/{{ c.id }}/portrait?size=64" width="22" height="22" alt=""> {{ c.name }}</td>
+          <td class="num">{{ k.jobs if k else 0 }}</td><td class="num">{{ c.free }}</td>
+          <td><i class="hv-pill {{ 'hv-pill-cap' if out else 'hv-pill-ok' }}">{{ 'Left out' if out else 'In' }}</i></td>
+          <td class="bw-who-a"><form method="post" action="/industry/manufacturing/slots" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.id }}"><input type="hidden" name="on" value="{{ '1' if out else '' }}">
+            <button class="ore-chip {{ '' if out else 'dim' }}" {{ tc(c.name, [['On this build', ('Left out → In') if out else ('In → Left out'), ''], ['Their jobs here', (k.jobs if k else 0), 'go to others' if not out else '']]) }}>{{ 'Put back' if out else 'Leave out' }}</button></form></td></tr>{% endfor %}
+      </tbody></table>
+    {% if who_groups %}
+    <div class="bw-who-h"><b>2</b><h4>Give a kind of work to one character</h4><span class="ore-tag">Automatic · spread over everyone in</span></div>
+    <table class="ore-t bw-who-t" data-nosort>
+      <thead><tr><th>Kind of work</th><th class="num">Items</th><th class="num">Jobs</th><th>Has them now</th><th>All its jobs go to</th></tr></thead>
       <tbody>{% for g in who_groups %}
         {% set picks = g.rows | rejectattr('buy') | map(attribute='picked') | list %}
         {% set one = picks[0] if picks and (picks | unique | list | length) == 1 else none %}
         {% set mixed = (picks | reject('none') | list | length > 0) and not one %}
         {% set now = {} %}{% for r in g.rows if not r.buy %}{% for c in r.chars %}{% set _ = now.update({c.name: now.get(c.name, 0) + c.jobs}) %}{% endfor %}{% endfor %}
         <tr><td><b>{{ g.name }}</b></td><td class="num">{{ g.n - g.n_buy }}</td><td class="num">{{ g.njobs }}</td>
-          <td class="dim">{% for n, j in now.items() %}{{ n }} <b class="num">{{ j }}</b>{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</td>
+          <td class="dim bw-who-now">{% for n, j in now.items() %}<span>{{ n }} <b class="num">{{ j }}</b></span>{% else %}—{% endfor %}</td>
           <td class="bw-who-c">
             <form method="post" action="/industry/manufacturing/assign-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ g.ids | join(',') }}"><input type="hidden" name="character_id" value="">
               <button class="ore-chip" aria-pressed="{{ 'true' if not one and not mixed else 'false' }}">Automatic</button></form>
             {% for o in g.who %}
             <form method="post" action="/industry/manufacturing/assign-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ o.ids | join(',') }}"><input type="hidden" name="character_id" value="{{ o.id }}">
-              <button class="ore-chip" aria-pressed="{{ 'true' if one == o.id else 'false' }}" {{ tc(o.name, [['Can build', o.ids | length ~ ' of ' ~ g.ids | length, 'items here']]) }}><img class="bw-av" src="/img/characters/{{ o.id }}/portrait?size=64" width="18" height="18" alt=""> {{ o.name }} <small>{{ o.ids | length }}/{{ g.ids | length }}</small></button></form>{% endfor %}
+              <button class="ore-chip" aria-pressed="{{ 'true' if one == o.id else 'false' }}" {{ tc(o.name, [['Gets', g.name, 'every job'], ['Can build', o.ids | length ~ ' of ' ~ g.ids | length, 'items here'], ['Kept for', 'later builds', '']]) }}><img class="bw-av" src="/img/characters/{{ o.id }}/portrait?size=64" width="18" height="18" alt=""> {{ o.name }} <small>{{ o.ids | length }}/{{ g.ids | length }}</small></button></form>{% endfor %}
             {% if mixed %}<i class="hv-pill hv-pill-front">Mixed</i>{% endif %}</td></tr>{% endfor %}
       </tbody></table>
     {% endif %}
-    <table class="ore-t bw-who-t" data-nosort>
-      <thead><tr><th>Character</th><th class="num">Jobs here</th><th class="num">Free slots</th><th>This build</th></tr></thead>
-      <tbody>{% for c in people %}{% set out = c.id in left_out %}{% set k = c.card %}
-        <tr class="{{ 'is-out' if out }}"><td><img class="bw-av" src="/img/characters/{{ c.id }}/portrait?size=64" width="22" height="22" alt=""> {{ c.name }}</td>
-          <td class="num">{{ k.jobs if k else 0 }}</td><td class="num">{{ c.free }}</td>
-          <td><form method="post" action="/industry/manufacturing/slots" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="character_id" value="{{ c.id }}"><input type="hidden" name="on" value="{{ '1' if out else '' }}">
-            <button class="ore-chip" aria-pressed="{{ 'false' if out else 'true' }}">{{ 'Left out' if out else 'In' }}</button></form></td></tr>{% endfor %}
-      </tbody></table>
     </div>
   </div>
 </dialog>
