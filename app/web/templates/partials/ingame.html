@@ -9,5 +9,5 @@
 {%- endmacro %}
 {% macro market(csrf, type_id, cls='ore-chip dim', label='Market') -%}
 {% if ingame().window and type_id %}<form method="post" action="/game/market" class="ig-form pl-inline" data-ig><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ type_id }}">
-  <button type="submit" class="{{ cls }}" data-tip-head="Market in game" data-tip-rows='{{ [["Character", "yours", "client running"]] | tojson }}'>{{ label }}</button></form>{% endif %}
+  <button type="submit" class="{{ cls }}">{{ label }}</button></form>{% endif %}
 {%- endmacro %}

@@ -84,12 +84,23 @@
 .ore-hud .bw-have > summary:hover .bw-have-bar, .ore-hud .bw-have > summary:focus-visible .bw-have-bar { background: rgba(16, 185, 129, .15);
   border-color: var(--green); box-shadow: 0 0 0 1px rgba(16, 185, 129, .25), 0 6px 18px -8px rgba(16, 185, 129, .7); }
 .ore-hud .bw-have > summary:focus-visible { outline: none; }
-/* the small one (parts to move): a button, not a banner */
-.ore-hud .bw-have.is-small > summary { gap: .7rem; }
-.ore-hud .bw-have.is-small .bw-have-bar { gap: .5rem; padding: .2rem .7rem; font-size: .8rem; }
-.ore-hud .bw-have.is-small .bw-have-t b { font-size: .84rem; }
-.ore-hud .bw-have.is-small .bw-chev { width: .38rem; height: .38rem; }
-.ore-hud .bw-have-t b { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
+/* the small one (parts to move, add or change): a line of text that opens */
+.ore-hud .pl-waits { border-color: rgba(96, 165, 250, .55); color: #60a5fa; }      /* a job that cannot start before others end */
+.ore-hud .bw-have.is-small { margin-top: .6rem; }
+.ore-hud .bw-have.is-small > summary { gap: .6rem; }
+.ore-hud .bw-have.is-small .bw-have-bar { gap: .45rem; padding: .06rem .55rem; font-size: .72rem; line-height: 1.5; }
+.ore-hud .bw-have.is-small .bw-chev { width: .3rem; height: .3rem; border-width: 0 1.5px 1.5px 0; }
+/* the plain one: no colour until the mouse is on it */
+.ore-hud .bw-have.is-plain > summary { --ln: var(--line); color: var(--steel); }
+.ore-hud .bw-have.is-plain > summary::before { background: linear-gradient(90deg, transparent, var(--ln)); }
+.ore-hud .bw-have.is-plain > summary::after { background: linear-gradient(270deg, transparent, var(--ln)); }
+.ore-hud .bw-have.is-plain .bw-have-bar { border-color: var(--line); background: none; }
+.ore-hud .bw-have.is-plain .bw-chev { border-color: currentColor; }
+.ore-hud .bw-have.is-plain > summary:hover, .ore-hud .bw-have.is-plain > summary:focus-visible { --ln: rgba(245, 158, 11, .55); color: var(--amber); }
+.ore-hud .bw-have.is-plain > summary:hover .bw-have-bar, .ore-hud .bw-have.is-plain > summary:focus-visible .bw-have-bar { border-color: var(--amber); background: rgba(245, 158, 11, .08); box-shadow: none; }
+.ore-hud .bw-have.is-plain .bw-have-drop { border-top-color: var(--line); }
+.ore-hud .bw-have.is-plain[open]::details-content { overflow: visible; }      /* its search list hangs out of it */
+.ore-hud .bw-have-t b { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.05em; }
 .ore-hud .bw-chev { width: .5rem; height: .5rem; border-right: 2px solid var(--green); border-bottom: 2px solid var(--green);
   transform: translateY(-.14rem) rotate(45deg); transition: transform .32s cubic-bezier(.2, .8, .2, 1); animation: bw-chev-nod 2.6s ease-in-out infinite; }
 .ore-hud .bw-have[open] .bw-chev { transform: translateY(.1rem) rotate(-135deg); animation: none; }

@@ -17,13 +17,13 @@
   <label class="ore-f"><span>Runs per job</span><input name="rx_runs" value="{{ ps.rx_runs }}" inputmode="numeric" list="pl-runs"></label>
   <label class="ore-f"><span>Hand-over slots</span><input name="rx_slots_other" value="{{ ps.rx_slots_other }}" inputmode="numeric"></label>
   <label class="ore-f"><span>Their runs</span><input name="rx_runs_other" value="{{ ps.rx_runs_other }}" inputmode="numeric" list="pl-runs"></label>
-  <label class="ore-f" {{ tc('ISK to commit', [['0', 'no limit', ''], ['Counts', 'inputs + job fees', '']]) }}><span>ISK to commit</span><input name="rx_budget" value="{{ ps.rx_budget | isk if ps.rx_budget else '' }}" placeholder="no limit"></label>
-  <label class="ore-f" {{ tc('Market share', [['Limit', ps.vol_share ~ '%', 'of Jita trade'], ['Over', 'each job', 'its own length']]) }}><span>Market share %</span><input name="vol_share" value="{{ '%g' | format(ps.vol_share) }}" inputmode="decimal"></label>
+  <label class="ore-f"><span>ISK to commit</span><input name="rx_budget" value="{{ ps.rx_budget | isk if ps.rx_budget else '' }}" placeholder="no limit"></label>
+  <label class="ore-f"><span>Market share %</span><input name="vol_share" value="{{ '%g' | format(ps.vol_share) }}" inputmode="decimal"></label>
   <label class="ore-f"><span>Reaction inputs</span><select name="rx_mode">
     <option value="auto" {{ 'selected' if ps.rx_mode == 'auto' }}>Best per slot</option>
     <option value="buy" {{ 'selected' if ps.rx_mode == 'buy' }}>Buy them</option>
     <option value="chain" {{ 'selected' if ps.rx_mode == 'chain' }}>React them</option></select></label>
-  <label class="ore-f" {{ tc('Hand-over jobs', [['At most', ps.rx_max_inputs, 'kinds of input'], ['Fuel blocks', 'not counted', '']]) }}><span>Max inputs</span><input name="rx_max_inputs" value="{{ ps.rx_max_inputs }}" inputmode="numeric"></label>
+  <label class="ore-f"><span>Max inputs</span><input name="rx_max_inputs" value="{{ ps.rx_max_inputs }}" inputmode="numeric"></label>
   <datalist id="pl-runs"><option value="250"><option value="500"></datalist>
 </form>
 
@@ -39,7 +39,7 @@
 {% if own_rows %}
 <section class="ore-panel" id="rx-needs">
   <div class="pl-th"><h2>Your build needs <span class="ore-tag">{{ own_rows | length }} reaction{{ 's' if own_rows | length != 1 }} · {{ own_rows | sum(attribute='jobs') }} job{{ 's' if own_rows | sum(attribute='jobs') != 1 }}</span></h2>
-    <i class="hv-pill hv-pill-ok" {{ tc('Your own jobs', [['Slots', 'first', ''], ['Counted', 'list · started builds', 'stock kept'], ['Sale', 'none counted', '']]) }}>First in line</i>
+    <i class="hv-pill hv-pill-ok">First in line</i>
     <a class="ore-chip" href="/industry/build/build">Build step</a></div>
   <table class="ore-t sortable" data-sort-key="rx-needs">
     <thead><tr><th data-sort="text">Reaction</th><th class="num" data-sort="num" data-default="desc">Runs</th><th class="num" data-sort="num">Jobs of {{ ps.rx_runs }}</th></tr></thead>

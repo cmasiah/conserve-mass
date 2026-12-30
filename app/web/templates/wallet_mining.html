@@ -16,7 +16,7 @@
   </header>
 
   {% if not v.sharing and not v.miners %}
-  <div class="ore-panel"><span class="ore-empty">No character shares its mining ledger yet</span> <a class="ore-chip" href="/characters" {{ tc('Mining ledger', [['Page', 'Characters · Add characters', ''], ['Scope group', 'In-game · notifications · mining', ''], ['Sign in', 'each miner', 'once']]) }}>Characters</a></div>
+  <div class="ore-panel"><span class="ore-empty">No character shares its mining ledger yet · scope group: In-game, notifications, mining</span> <a class="ore-chip" href="/characters">Characters</a></div>
   {% else %}
   <div class="ore-kpis">
     <div class="ore-kpi"><span class="k-l">Value</span><span class="k-v pos">{{ T.isk | isk }}</span>
@@ -26,7 +26,7 @@
     <div class="ore-kpi"><span class="k-l">Days mined</span><span class="k-v {{ '' if v.days_mined else 'dim' }}">{{ v.days_mined }}</span>
       <span class="k-m">{% if v.days_mined %}<i class="hv-pill">{{ (T.isk / v.days_mined) | isk }} a day</i>{% endif %}</span></div>
     <div class="ore-kpi"><span class="k-l">Miners</span><span class="k-v">{{ v.chars | length }}</span>
-      <span class="k-m"><i class="hv-pill" {{ tc('Ledger', [['Sharing', v.sharing, 'characters'], ['Game keeps', '30 days', ''], ['Kept here', 'since first read', '']]) }}>{{ v.sharing }} sharing</i></span></div>
+      <span class="k-m"><i class="hv-pill">{{ v.sharing }} sharing</i></span></div>
   </div>
 
   {% if not v.chars %}<div class="ore-panel"><span class="ore-empty">Nothing mined in this period</span></div>{% else %}

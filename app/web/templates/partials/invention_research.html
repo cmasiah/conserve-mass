@@ -27,7 +27,7 @@
   <p class="ore-foot num">
     {% if fac.structure %}<span data-tip-head="Research in {{ fac.hub }}" data-tip-rows='{{ [["Structure", fac.hull or "type unknown", ""], ["Hull bonus", "−%g%% time" | format(fac.role_time), "−%g%% cost" | format(fac.role_cost)], ["Rigs " ~ (fac.rig | upper), "−%.1f%% time" | format(fac.rig_time), "−%.1f%% cost" | format(fac.rig_cost)], ["Tax", "%g%%" | format(fac.tax), ""]] | tojson }}'>{{ fac.structure }}</span>
       <span>time −{{ '%.1f' | format(fac.time) }}%</span><span>cost −{{ '%.1f' | format(fac.cost) }}%</span><span>tax {{ '%g' | format(fac.tax) }}%</span>
-    {% else %}<span class="warn" data-tip-head="Priced as" data-tip-rows='{{ [["Station", "NPC", "no rig bonus"]] | tojson }}'>No research structure in {{ fac.hub or 'any hub' }}</span>{% endif %}
+    {% else %}<span class="warn">No research structure in {{ fac.hub or 'any hub' }}</span>{% endif %}
     <a href="/industry/build/settings#hubs">Set up structures →</a>
   </p>
   {% if not bps %}

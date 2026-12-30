@@ -9,7 +9,10 @@ frame; the figures come from the page's data. So the frame stays short:
     closing    at most 6 words
     data-tip   at most 6 words        a plain one-line hover
 
-and no cell is a sentence. A button's card lists what the click changes, one row for each
+and no cell is a sentence. Every row prints something from the page's data: a figure, a name, a
+state. A row that is only typed words ("This build · kept · on the bar") reads the same
+whatever the build holds, so it is an explanation however short, and it is not allowed. (Only
+a mark that is there to be asked, the small "i" or a pill ending in "?", may hold a short list.) A button's card lists what the click changes, one row for each
 thing, as `before → after`. With nothing to add, there is no hover: it never restates the
 label and never says what a thing is for. An explanation goes in a help drawer the reader
 opens on purpose.
@@ -130,6 +133,15 @@ def _is_prose(text: str) -> bool:
     return bool(re.search(r"[A-Za-z]{2}[.!?;:](\s+\S|$)", text.strip().rstrip("…")))
 
 
+_STR = re.compile(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*\"""")
+
+
+def _says_nothing(cells: list[str]) -> bool:
+    """A row with no data in it: every cell is typed text or a typed number, always the same.
+    (A cell with a condition shows a state of the page, so it counts as data.)"""
+    return not any(re.search(r"[A-Za-z_]", _STR.sub(" ", c)) for c in cells)
+
+
 def over(path: str) -> list[tuple[int, str, str]]:
     """Every hover text in one file that breaks the law: (line, which part, the text)."""
     text = open(path, encoding="utf-8").read()
@@ -145,10 +157,17 @@ def over(path: str) -> list[tuple[int, str, str]]:
                 bad.append((line(pos), part, shown))
                 return
 
-    def rows(pos, expr):
+    def asked(m):
+        """A mark that is only there to be asked: the small "i", or a pill that ends in "?"."""
+        s, e = text.rfind("<", 0, m.start()), text.find(">", m.end())
+        return 'class="ch-i"' in text[s:m.start()] or bool(re.match(r"[^<]*\?<", text[e + 1:e + 60]))
+
+    def rows(pos, expr, reference=False):
         for m in re.finditer(r"\[([^\[\]]*)\]", expr):
             cells = _args(m.group(1))
             if 2 <= len(cells) <= 4:
+                if not reference and _says_nothing(cells[:3]):
+                    bad.append((line(pos), "no value", " · ".join(cells)))
                 for k, cell in enumerate(cells[:3]):
                     check(pos, ("label", "value", "note")[k], cell, LABEL_MAX if k == 0 else CELL_MAX)
 
@@ -162,7 +181,7 @@ def over(path: str) -> list[tuple[int, str, str]]:
             check(pos, "closing", args[2], CLOSING_MAX)
     # a card written out by hand: data-tip-head="…" data-tip-rows='{{ [[…]] | tojson }}'
     for m in re.finditer(r"data-tip-rows='\{\{(.*?)\}\}'", text, re.S):
-        rows(m.start(), m.group(1))
+        rows(m.start(), m.group(1), asked(m))
     for attr, most, part in (("data-tip-head", HEAD_MAX, "head"), ("data-tip", TIP_MAX, "tip")):
         for m in re.finditer(attr + r'="([^"]*)"', text):
             shown = " ".join(re.sub(r"\{\{.*?\}\}|\{%.*?%\}", " ", m.group(1)).split())
@@ -180,7 +199,8 @@ def over(path: str) -> list[tuple[int, str, str]]:
 
 
 def files() -> list[str]:
-    return (sorted(glob.glob(os.path.join(ROOT, "templates", "**", "*.html"), recursive=True))
+    return ([f for f in sorted(glob.glob(os.path.join(ROOT, "templates", "**", "*.html"), recursive=True))
+             if not f.endswith("tipcard.html")]                  # (the macro itself: its rows are a usage note)
             + sorted(glob.glob(os.path.join(ROOT, "static", "*.js"))))
 
 
@@ -202,6 +222,11 @@ def test_the_scan_reads_only_what_a_reader_sees():
     assert _is_prose("Fixed price is used. Change it under Prices") and _is_prose("Press to load it again.")
     assert not _is_prose("2 → 5") and not _is_prose("1.5 days") and not _is_prose("pricing…")
     assert _TELLS.match("Click to") and _TELLS.match("Type") and not _TELLS.match("Typed") and not _TELLS.match("Sold")
+
+
+def test_a_row_of_typed_words_is_an_explanation():
+    assert _says_nothing(["'This build'", "'kept'", "'on the bar'"]) and _says_nothing(["'T1'", "'time −20%'", "''"]) and _says_nothing(["'Extra'", "0", "''"])
+    assert not _says_nothing(["'Builds'", "B.builds | length", "''"]) and not _says_nothing(["'Bot'", "'online' if cmd.online else 'offline'", "''"])
 
 
 def test_a_hover_shows_values_and_never_explains():

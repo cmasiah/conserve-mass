@@ -5,7 +5,7 @@
 {% block content %}
 {% macro url(r=range, w=who, s=side, m=more) %}?{{ {'range': r, 'who': w, 'side': s, 'item': find} | urlencode }}{% if m %}&more=1{% endif %}{% endmacro %}
 {#- Under a table that holds more than it drew: the older rows, on request. -#}
-{% macro older(what) %}<a class="ore-chip wl-older" data-live href="{{ url(m=1) }}" {{ tc('Load older', [['Drawn now', 'the newest ' ~ what, ''], ['Loads', 'all of them', '']]) }}>Load older</a>{% endmacro %}
+{% macro older(what) %}<a class="ore-chip wl-older" data-live href="{{ url(m=1) }}">Load older</a>{% endmacro %}
 <div class="ore-hud" id="live" data-poll="600">
   <header class="ore-head">
     <h1>Wallet</h1><span class="ore-sub">balances · where ISK came from · fees</span>
@@ -133,8 +133,8 @@
       <span class="hv-pills">
         <i class="hv-pill hv-pill-front">{{ copies.isk | isk }} paid</i><i class="hv-pill">{{ '{:,}'.format(copies.jobs) }} copy jobs</i>
         {% if copies.since %}<i class="hv-pill">since {{ copies.since.strftime('%Y-%m-%d') }}</i>{% endif %}
-        {% if copies.unmatched.n %}<i class="hv-pill hv-pill-cap" {{ tc('Not counted', [['Copy fees', copies.unmatched.isk | isk, ''], ['Lines', copies.unmatched.n, ''], ['Job', 'never read', '']]) }}>{{ copies.unmatched.n }} unmatched</i>{% endif %}
-        {% if copies.own.n %}<i class="hv-pill" {{ tc('Not counted', [['Copy fees', copies.own.isk | isk, ''], ['Lines', copies.own.n, ''], ['Job', 'own blueprint', '']]) }}>{{ copies.own.n }} own</i>{% endif %}
+        {% if copies.unmatched.n %}<i class="hv-pill hv-pill-cap" {{ tc('Not counted', [['Copy fees', copies.unmatched.isk | isk, ''], ['Lines', copies.unmatched.n, '']]) }}>{{ copies.unmatched.n }} unmatched</i>{% endif %}
+        {% if copies.own.n %}<i class="hv-pill" {{ tc('Not counted', [['Copy fees', copies.own.isk | isk, ''], ['Lines', copies.own.n, '']]) }}>{{ copies.own.n }} own</i>{% endif %}
       </span>
     </div>
     {% if copies.months %}

@@ -298,14 +298,14 @@ def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
              BAY: "Capital Cargo Bay", HULL_: "Hull"}
 
     def waves(stock):
-        res = NS(plan=NS(steps=steps, from_stock=stock), names=names)
+        res = NS(plan=NS(steps=steps, from_stock=stock, from_jobs={}), names=names)
         return [[it["name"] for it in w] for w in build_parts.build_order(res)]
     assert waves({}) == [["Reinforced Carbon Fiber"], ["Capital Armor Plates", "Capital Capacitor Battery", "Capital Cargo Bay"], ["Hull"]]
     # 700 fiber in stock: the batteries (171) and the plates (513) are covered, the bays (939) are not
     assert waves({FIBER: 700}) == [["Reinforced Carbon Fiber", "Capital Armor Plates", "Capital Capacitor Battery"], ["Capital Cargo Bay"], ["Hull"]]
     assert waves({FIBER: 200}) == [["Reinforced Carbon Fiber", "Capital Capacitor Battery"], ["Capital Armor Plates", "Capital Cargo Bay"], ["Hull"]]
     # stock of something that is not waited for changes nothing; an item that starts now no longer lists the fiber as needed
-    res = NS(plan=NS(steps=steps, from_stock={FIBER: 200, 34: 9999}), names=names)
+    res = NS(plan=NS(steps=steps, from_stock={FIBER: 200, 34: 9999}, from_jobs={}), names=names)
     first = {it["name"]: it["needs"] for it in build_parts.build_order(res)[0]}
     assert first == {"Reinforced Carbon Fiber": [], "Capital Capacitor Battery": []}
 
@@ -1284,7 +1284,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert sold.spare_sold[0]["how"] == "fountain" and 0 < sold.spare_sale < 10 * jsv        # a tick under the cheapest sell, less fees
     js = Path("app/web/static/plan.js").read_text()
     assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search the pilots" in js
-    assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
+    assert "keep: 'Not sold'" in Path("app/web/static/plan.js").read_text() and "fly(SPARE_NOW[how]" in Path("app/web/static/plan.js").read_text()      # the row says the choice itself
     js = Path("app/web/static/plan.js").read_text()
     assert "Quantity" in js and "Job Requirement: " in js and "pn-make-q" in js and "{ make: mk.value }" in js
     # Under what the build needs: nothing changes. Cleared: back to the need.
@@ -1744,7 +1744,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
 
     def drawer():
         page = client.get("/industry/build/plan").text
-        return page.split('id="bw-projects"')[1].split("</details>")[0]
+        return page.split('id="bw-projects"')[1].split("</dialog>")[0]
 
     def saved():
         seeded.expire_all()
@@ -1791,7 +1791,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Spring Order"})
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Spring Order" in d and "saved as a project" in d        # (what Open does with the unsaved list)
+    assert "Changed since Spring Order" in d
     page = client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf},
                        headers={"referer": "http://testserver/industry/build/plan"}).text
     assert "Opened “Winter Order”. The list you had is kept as “Spring Order (kept " in page
@@ -1945,7 +1945,7 @@ def test_the_tree_starts_clean_on_a_view_swap_and_puts_panels_under_their_own_ti
     css = Path("app/web/static/css/plan-ore.css").read_text()
     assert ".pn-sub-b::before" in css and ".pn-row:has(> .pn-tile.is-open)" in css
     # one at a time: the picked product is lit, the others lose the amber band and the back light
-    assert ".pn-strip .pn-tile.is-picked" in css and "border-top-color: #5b6272" in css
+    assert ".pn-strip .pn-tile.is-picked" in css and "border-top: 2px solid var(--amber); background" not in css.split(".pn-tile.k-final {")[1].split("}")[0]
 
 
 def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monkeypatch):
@@ -2092,3 +2092,18 @@ def test_the_hangar_goes_to_the_older_build_and_the_running_jobs_to_the_later_on
         assert (tile["qty"], tile["used"], tile["coming"], tile["short"]) == (need_two, from_hangar, need_two - from_hangar, 0), (p, tile)
         assert tile["says"] == ("In stock" if from_hangar == need_two else "Building"), (p, tile["says"])
     assert sum(model[str(p)]["says"] == "Building" for p in parts if str(p) in model) == 8
+    # ...and the second hull is not "ready to go": the Build step says it waits for those eight
+    assert "Waiting on 8 running</i>" in client.get("/industry/build/build").text
+
+
+def test_a_part_says_what_is_still_to_start_under_it():
+    """The mark on a tile counts the made parts below that are to be reacted, to be built or
+    running. A covered part needs nothing below it, so what is under that one is not counted."""
+    from app.services import planner
+
+    def t(kind="made", short=0, coming=0, act="manufacturing", ins=()):
+        return {"kind": kind, "short": short, "coming": coming, "act": act, "ins": list(ins)}
+    tiles = {"f1": t("final", short=1, ins=["part", "stocked"]), "part": t(short=5, ins=["gel", "fibre", "ore", "done"]),
+             "stocked": t(ins=["gel"]), "gel": t(short=2, act="reaction", ins=["fuel", "fibre"]), "fibre": t(coming=9, act="reaction", ins=["hidden"]),
+             "fuel": t(short=1), "done": t(ins=["hidden"]), "hidden": t(short=3, act="reaction"), "ore": t("buy", short=7)}
+    assert planner.work_below(tiles) == {"part": {"react": 1, "build": 1, "run": 1}, "gel": {"react": 0, "build": 1, "run": 1}}

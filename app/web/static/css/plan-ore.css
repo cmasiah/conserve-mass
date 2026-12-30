@@ -3,32 +3,21 @@
 .ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .95rem; color: var(--steel); }
 .ore-hud.plan .pn-verdict .k-v { font-size: 2.1rem; }
 
-/* A folded panel: one line that opens */
-.ore-hud .pn-fold { padding: 0; }
-.ore-hud .pn-fold > summary { display: flex; align-items: center; gap: .7rem; padding: .7rem 1.1rem; cursor: pointer; list-style: none; }
-.ore-hud .pn-fold > summary::-webkit-details-marker { display: none; }
-.ore-hud .pn-fold > summary b { font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); white-space: nowrap; }
-.ore-hud .pn-fold > summary:hover .pn-hint { color: var(--amber); }
-/* What is being built, on the folded list: its icon, how many (amber) and its name (green), sized to be read first */
-.ore-hud .pn-prods { display: flex; flex-wrap: wrap; gap: .45rem; min-width: 0; }
-.ore-hud .pn-prod { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .7rem .2rem .3rem; border: 1px solid rgba(16, 185, 129, .45); border-radius: 2px;
-  background: rgba(16, 185, 129, .07); white-space: nowrap; }
+/* The build list: its products and its projects on one line, and under it the fold that changes it */
+.ore-hud .pn-list { padding: .7rem 1.1rem .6rem; }
+.ore-hud .pn-list-h { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1.1rem; }
+.ore-hud .pn-list-h > b { font: 700 1rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); white-space: nowrap; }
+.ore-hud .pn-list-r { margin-left: auto; }
+/* each product: its icon, how many (amber) and its name (green), sized to be read first */
+.ore-hud .pn-prods { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; min-width: 0; }
+.ore-hud .pn-prod { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 .ore-hud .pn-prod img { width: 28px; height: 28px; border-radius: 2px; }
-.ore-hud .pn-fold > summary .pn-prod b { color: var(--amber); font: 700 1.05rem "JetBrains Mono", monospace; letter-spacing: 0; }
+.ore-hud .pn-prod b { color: var(--amber); font: 700 1.05rem "JetBrains Mono", monospace; letter-spacing: 0; }
 .ore-hud .pn-prod i { color: var(--steel); font-style: normal; }
 .ore-hud .pn-prod em { color: var(--green); font: 700 1.02rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .07em; text-transform: uppercase; }
-.ore-hud .pn-hint { margin-left: .2rem; padding: .14rem .6rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel);
-  font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; transition: color .15s, border-color .15s, background .15s; }
-.ore-hud .pn-fold > summary:hover .pn-hint, .ore-hud .pn-fold > summary:focus-visible .pn-hint { border-color: var(--amber); background: rgba(245, 158, 11, .08); }
-/* Projects: beside the list they save */
-.ore-hud .pn-list-w { position: relative; }
-.ore-hud .pn-list-r { position: absolute; top: .72rem; right: 1.1rem; }
-.ore-hud .pn-list-w .pn-fold > summary { padding-right: 12.5rem; flex-wrap: wrap; row-gap: .4rem; }
-.ore-hud .pn-hint::after { content: " ▸"; }
-.ore-hud .pn-fold[open] .pn-hint::after { content: " ▾"; }
-.ore-hud .pn-fold-b { padding: .2rem 1.1rem 1rem; border-top: 1px solid var(--line); }
-.ore-hud .pn-fold-b .pl-add { margin-top: .8rem; }
-.ore-hud .pn-fold-b .pl-list { margin: .9rem 0 0; padding: 0; border: 0; background: none; overflow-x: auto; }
+.ore-hud .pn-list .bw-have { margin-top: .35rem; }
+.ore-hud .pn-list .pl-add { margin-top: .8rem; }
+.ore-hud .pn-list .pl-list { margin: .9rem 0 0; padding: 0; border: 0; background: none; overflow-x: auto; }
 
 /* Stock line and its pop-up */
 
@@ -48,7 +37,7 @@
 /* One at a time: the products in a row, the picked one lit, what it takes under it */
 .ore-hud .pn-strip { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
 /* (the products not picked sit back: no amber band, no back light, greyed; the picked one is lit harder) */
-.ore-hud .pn-strip .pn-tile.is-pick { opacity: .5; filter: saturate(.35); border-top-color: #5b6272; background: var(--panel); box-shadow: none;
+.ore-hud .pn-strip .pn-tile.is-pick { opacity: .5; filter: saturate(.35); box-shadow: none;
   transition: opacity .12s, filter .12s, border-color .12s, background-color .12s; }
 .ore-hud .pn-strip .pn-tile.is-pick .pn-l b { color: var(--bone); }
 .ore-hud .pn-strip .pn-tile.is-pick:hover, .ore-hud .pn-strip .pn-tile.is-pick:focus-visible { opacity: .85; filter: saturate(.7); }
@@ -70,8 +59,7 @@
 .ore-hud .pn-row:has(> .pn-tile.is-open) > .pn-tile:not(.is-open):not(:hover):not(.is-menu) { opacity: .6; }
 /* What the build is for: larger, lit along the top, the name in the display face. */
 .ore-hud .pn-tile.k-final { width: 18rem; height: 4.9rem; grid-template-columns: 46px minmax(0, 1fr); column-gap: .7rem; padding: .55rem 1.6rem .6rem .7rem;
-  border-color: #5b6272; border-top: 2px solid var(--amber); background: linear-gradient(180deg, rgba(245, 158, 11, .10), rgba(245, 158, 11, 0) 60%), var(--panel);
-  box-shadow: 0 6px 18px -12px rgba(245, 158, 11, .8); }
+  border-color: #5b6272; box-shadow: 0 6px 18px -12px rgba(245, 158, 11, .8); }      /* the glow behind it, and no band */
 .ore-hud .pn-tile.k-final { grid-template-columns: 54px minmax(0, 1fr); height: 5.2rem; }
 .ore-hud .pn-tile.k-final img { width: 54px; height: 54px; }
 .ore-hud .pn-tile.k-final .pn-n { text-align: center; }
@@ -85,6 +73,14 @@
 .ore-hud .pn-l { display: flex; align-items: baseline; gap: .45rem; min-width: 0; font-size: .78rem; white-space: nowrap; }
 .ore-hud .pn-l b { font-weight: 700; color: var(--bone); }
 .ore-hud .pn-s { overflow: hidden; text-overflow: ellipsis; color: var(--steel); }
+/* Work below: a second card's edge under the tile and a count on its icon, purple while something
+   down there is to be reacted, amber to be built, blue when all of it is running. */
+.ore-hud .pn-tile.has-below { --below: var(--amber); box-shadow: 0 3px 0 -1px var(--panel), 0 4px 0 -1px var(--below); }
+.ore-hud .pn-tile.has-below.b-react { --below: #a78bfa; }
+.ore-hud .pn-tile.has-below.b-run { --below: #60a5fa; }
+.ore-hud .pn-b { position: absolute; left: .3rem; top: .25rem; z-index: 1; padding: 0 .28rem; border: 1px solid var(--below); border-radius: 2px; background: var(--canvas); color: var(--below);
+  font: 700 .66rem/1.35 "JetBrains Mono", monospace; font-style: normal; }
+.ore-hud .pn-legend .pn-b { --below: #a78bfa; position: static; margin-left: .6rem; }
 /* in stock: settled, so quiet. What still needs you keeps the colour. */
 .ore-hud .pn-tile.s-stock .pn-s { color: #4d9a80; }
 .ore-hud .pn-tile.s-stock:not(.k-final) { border-color: rgba(120, 130, 150, .22); }
@@ -131,6 +127,9 @@
   border-bottom: 1px solid rgba(245, 158, 11, .3); background: rgba(245, 158, 11, .08); }
 .ore-hud .pn-sub-h > b { font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--amber); }
 .ore-hud .pn-sub-h .pn-facts { grid-column: 1 / -1; }
+/* an item with nothing under it is its bar alone */
+.ore-hud .pn-sub.is-bare .pn-sub-b { padding-bottom: 0; }
+.ore-hud .pn-sub.is-bare .pn-sub-h { margin-bottom: 0; border-bottom: 0; }
 .ore-hud .pn-facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--steel); font-size: .8rem; }
 .ore-hud .pn-facts span b { color: var(--bone); font-weight: 400; font-family: "JetBrains Mono", monospace; }
 .ore-hud .pn-sub-x { grid-column: 3; grid-row: 1; }

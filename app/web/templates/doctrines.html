@@ -25,7 +25,7 @@
   <div class="dc-kpi {{ 'bad' if T.hulls_missing }}"><span class="k">Hulls missing</span><b>{{ T.hulls_missing }}</b><span class="s">of {{ T.need }} required</span></div>
   <div class="dc-kpi {{ 'warn' if T.partial }}"><span class="k">Fits off</span><b>{{ T.partial }}</b><span class="s">missing or wrong modules</span></div>
   <div class="dc-kpi {{ 'bad' if T.fit_isk }}"><span class="k">To be ready</span><b>{{ isk(T.fit_isk) }}</b>
-    <span class="s" data-tip-head="Priced at" data-tip-rows='{{ [["Jita sell", ("Janice" if st.source == "janice" else "Fuzzwork" if st.source == "fuzzwork" else "CCP average" if st.source == "esi" else "—"), "estimate" if st.source == "esi" else ""], ["Missing hulls", "hull + fit + drones", ""], ["Hulls you have", "missing modules + drones", ""]] | tojson }}'>hulls, fits, drones</span></div>
+    <span class="s" data-tip-head="Priced at" data-tip-rows='{{ [["Jita sell", ("Janice" if st.source == "janice" else "Fuzzwork" if st.source == "fuzzwork" else "CCP average" if st.source == "esi" else "—"), "estimate" if st.source == "esi" else ""]] | tojson }}'>hulls, fits, drones</span></div>
   <div class="dc-kpi"><span class="k">Cargo top-up</span><b>{{ isk(T.cargo_isk) }}</b><span class="s">ammo, scripts, spares</span></div>
   <div class="dc-kpi total"><span class="k">All in</span><b>{{ isk(T.fit_isk + T.cargo_isk) }}</b><span class="s">to be fully ready</span></div>
 </div>
@@ -45,7 +45,7 @@
       <span class="dc-fit">
         {% if sl.state == 'missing' %}<span class="dc-tag bad">NO HULL</span>
         {% elif sl.packaged %}<span class="dc-tag warn">PACKAGED</span>
-        {% elif sl.state == 'ready' %}<span class="dc-tag ok">READY</span>{% if sl.upgrades %}<span class="dc-tag up" data-tip-head="Tech II rigs" data-tip-rows='{{ [["Fit asks", "Tech I", "counted as right"], ["SRP", "Tech I price", ""]] | tojson }}'>{{ sl.upgrades | sum(attribute='n') }} T2</span>{% endif %}
+        {% elif sl.state == 'ready' %}<span class="dc-tag ok">READY</span>{% if sl.upgrades %}<span class="dc-tag up">{{ sl.upgrades | sum(attribute='n') }} T2</span>{% endif %}
         {% else %}
           {% if sl.missing %}<span class="dc-tag warn" data-tip-head="Missing" data-tip-rows='{{ nrows(sl.missing) }}'>{{ sl.missing | sum(attribute='n') }} MISSING</span>{% endif %}
           {% if sl.wrong %}<span class="dc-tag bad" data-tip-head="Not in the doctrine" data-tip-rows='{{ nrows(sl.wrong) }}'>{{ sl.wrong | sum(attribute='n') }} WRONG</span>{% endif %}

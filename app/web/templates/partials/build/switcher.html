@@ -17,7 +17,7 @@
   <span class="bw-chip is-here is-plan" aria-current="true"><b>New build</b><i class="hv-pill hv-pill-front">Empty</i></span>
   {% else %}
   <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="plan">
-    {% if B.plan.empty %}<button class="bw-chip is-new" {{ tc('New build', [['On screen', 'Build → empty plan', ''], ['This build', 'kept', 'on the bar']]) }}><span class="bw-new-g" aria-hidden="true"></span>+ New</button>
+    {% if B.plan.empty %}<button class="bw-chip is-new"><span class="bw-new-g" aria-hidden="true"></span>+ New</button>
     {% else %}<button class="bw-chip is-plan" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
   {% endif %}
   <i class="bw-builds-sep" aria-hidden="true"></i>
@@ -48,7 +48,7 @@
   {% set more = (B.builds | length) - shown.n - (B.builds | selectattr('here') | list | length) %}
   {% if more > 0 %}<button type="button" class="bw-chip is-more" data-open-dialog="bw-builds-dlg">+{{ more }} more</button>{% endif %}
   {#- Every committed build as one list: its blueprints, buying and hauls in one go. -#}
-  {% if B.builds | length > 1 %}<a class="bw-chip is-all{{ ' is-here' if B.all }}" href="/industry/build/all/buy" {{ 'aria-current="true"' | safe if B.all }} {{ tc('All builds', [['Shows', 'Blueprints · Buy · Haul', ''], ['Builds', B.builds | length, 'as one list']]) }}><b>All builds</b><small class="bw-chip-t">{{ B.builds | length }}</small></a>{% endif %}
+  {% if B.builds | length > 1 %}<a class="bw-chip is-all{{ ' is-here' if B.all }}" href="/industry/build/all/buy" {{ 'aria-current="true"' | safe if B.all }}><b>All builds</b><small class="bw-chip-t">{{ B.builds | length }}</small></a>{% endif %}
 </div>
 {% if B.builds %}
 <dialog id="bw-builds-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">
@@ -63,9 +63,9 @@
           <td><span class="bw-builds-a">
             {% if not b.here %}<form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="{{ b.id }}"><button class="ore-chip">Open</button></form>{% endif %}
             <form method="post" action="/industry/planner/started/{{ b.id }}/finish" class="pl-inline" data-confirm="Finish {{ b.name }}? It moves to Past builds."><input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="ore-chip" {{ tc('Finish', [['Build', 'Committed → Past builds', ''], ['Held stock', 'released', ''], ['Its figures', 'kept', 'Sell step']]) }}>Finish</button></form>
+              <button class="ore-chip">Finish</button></form>
             <form method="post" action="/industry/planner/started/{{ b.id }}/drop" class="pl-inline" data-confirm="Drop {{ b.name }}? Nothing is kept of it."><input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="ore-chip dim" {{ tc('Drop', [['Build', 'Committed → gone', ''], ['Held stock', 'released', ''], ['Its list', 'a plan again', '']]) }}>Drop</button></form></span></td></tr>{% endfor %}</tbody>
+              <button class="ore-chip dim">Drop</button></form></span></td></tr>{% endfor %}</tbody>
     </table>
   </div>
 </dialog>

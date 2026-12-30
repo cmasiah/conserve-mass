@@ -14,7 +14,7 @@
       <tr class="pl-wave-h"><th colspan="6"><button type="button" class="pl-wave-b" aria-expanded="true">Wave {{ w.n }}<span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></button></th></tr>
       {% for r in w.rows %}
       <tr><td class="pl-it"><i class="pl-kind {{ 'is-react' if r.activity == 'reaction' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i>{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td>
-        <td class="pl-jobs" {{ tc('{:,}'.format(r.big) ~ ' runs take', r.takes) }}>{% for n, size in r.split %}<span class="pl-job"><b>{{ n }}</b> job{{ 's' if n != 1 }} × <b>{{ '{:,}'.format(size) }}</b> run{{ 's' if size != 1 }}</span>{% endfor %}</td>
+        <td class="pl-jobs" {{ tc('{:,}'.format(r.big) ~ ' runs take', r.takes) }}>{% for n, size in r.split %}<span class="pl-job"><b>{{ n }}</b> job{{ 's' if n != 1 }} × <b>{{ '{:,}'.format(size) }}</b> run{{ 's' if size != 1 }}</span>{% endfor %}{% if r.waits %}{% set wt = namespace(r=[]) %}{% for name, n in r.waits[:12] %}{% set wt.r = wt.r + [[name, '{:,}'.format(n), 'running']] %}{% endfor %} <i class="hv-pill pl-waits" {{ tc(r.name, wt.r) }}>Waiting on {{ r.waits | length }} running</i>{% endif %}</td>
         <td class="num pl-runs">{{ '{:,}'.format(r.runs) }}</td>
         <td class="num" data-v="{{ r.made }}">{{ '{:,}'.format(r.made) }}</td>
         <td class="dim pl-wh">{{ r.where }}</td>

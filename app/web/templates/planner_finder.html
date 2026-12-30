@@ -21,7 +21,7 @@
   <div class="pl-fd-top">
     <div class="pl-fd-s"><input class="ore-find" id="fd-q" type="search" placeholder="Search.." autocomplete="off" aria-label="Find an item or a group"><div class="pl-fd-res" id="fd-res" hidden></div></div>
     <form method="post" action="/industry/planner/settings" class="pl-fd-me" data-auto><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="finder">
-      <label class="ore-f pl-f-s" {{ tc('Tech I blueprints', [['Tech II', 'ME 2 / TE 4', 'always']]) }}><span>ME</span><input name="find_me" value="{{ ps.find_me }}" inputmode="numeric"></label>
+      <label class="ore-f pl-f-s"><span>ME</span><input name="find_me" value="{{ ps.find_me }}" inputmode="numeric"></label>
       <label class="ore-f pl-f-s"><span>TE</span><input name="find_te" value="{{ ps.find_te }}" inputmode="numeric"></label></form>
   </div>
   <nav class="pl-fd-cats" aria-label="Category">{% for c, n in cat_list %}<button type="button" class="ore-preset small" data-cat="{{ c }}" aria-pressed="{{ 'true' if c == open_cat else 'false' }}">{{ c or 'Other' }} <small>{{ '{:,}'.format(n) }}</small></button>{% endfor %}</nav>

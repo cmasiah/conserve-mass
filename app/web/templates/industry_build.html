@@ -196,7 +196,7 @@
           <input class="pl-n" name="buy_buffer_pct" value="{{ '%g' | format(buffer_pct) }}" inputmode="decimal" aria-label="Extra percent" {{ tc('Extra to buy', [['Now', '%g' | format(buffer_pct) ~ '%', 'rounded up'], ['Typed amounts', typed_n, 'left as typed']]) }}></form></span>
       {% if typed_n %}<form method="post" action="/industry/manufacturing/buy-qty" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="clear" value="1">
         <button class="ore-chip" {{ tc('Typed → worked out', tr.r) }}>{{ typed_n }} typed · reset</button></form>{% endif %}
-      {% if gate.buy_n %}<button type="button" class="ore-chip" data-copy="{{ exact.t }}" {{ tc('Copy exact', [['Items', gate.buy_n, ''], ['Extra', '0%', '']]) }}>Copy exact</button>
+      {% if gate.buy_n %}<button type="button" class="ore-chip" data-copy="{{ exact.t }}" {{ tc('Copy exact', [['Items', gate.buy_n, '']]) }}>Copy exact</button>
       <button type="button" class="ore-chip" data-copy="{{ shopping }}" {{ tc('Copy everything', [['Items', gate.buy_n, ''], ['Extra', '%g' | format(buffer_pct) ~ '%', '']]) }}>Copy everything</button>{% else %}<i class="hv-pill hv-pill-ok">Stocked</i>{% endif %}</div>
     <div class="pl-gate">
     {% for sec in gate.shop %}{% set lines = sec.text.split('\n') %}

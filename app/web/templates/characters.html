@@ -45,7 +45,7 @@
       </details>
     </fieldset>
     {% endfor %}
-    <label class="scope-row game-opt" data-tip-head="Four more scopes" data-tip-rows='{{ [["Set destination", "jump and haul steps", ""], ["Open in market", "buy lines", ""], ["Notifications", "fuel · attacks · moons", "Needs you"], ["Mining ledger", "Wallet", ""], ["Needed first", "ticked on developer app", ""]] | tojson }}'>
+    <label class="scope-row game-opt">
       <input type="checkbox" name="game" value="1" {{ 'checked' if game_ok }}><span>In-game buttons, notifications and mining</span>
       <code>{{ 'on for every link' if game_ok else 'off until one sign-in grants them' }}</code></label>
     <button class="eve-sso" aria-label="Log in with EVE Online"><img src="/static/eve-login.png" width="270" height="45" alt="Log in with EVE Online"></button>
@@ -137,7 +137,7 @@
 {% if tab == 'list' %}
 <table class="chars-table sortable" data-sort-key="characters-0" data-csrf="{{ csrf }}">
   <thead><tr>
-    <th data-sort="text" data-tip-head="Right-click menu" data-tip-rows='{{ [["Make main", "", ""], ["Make poller", "", ""]] | tojson }}'>Character</th>
+    <th data-sort="text">Character <small class="muted">right-click a row</small></th>
     <th data-sort="text">Corp</th>
     <th data-sort="text" data-tip="Director+ also reads its corp">Role</th>
     <th data-sort="text">Tracking</th>
@@ -302,7 +302,7 @@
 {% if tab == 'queues' %}
 <table class="chars-table char-info sortable" data-sort-key="chars-{{ tab }}">
   <thead><tr><th data-sort="text">Character</th><th data-sort="text">Training now</th><th data-sort="num" data-default="asc">Finishes</th><th data-sort="num">Queue</th><th data-sort="num" data-default="asc">Queue ends</th>
-    <th data-sort="num" data-tip-head="Alert" data-tip-rows='{{ [["Flags", "empty · paused queue", ""], ["Shown", "here · Home", ""]] | tojson }}'>Alert</th></tr></thead>
+    <th data-sort="num">Alert</th></tr></thead>
   <tbody>
   {% for ch in shown %}{% set q = queues[ch.character_id] %}
     <tr id="q{{ ch.character_id }}" data-card="{{ ch.character_id }}" class="char-row {{ 'quiet' if not ch.queue_alerts }}" {% if not ch.queue_alerts %}data-pin="bottom"{% endif %}>

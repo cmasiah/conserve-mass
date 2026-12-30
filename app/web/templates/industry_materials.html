@@ -19,7 +19,7 @@
     <a href="?scope=watched{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope != 'all' }} keep-mode">Manufacturing Stockpiles (Watched) <span class="tab-n">{{ watch_count }}</span></a>
     <a href="?scope=all{{ '&mode=shop' if shop_mode }}" class="{{ 'active' if scope == 'all' }} keep-mode">All assets</a>
   </div>
-  <span class="mat-total" data-tip-head="Valued at" data-tip-rows='{{ [["First", "Jita buy", ""], ["No buy order", "Jita sell", "then CCP average"]] | tojson }}'>
+  <span class="mat-total">
     <span class="muted small">Tied up</span> <strong>{{ grand | isk }}</strong>{% if pricing %} <span class="muted small">· updating prices…</span>{% endif %}</span>
 </div>
 
@@ -64,7 +64,7 @@
       <div class="dock-scroll dock-form">
         <div class="dock-card"><h4>Stock levels</h4>
           <button type="button" class="shop-toggle" aria-pressed="{{ 'true' if shop_mode else 'false' }}"
-            data-tip-head="Min / Max" data-tip-rows='{{ [["Typed as", "10k · 2.5m · 1b", ""], ["Empty", "no target", ""]] | tojson }}'>
+           >
             <span class="on-t">✓ Showing min / max on the table</span><span class="off-t">Show min / max on the table</span></button>
           </div>
         <div class="dock-card"><h4 data-tip="Below minimum · up to it">To buy <span class="pill {{ 'warn' if shopping else 'ok' }} small">{{ shopping | length }}</span></h4>
@@ -88,7 +88,7 @@
 <form method="post" action="/industry/materials/targets" id="targets">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="scope" value="{{ scope }}">
   <div class="toolbar shop-only">
-    <span class="small muted" data-tip-head="Min / Max" data-tip-rows='{{ [["Typed as", "10k · 2.5m · 1b", ""], ["Empty", "no target", ""], ["Several places", "set on each line", ""]] | tojson }}'>Min / Max</span>
+    <span class="small muted">Min / Max</span>
     <span class="spacer"></span>
     <button class="primary">Save stock levels</button>
   </div>
@@ -114,7 +114,7 @@
             <th data-sort="num" class="num" data-tip="Quantity × Jita buy">Value</th>
             <th data-sort="num">Where</th>
             <th class="num shop-only">Min</th><th class="num shop-only">Max</th>
-            <th data-sort="num" class="shop-only" data-tip-head="Buy / sell" data-tip-rows='{{ [["Below Min", "buy up to Min", ""], ["Above Max", "sell the excess", ""], ["Between", "ok", ""]] | tojson }}'>Buy / sell</th></tr></thead>
+            <th data-sort="num" class="shop-only">Buy / sell</th></tr></thead>
           {% for ln in lines %}{% set multi = ln.where | length > 1 %}
           <tbody class="grp">
             <tr class="grp-row {{ 'multi' if multi }} {{ 'low' if ln.short else ('high' if ln.excess else '') }}">
