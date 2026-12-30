@@ -1220,7 +1220,7 @@ def _costed_once(db: Session, data: dict) -> "Result":
     if has_unsaved_writes(db):
         timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)
-    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs") and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units") and not v)}
     key = (owner.current(), _digest(settings(db)), _digest(plain))
     res = _costed.get(key)
     timing.note("costing", "kept" if res is not None else "worked out")
@@ -1239,7 +1239,7 @@ def build_key(db: Session, data: dict) -> tuple | None:
     None while this session holds changes that are not committed yet (nothing is kept then)."""
     if has_unsaved_writes(db):
         return None
-    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs") and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units") and not v)}
     return (owner.current(), _digest(settings(db)), _digest(plain))
 
 
@@ -1508,8 +1508,10 @@ def _compute(db: Session, data: dict) -> Result:
     # (Read even when running jobs are not counted: what is held comes off them all the same.)
     coming, jobs = (supply.running_jobs(db, rec, set(hub_by_id), far_jobs, data.get("_reserved_jobs"))
                     if data.get("use_jobs", True) or held else ({}, {}))
+    # ... but never off the jobs of the build on screen: what it installed is its own.
+    own_units = {int(t): int(n) for t, n in (data.get("_own_units") or {}).items()}
     for t in [t for t in coming if held.get(t)]:
-        take = min(coming[t], held[t])
+        take = min(max(0, coming[t] - own_units.get(t, 0)), held[t])
         coming[t] -= take
         held[t] -= take
     if not data.get("use_jobs", True):

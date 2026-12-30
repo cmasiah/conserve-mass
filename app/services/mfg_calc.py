@@ -338,7 +338,8 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     themselves; whatever they cover isn't made or bought.
     make_total: {part: units to make in all}. A part the build needs fewer of than that is
     made up to that number in the same job; the rest is kept as stock (Plan.more, and the
-    step's excess). A number at or under what the build needs changes nothing.
+    step's excess). A number at or under what the build needs changes nothing. Running jobs
+    count toward the whole number; stock only toward what the build itself needs.
     """
     default = default or Settings()
     levels = skills if skills is not None else PLAN_SKILLS
@@ -420,9 +421,16 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
         done.add(tid)
         extra = max(0, int((make_total or {}).get(tid, 0)) - demand[tid])
         out.demand[tid] = demand[tid] + extra
-        units = cover(tid, demand[tid]) + extra          # stock covers the build's own need; the extra is made on top
+        units = cover(tid, demand[tid])                  # stock covers the build's own need; the extra is made on top
         if extra:
             out.more[tid] = extra
+            # ... but a job already making it IS the making: what it turns out beyond the
+            # build's need counts toward the extra, so a job for the whole number leaves nothing to install.
+            running = min(coming.get(tid, 0), extra)
+            if running:
+                coming[tid] -= running
+                out.from_jobs[tid] = out.from_jobs.get(tid, 0) + running
+            units += extra - running
         if units > 0:
             before = len(out.steps)
             make(tid, recipes[tid], units, settings.get(tid, default), level=depth.get(tid, 1))

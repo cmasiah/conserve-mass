@@ -10,13 +10,27 @@
   {% if B.builds %}<button type="button" class="bw-builds-l" data-open-dialog="bw-builds-dlg">Builds · {{ B.builds | length }}</button>{% else %}<span class="bw-builds-l">Builds</span>{% endif %}
   {% set shown = namespace(n=0) %}{% set room = 4 if not (B.builds | selectattr('here') | list) else 3 %}
   {% for b in B.builds %}{% if b.here or shown.n < room %}{% if not b.here %}{% set shown.n = shown.n + 1 %}{% endif %}
-  {% set card = tc(b.name, [['Committed', (b.at or '')[:10], ''], ['Runs installed', '{:,}'.format(b.installed) ~ ' of ' ~ '{:,}'.format(b.runs), b.pct ~ '%']] + ([['Not updated', b.changes, 'change' ~ ('s' if b.changes != 1 else '')]] if b.waiting and b.changes else []) + b.lines) %}
+  {#- its hover: when it was committed, how far it is, and what it really cost so far -#}
+  {% set A = b.a %}{% set rows = [['Committed', (b.at or '')[:10], ''], ['Runs installed', '{:,}'.format(b.installed) ~ ' of ' ~ '{:,}'.format(b.runs), b.pct ~ '%']]
+     + ([['Not updated', b.changes, 'change' ~ ('s' if b.changes != 1 else '')]] if b.waiting and b.changes else [])
+     + ([['Items held', b.held, '']] if b.held else [])
+     + ([['Job fees paid', A.fees | isk, ('of ' ~ (b.plan.fees | isk)) if b.plan.fees else (A.jobs ~ ' jobs')], ['Bought', A.bought | isk, ('of ' ~ (b.plan.buy | isk)) if b.plan.buy else '']] if A else [])
+     + ([['By contract', A.bought_contract | isk, '{:,}'.format(A.bought_contract_units) ~ ' units']] if A else [])
+     + ([['Cancelled in game', A.cancelled, 'jobs']] if A and A.cancelled else [])
+     + ([['Sold', A.sold | isk, '{:,}'.format(A.sold_units) ~ ' of ' ~ '{:,}'.format(A.sell_units)]] if A and A.sold_units else [])
+     + ([['Profit', A.profit | isk, 'all sold']] if A and A.profit is not none else []) + b.lines %}
+  {% set card = tc(b.name, rows) %}
+  {% set inner %}<b>{{ b.name }}</b><small class="bw-chip-t">{{ 'Done' if b.done else b.pct ~ '%' }}</small>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}<span class="bw-chip-p {{ 'is-done' if b.done }}"><i style="width:{{ b.pct }}%"></i></span>{% endset %}
+  <span class="bw-chipw">
   {% if b.here %}
-  <span class="bw-chip is-here" aria-current="true" {{ card }}><b>{{ b.name }}</b><i class="hv-pill hv-pill-ok">{{ 'Done' if b.done else b.pct ~ '%' }}</i>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}</span>
+  <span class="bw-chip is-here" aria-current="true" {{ card }}>{{ inner }}</span>
   {% else %}
   <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="{{ b.id }}">
-    <button class="bw-chip" {{ card }}><b>{{ b.name }}</b><i class="hv-pill {{ 'hv-pill-ok' if b.done }}">{{ 'Done' if b.done else b.pct ~ '%' }}</i>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}</button></form>
+    <button class="bw-chip" {{ card }}>{{ inner }}</button></form>
   {% endif %}
+  <form method="post" action="/industry/planner/started/{{ b.id }}/finish" class="pl-inline" data-confirm="Release {{ b.name }}? It moves to Past builds."><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="bw-chip-x" aria-label="Release {{ b.name }}" {{ tc('Release', [['Build', 'Committed → Past builds', ''], ['Held stock', 'released', ''], ['Its figures', 'kept', 'Sell step']]) }}>✕</button></form>
+  </span>
   {% endif %}{% endfor %}
   {% set more = (B.builds | length) - shown.n - (B.builds | selectattr('here') | list | length) %}
   {% if more > 0 %}<button type="button" class="bw-chip is-new" data-open-dialog="bw-builds-dlg">+{{ more }} more</button>{% endif %}

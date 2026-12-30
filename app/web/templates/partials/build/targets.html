@@ -1,5 +1,5 @@
 {% from "partials/tipcard.html" import tc %}
-{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows, haul_row with context %}
+{% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows with context %}
 <details class="ore-drawer pl-targets" {{ 'open' if targets | selectattr('short') | list }}>
   <summary>Stock to keep · {{ targets | length }}{% set tshort = targets | selectattr('short') | list | length %}{% if tshort %} <i class="hv-pill hv-pill-front">{{ tshort }} short</i>{% elif targets %} <i class="hv-pill hv-pill-ok">Stocked</i>{% endif %}</summary>
   <div class="ore-panel">

@@ -23,29 +23,4 @@
     it is and bought instead (not what a job here makes for a job elsewhere). -#}
 {# One haul: what flies it, how much, how many items, from where to where. Inside one system
    the system is named once. A jump haul carries its share of the round trip's fuel. #}
-{% macro haul_row(h, label, pill, can_buy) -%}
-    {%- set ship = {'Blockade runner': 'Blockade Runner', 'Jump freighter': 'Jump Freighter'}.get(h.ship, h.ship or 'Hauler') -%}
-    {%- set same = h.how == 'local' or (h.system and h.system == h.to_system) -%}
-    {%- set a = h.label | replace((h.system or '') ~ ' - ', '') if same and h.system else h.label -%}
-    {%- set b = h.to_label | replace((h.to_system or '') ~ ' - ', '') if same and h.to_system else h.to_label -%}
-    {%- set g = h.leg -%}
-    {%- set foot = (g.trips ~ ' round trip' ~ ('s' if g.trips != 1 else '') ~ ' · ' ~ '{:,}'.format(g.fuel) ~ ' isotopes · flown by ' ~ g.pilot ~ ' (' ~ g.hull ~ ')' ~ (' · shared by ' ~ g.hauls ~ ' hauls' if g.hauls > 1 else '')) if g else (h.label ~ ' → ' ~ h.to_label) -%}
-    <details class="pl-gx">
-      <summary class="pl-g pl-haul" data-tip-head="{{ ship }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {{ h.m3 | m3 }} · {{ h.value | isk }}{% if h.fuel_isk %} · {{ h.fuel_isk | isk }} fuel{% endif %}" data-tip-rows='{{ item_rows(h['items']) }}' data-tip="{{ foot }}">
-        <i class="hv-pill pl-ship {{ 'pl-ship-jf' if h.ship == 'Jump freighter' else ('pl-ship-br' if h.ship == 'Blockade runner' else '') }}">{{ ship }}</i>
-        {#- where from and where to lead the line; how much is beside them, in its own column -#}
-        <span class="pl-haul-r">{% if same %}<em>{{ h.system or h.to_system }}</em> {% endif %}<b>{{ a }}</b> <i class="pl-arrow" aria-hidden="true">→</i> <b>{{ b }}</b></span>
-        <span class="pl-haul-q num"><b>{{ h.m3 | m3 }}</b> · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }}</span>
-        {% if same %}<i class="hv-pill pl-tag">In system</i>{% elif h.fuel_isk %}<i class="hv-pill pl-tag pl-fuel">{{ h.fuel_isk | isk }} fuel</i>{% elif h.unpriced %}<i class="hv-pill pl-tag dim">fuel not priced</i>{% else %}<i></i>{% endif %}
-        {% if g %}<a class="ore-chip" href="/jump?tab=route&frm={{ (h.system or '') | urlencode }}&to={{ (h.to_system or '') | urlencode }}">Route</a>{% else %}<i></i>{% endif %}
-        <button type="button" class="ore-chip" data-copy="{% for it in h['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></summary>
-      <table class="ore-t sortable" data-sort-key="planner-haul"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Units</th><th data-sort="text">For</th>{% if can_buy %}<th></th>{% endif %}</tr></thead>
-        <tbody>{% for it in h['items'] %}<tr><td class="pl-gx-n" data-v="{{ it.name }}" {{ tc(it.name, [['Units', '{:,}'.format(it.qty), ''], ['Value', it.value | isk, ''], ['Volume', it.m3 | m3, '']]) }}>{{ ic(it.type_id) }} <span data-copy="{{ it.name }}">{{ it.name }}</span></td><td class="num" data-v="{{ it.qty }}">{{ '{:,}'.format(it.qty) }}</td>
-          <td class="dim" data-v="{{ it['for'] | join(', ') }}">{{ it['for'][:3] | join(', ') }}{% if it['for'] | length > 3 %} +{{ it['for'] | length - 3 }}{% endif %}</td>
-          {% if can_buy %}<td class="num">{% if it.bought and it.bought >= it.qty %}<i class="hv-pill" {{ tc('Bought', [['Bought in', h.system or h.label, ''], ['Used in', h.to_system or h.to_label, '']]) }}>Bought</i>{% else %}<form method="post" action="/industry/manufacturing/haul/buy" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ it.type_id }}"><input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
-            <button class="ore-chip" {{ tc('Buy instead', [['Leaves', '{:,}'.format(it.qty), 'in ' ~ (h.system or h.label)], ['Buys', '{:,}'.format(it.qty), 'more']]) }}>Buy instead</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table>
-      {% if can_buy and h['items'] | rejectattr('bought') | list | length > 1 %}<form method="post" action="/industry/manufacturing/haul/buy" class="pl-inline pl-gx-all" data-post><input type="hidden" name="csrf" value="{{ csrf }}">{% for it in h['items'] if not it.bought %}<input type="hidden" name="type_id" value="{{ it.type_id }}">{% endfor %}<input type="hidden" name="site_id" value="{{ h.site_id }}"><input type="hidden" name="on" value="1">
-        <button class="ore-chip">Buy all {{ h['items'] | rejectattr('bought') | list | length }} instead</button></form>{% endif %}
-    </details>
-{%- endmacro %}
 {# The jump freighter round trips a set of hauls takes, and the isotopes they burn. #}
