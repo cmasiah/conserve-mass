@@ -42,20 +42,13 @@
     <button class="bw-chip" {{ card }}>{{ inner }}</button></form>
   {% endif %}
   <form method="post" action="/industry/planner/started/{{ b.id }}/finish" class="pl-inline" data-confirm="Release {{ b.name }}? It moves to Past builds."><input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="bw-chip-x" aria-label="Release {{ b.name }}" {{ tc('Release', [['Build', 'Committed → Past builds', ''], ['Held stock', 'released', ''], ['Its figures', 'kept', 'Sell step']]) }}>✕</button></form>
+    <button class="bw-chip-x" aria-label="Release {{ b.name }}" data-tip="Release">✕</button></form>
   </span>
   {% endif %}{% endfor %}
   {% set more = (B.builds | length) - shown.n - (B.builds | selectattr('here') | list | length) %}
   {% if more > 0 %}<button type="button" class="bw-chip is-more" data-open-dialog="bw-builds-dlg">+{{ more }} more</button>{% endif %}
   {#- Every committed build as one list: its blueprints, buying and hauls in one go. -#}
   {% if B.builds | length > 1 %}<a class="bw-chip is-all{{ ' is-here' if B.all }}" href="/industry/build/all/buy" {{ 'aria-current="true"' | safe if B.all }} {{ tc('All builds', [['Shows', 'Blueprints · Buy · Haul', ''], ['Builds', B.builds | length, 'as one list']]) }}><b>All builds</b><small class="bw-chip-t">{{ B.builds | length }}</small></a>{% endif %}
-  {% if proj is defined and proj %}<span class="bw-builds-r">
-    {#- its hover: what differs from the project the list came from; else the list nobody saved; else the saved projects -#}
-    {% set pc = proj.current %}{% set pt = namespace(r=[]) %}
-    {% if pc.source and pc.changed %}{% set pt.r = pc.changes[:12] + ([['More', pc.changes | length - 12, 'differences']] if pc.changes | length > 12 else []) %}
-    {% elif pc.unsaved %}{% for name, n in pc.lines[:12] %}{% set pt.r = pt.r + [[name, '{:,}'.format(n), '']] %}{% endfor %}
-    {% else %}{% for p in proj.rows[:8] %}{% set pt.r = pt.r + [[p.name, p.holds, '']] %}{% endfor %}{% endif %}
-    <button type="button" class="ore-chip" data-open-dialog="bw-projects-dlg" {{ tc(('Changed since ' ~ pc.source.name) if pc.source and pc.changed else ('Not saved' if pc.unsaved else 'Projects'), pt.r) }}>Projects{% if proj.rows %} · {{ proj.rows | length }}{% endif %}{% if proj.current.unsaved %} <i class="hv-pill hv-pill-front">{{ 'Changed' if proj.current.source else 'Not saved' }}</i>{% endif %}</button></span>{% endif %}
 </div>
 {% if B.builds %}
 <dialog id="bw-builds-dlg" class="ore-hud ore-pop-dlg bw-dlg bw-dlg-wide">

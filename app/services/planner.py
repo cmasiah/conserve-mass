@@ -174,7 +174,7 @@ def amount(n: float) -> str:
 
 def says(t: dict) -> dict:
     """What a tree tile says about its item, worked out once, here. t: a tile with kind, act, qty, have,
-    used, coming, short, price, src and, when known, fountain {top, listed, saves}, at, moved.
+    used, coming, lent, short, price, src and, when known, fountain {top, listed, saves}, at, moved.
 
     covered: units of the whole-build need that are never needed, because the parts this
       item goes into are already made or in stock.
@@ -191,9 +191,11 @@ def says(t: dict) -> dict:
     final = t["kind"] == "final"
     qty, short, coming, used, have = t["qty"], t["short"], t.get("coming", 0), t.get("used", 0), t["have"]
     covered = 0 if final else max(0, qty - short - coming - used)
+    lent = min(coming, int(t.get("lent", 0)))        # of what is coming: an older build's spare
     verb = "buy" if t["kind"] == "buy" else "react" if t.get("act") == "reaction" else "build"
     if not short:
-        state, whole = ("jobs", "Building") if coming else ("stock", "Done") if final else ("stock", "In stock")
+        state, whole = (("jobs", "Earlier build" if lent >= coming else "Building") if coming
+                        else ("stock", "Done") if final else ("stock", "In stock"))
         part = whole
     else:
         state = "buy" if verb == "buy" else "todo"
@@ -211,7 +213,8 @@ def says(t: dict) -> dict:
     if covered:
         rows.append(["Already covered", f"{covered:,}", "parts already made"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
-             ["Building", f"{coming:,}", "running jobs"],
+             ["Building", f"{coming - lent:,}", "running jobs"],
+             *([["Earlier build", f"{lent:,}", "its spare"]] if lent else []),
              ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
              ["Price each", fmt_isk(t.get("price") or 0), t.get("src") or ""]]
     f = t.get("fountain")
@@ -616,15 +619,20 @@ def _count_jobs(db: Session, everything: dict) -> bool:
     jobs = [j for j in db.scalars(select(IndustryJob).where(
         IndustryJob.activity_id.in_(list(supply.JOB_ACTIVITIES)))) if j.product_type_id]
     jobs.sort(key=lambda j: _aware(j.start_date))
-    live = {str(j.job_id) for j in jobs}
+    # Running jobs are dealt out afresh each time, so a better home found later gets them.
+    # A delivered one stays put: what it made may be in a later job already.
+    running = {str(j.job_id) for j in jobs if j.status in supply.RUNNING}
+    # ...and the jobs whose output is in no hangar yet (delivered, and not read) beside them.
+    making = running | {str(j.job_id) for j in supply.delivered_unseen(db)}
+    stock = _hangars(db)
     changed = uncounted
     for builds in everything.values():
-        before = [(dict(b["seen"]), b["done"]) for b in builds]
-        # Jobs still in the game's list are dealt out afresh each time, so a better home found
-        # later (a build committed to make that very item) gets them; finished ones stay put.
+        before = [(dict(b["seen"]), b["done"], b.get("left")) for b in builds]
         for b in builds:
-            b["seen"] = {k: v for k, v in b["seen"].items() if k not in live}
+            b["seen"] = {k: v for k, v in b["seen"].items() if k not in running}
+            b["done"] = False                                  # worked out again below
         have = [installed(b) for b in builds]
+        placed = {k for b in builds for k in b["seen"]}
         # "How many" set on a part (make 40 where the build needs 13): the build wants that
         # many runs of it, also when the number was raised after the build was committed.
         asked = [{str(t): int(n) for t, n in (list_of(b).get("make_total") or {}).items() if n} for b in builds]
@@ -632,11 +640,19 @@ def _count_jobs(db: Session, everything: dict) -> bool:
         def wants(i: int, t: str) -> int:
             d = builds[i]["steps"][t]
             return max(d["runs"], -(-asked[i].get(t, 0) // max(1, d.get("per_run", 1))))
-        for j in jobs:
-            key, t, left = str(j.job_id), str(j.product_type_id), j.runs or 0
-            room = {i: wants(i, t) - have[i].get(t, 0) for i, b in enumerate(builds)
-                    if t in b["steps"] and _aware(j.start_date) >= _when(b["at"])}
-            # Whose job is it: the oldest build that still needs the item. What is left over carries on.
+
+        def live_units() -> dict[str, dict[int, int]]:
+            out: dict[str, dict[int, int]] = {}
+            for b in builds:
+                mine = out.setdefault(b["id"], {})
+                for key, (t, runs) in b["seen"].items():
+                    if key in making:
+                        mine[int(t)] = mine.get(int(t), 0) + int(runs) * (b["steps"].get(str(t)) or {}).get("per_run", 1)
+            return out
+
+        def deal(j, room: dict[int, int]) -> bool:
+            """Whose job is it: the oldest build that still needs the item. What is left over carries on."""
+            key, t, left, did = str(j.job_id), str(j.product_type_id), j.runs or 0, False
             for i in sorted(i for i, n in room.items() if n > 0):
                 take = min(left, room[i])
                 if take <= 0:
@@ -644,19 +660,47 @@ def _count_jobs(db: Session, everything: dict) -> bool:
                 builds[i]["seen"][key] = [j.product_type_id, take]
                 have[i][t] = have[i].get(t, 0) + take
                 left -= take
-        for i, b in enumerate(builds):
-            b["done"] = all(have[i].get(t, 0) >= d["runs"] for t, d in b["steps"].items())
-        if before != [(b["seen"], b["done"]) for b in builds]:
+                did = True
+            return did
+
+        def open_to(j) -> list[int]:
+            t = str(j.product_type_id)
+            return [i for i, b in enumerate(builds) if t in b["steps"] and _aware(j.start_date) >= _when(b["at"])]
+        # A finished job met for the first time: its output is in a hangar, so it is counted by the plan alone.
+        for j in jobs:
+            if str(j.job_id) not in running and str(j.job_id) not in placed:
+                t = str(j.product_type_id)
+                deal(j, {i: wants(i, t) - have[i].get(t, 0) for i in open_to(j)})
+        # The rest by what each build still needs right now (standing): hulls before their
+        # parts, so a part is not held for a hull whose job already took it.
+        height: dict[str, int] = {}
+        for b in builds:
+            for n, t in enumerate(reversed(_order(b["steps"]))):
+                height[t] = max(height.get(t, 0), n)
+        todo = [j for j in jobs if str(j.job_id) in running]
+        todo.sort(key=lambda j: (-height.get(str(j.product_type_id), 0), _aware(j.start_date)))
+        stand = standing(builds, stock, live_units())
+        for j in todo:
+            t = j.product_type_id
+            if deal(j, {i: stand[i]["left"].get(t, 0) for i in open_to(j)}):
+                stand = standing(builds, stock, live_units())
+        # Done: nothing left to install. (A part that came another way is not waited for.)
+        for b, st in zip(builds, stand):
+            b["left"] = {str(t): n for t, n in st["left"].items()}
+            b["done"] = not b["left"]
+        if before != [(b["seen"], b["done"], b.get("left")) for b in builds]:
             changed = True
     return changed
 
 
 def progress(b: dict) -> dict:
-    have = installed(b)
+    have, left = installed(b), b.get("left")
     total = sum(d["runs"] for d in b["steps"].values())
-    done = sum(min(have.get(t, 0), d["runs"]) for t, d in b["steps"].items())
+    if left is None:                                           # (a build not looked at since it was committed)
+        left = {t: d["runs"] - have.get(t, 0) for t, d in b["steps"].items() if have.get(t, 0) < d["runs"]}
+    done = sum(d["runs"] - min(d["runs"], left.get(t, 0)) for t, d in b["steps"].items())
     return {"runs": total, "installed": done, "pct": (done * 100 // total) if total else 100,
-            "jobs_left": sum(1 for t, d in b["steps"].items() if have.get(t, 0) < d["runs"])}
+            "jobs_left": sum(1 for t in b["steps"] if left.get(t, 0) > 0)}
 
 
 def held_by(b: dict) -> dict[int, int]:
@@ -680,6 +724,105 @@ def held_by(b: dict) -> dict[int, int]:
         if keep > 0:
             out[m] = keep
     return out
+
+
+def _order(steps: dict) -> list[str]:
+    """A build's made items, each after everything it goes into (hull before its parts)."""
+    takers: dict[str, set[str]] = {t: set() for t in steps}
+    for c, d in steps.items():
+        for m in d["takes"]:
+            if str(m) in takers and str(m) != c:
+                takers[str(m)].add(c)
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def put(t: str) -> None:
+        if t in seen:
+            return
+        seen.add(t)
+        for c in sorted(takers[t]):
+            put(c)
+        out.append(t)
+    for t in sorted(steps):
+        put(t)
+    return out
+
+
+def _up(n: float) -> int:
+    return int(-(-(n - 1e-9) // 1))
+
+
+def standing(builds: list[dict], stock: dict[int, int], making: dict[str, dict[int, int]]) -> list[dict]:
+    """Where each started build stands right now, oldest first, one entry a build:
+      left  {item: runs it still has to install}
+      hold  {item: units it takes out of the hangars (or an older build's spare)}
+      spare {item: units it makes on top of its own need ("How many") that are not in a
+             hangar yet}: a later build counts on them instead of making its own.
+    The oldest build is served first. What a build still needs of a part is what the jobs
+    it has yet to install take; its own running jobs cover that first, then the hangars,
+    then an older build's spare, and only the rest is still to make (never more than its
+    plan says). So parts that reached the hangar another way are held like any other, and
+    the jobs for them are no longer waited for.
+    stock: units in the watched hangars. making: {build id: {item: units its own jobs have
+    yet to put in a hangar}}."""
+    pool = {int(t): int(n) for t, n in stock.items()}
+    lent: dict[int, int] = {}
+    out = []
+    for b in builds:
+        me = {"left": {}, "hold": {}, "spare": {}}
+        out.append(me)
+        if b["done"]:
+            continue
+        steps, have, live = b["steps"], installed(b), dict(making.get(b["id"]) or {})
+        asked = {str(t): int(n) for t, n in (list_of(b).get("make_total") or {}).items() if n}
+        taken = {str(m) for d in steps.values() for m in d["takes"]}
+        need: dict[str, float] = {}
+        for t in _order(steps):
+            d = steps[t]
+            per = max(1, d.get("per_run", 1))
+            left = max(0, max(d["runs"], _up(asked.get(t, 0) / per)) - have.get(t, 0))
+            if t in taken:
+                n = _up(need.get(t, 0))
+                extra = max(0, asked.get(t, 0) - _up(sum(x["takes"].get(t, 0) for x in steps.values()))) if asked.get(t) else 0
+                mine = min(n, live.get(int(t), 0))
+                got = min(n - mine, pool.get(int(t), 0))
+                pool[int(t)] = pool.get(int(t), 0) - got
+                more = min(n - mine - got, lent.get(int(t), 0))
+                lent[int(t)] = lent.get(int(t), 0) - more
+                if got + more:
+                    me["hold"][int(t)] = got + more
+                left = min(left, _up((n - mine - got - more + extra) / per))
+                if extra:
+                    coming = min(extra, left * per + live.get(int(t), 0) - mine)
+                    if coming > 0:
+                        me["spare"][int(t)] = coming
+            if left:
+                me["left"][int(t)] = left
+            part = left / d["runs"] if d["runs"] else 0
+            for m, k in d["takes"].items():
+                need[str(m)] = need.get(str(m), 0) + k * part
+        for m, n in need.items():
+            if m not in steps and _up(n) > 0:
+                me["hold"][int(m)] = _up(n)
+                pool[int(m)] = max(0, pool.get(int(m), 0) - _up(n))
+        for t, n in me["spare"].items():
+            lent[t] = lent.get(t, 0) + n
+    return out
+
+
+def _hangars(db: Session) -> dict[int, int]:
+    """Units in every watched hangar, added up."""
+    out: dict[int, int] = {}
+    for d in supply.stock_by_site(db).values():
+        for t, n in d.items():
+            out[t] = out.get(t, 0) + n
+    return out
+
+
+def _standing(db: Session, builds: list[dict]) -> list[dict]:
+    if not any(not b["done"] for b in builds):
+        return [{"left": {}, "hold": {}, "spare": {}} for _ in builds]
+    return standing(builds, _hangars(db), {b["id"]: _in_the_making(db, b) for b in builds})
 
 
 def made_by(b: dict, unsold: dict[int, int] | None = None) -> dict[int, int]:
@@ -714,23 +857,22 @@ def _ahead_of(builds: list[dict], but: str | None) -> list[dict]:
     return list(builds[:ids.index(but)]) if but in ids else list(builds)
 
 
-def reserved(db: Session, but: str | None = None, act: dict | None = None) -> dict[int, int]:
-    """Everything this account's started builds still hold back, added up: the materials their
-    jobs not yet installed will take (held_by) and the products their installed jobs are
-    making (made_by). but: a build to leave out (the one the list on screen belongs to: its
+def reserved(db: Session, but: str | None = None, act: dict | None = None, stand: list[dict] | None = None) -> dict[int, int]:
+    """Everything this account's started builds still hold back, added up: what the jobs they
+    have yet to install take out of the hangars (standing) and the products their installed
+    jobs are making (made_by). but: a build to leave out (the one the list on screen belongs to: its
     stock is its own, and only builds committed before it hold anything back from it). act: actuals(db, builds) when the caller has them already."""
     builds = _ahead_of(started(db), but)
     if not builds:
         return {}
     act = act if act is not None else actuals(db, started(db) + past(db))     # (a sale goes to the oldest build, released ones too)
+    stand = stand if stand is not None else _standing(db, builds)
     out: dict[int, int] = {}
-    for b in builds:
-        mine = dict(held_by(b))
+    for b, st in zip(builds, stand):
+        mine = dict(st["hold"])
+        live = _in_the_making(db, b)                           # left out job by job instead (jobs_held)
         for t, n in made_by(b, (act.get(b["id"]) or {}).get("unsold", {})).items():
-            mine[t] = mine.get(t, 0) + n
-        for t, n in _in_the_making(db, b).items():            # left out job by job instead (jobs_held)
-            if t in mine:
-                mine[t] = max(0, mine[t] - n)
+            mine[t] = mine.get(t, 0) + max(0, n - live.get(t, 0))
         for t, n in mine.items():
             if n > 0:
                 out[t] = out.get(t, 0) + n
@@ -771,13 +913,21 @@ def holds(db: Session, data: dict | None = None) -> dict:
     """What a costing is told to leave alone, as the keys mfg.compute reads: the units older
     committed builds hold (_reserved), the blueprint runs they still need (_reserved_bp) and
     every other build's own jobs (_reserved_jobs); and what the build on screen has in its
-    own jobs (_own_units), which nothing held by another build is ever taken from. data:
+    own jobs (_own_units), which nothing held by another build is ever taken from; and what
+    older builds make on top of their own need (_spare), which counts as on its way. data:
     the list on screen (its own build holds nothing against it); None for a list that is no
     build yet."""
     mine = own(db, data) if data is not None else None
     but = mine["id"] if mine else None
     live = _in_the_making(db, mine) if mine else {}
-    return {"_reserved": reserved(db, but=but), "_reserved_bp": copies_held(db, but=but), "_reserved_jobs": jobs_held(db, but=but),
+    ahead = _ahead_of(started(db), but)
+    stand = _standing(db, ahead)
+    spare: dict[int, int] = {}
+    for st in stand:
+        for t, n in st["spare"].items():
+            spare[t] = spare.get(t, 0) + n
+    return {"_reserved": reserved(db, but=but, stand=stand), "_reserved_bp": copies_held(db, but=but, stand=stand),
+            "_reserved_jobs": jobs_held(db, but=but), "_spare": spare,
             "_own_units": live, "_own_rows": _own_rows(mine, live) if mine else {}}
 
 
@@ -795,7 +945,7 @@ def _own_rows(b: dict, live: dict[int, int]) -> dict[int, list[int]]:
     return out
 
 
-HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units", "_own_rows")
+HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_spare", "_own_units", "_own_rows")
 
 
 def _in_the_making(db: Session, b: dict) -> dict[int, int]:
@@ -815,19 +965,15 @@ def _in_the_making(db: Session, b: dict) -> dict[int, int]:
     return out
 
 
-def copies_held(db: Session, but: str | None = None) -> dict[int, int]:
+def copies_held(db: Session, but: str | None = None, stand: list[dict] | None = None) -> dict[int, int]:
     """Blueprint runs this account's started builds still need for jobs not yet installed, by
     product: {item: runs}. The copies for them are theirs, so another build does not count
     them as owned. but: a build to leave out (the one the list on screen belongs to)."""
+    builds = _ahead_of(started(db), but)
     out: dict[int, int] = {}
-    for b in _ahead_of(started(db), but):
-        if b["done"]:
-            continue
-        have = installed(b)
-        for t, d in b["steps"].items():
-            left = max(0, d["runs"] - have.get(t, 0))
-            if left:
-                out[int(t)] = out.get(int(t), 0) + left
+    for st in (stand if stand is not None else _standing(db, builds)):
+        for t, left in st["left"].items():
+            out[t] = out.get(t, 0) + left
     return out
 
 
@@ -1108,6 +1254,7 @@ def update(db: Session, bid: str, res: mfg.Result, data: dict, now: datetime | N
         b["list"] = clean(data)
         b.pop("work", None)
         b["done"] = all(have.get(t, 0) >= d["runs"] for t, d in steps.items())
+        b.pop("left", None)                                    # (worked out again at the next look)
         out.append(b)
         return everything
     change_json(db, STARTED_KEY, {}, change)

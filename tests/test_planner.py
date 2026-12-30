@@ -123,7 +123,7 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     assert planner.observe(seeded)
     seeded.commit()
     b = planner.started(seeded)[0]
-    assert planner.held_by(b).get(PART) == 20 and planner.progress(b)["installed"] == 20
+    assert planner.held_by(b).get(PART) == 20 and planner.progress(b)["installed"] == 21      # (the plates are in: their gel is not waited for)
     # a second order straight after: the plates in production are not counted for it
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
     seeded.expire_all()
@@ -1040,11 +1040,15 @@ def test_a_started_build_keeps_what_it_really_cost_beside_its_plan(client, seede
                 "start_date": (now + timedelta(minutes=1)).isoformat(), "end_date": ends.isoformat()}
     plates = job(501, PART, 30, 900_000.0, now - timedelta(seconds=1))        # 30 runs; the build only needs 20
     hull = job(502, HULL, 2, 4_000_000.0, now + timedelta(days=9))
-    industry._replace_jobs(seeded, "character", 1, [plates, hull])
+    industry._replace_jobs(seeded, "character", 1, [plates])
     seeded.commit()
-    assert {h.job_id: (h.status, h.closed_at, h.build_id) for h in seeded.scalars(select(JobHistory))} == \
-        {501: ("active", None, None), 502: ("active", None, None)}
-    # Counted towards the build: each job carries the build's id.
+    assert {h.job_id: (h.status, h.closed_at, h.build_id) for h in seeded.scalars(select(JobHistory))} == {501: ("active", None, None)}
+    # Counted towards the build: each job carries the build's id. (The plates are delivered
+    # before the hulls go in.)
+    assert planner.observe(seeded)
+    seeded.commit()
+    industry._replace_jobs(seeded, "character", 1, [dict(plates, status="delivered"), hull])
+    seeded.commit()
     assert planner.observe(seeded)
     seeded.commit()
     assert {h.job_id: h.build_id for h in seeded.scalars(select(JobHistory))} == {501: b["id"], 502: b["id"]}
@@ -1744,8 +1748,10 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     d = drawer()
     assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
     assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "list not saved" in d
-    # Projects is a pop-up now, opened from the builds bar on every step; it comes back open after a save
-    assert 'data-open-dialog="bw-projects-dlg"' in client.get("/industry/build/buy").text
+    # Projects is a pop-up, opened from the build list's card (Plan step); it comes back open after a save
+    plan = client.get("/industry/build/plan").text
+    assert 'data-open-dialog="bw-projects-dlg"' in plan and 'class="pn-list-r"' in plan
+    assert 'data-open-dialog="bw-projects-dlg"' not in client.get("/industry/build/buy").text
     assert "bw-pj-open" in Path("app/web/static/build-projects.js").read_text()
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Winter Order"})
     d = drawer()
@@ -1948,3 +1954,77 @@ def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monke
     assert '<span class="pl-job"><b>2</b> jobs × <b>1</b> run</span>' in waves                  # two hull copies: two jobs of one run
     assert '<i class="pl-kind ">Build</i>' in waves
     assert "Fee" not in waves
+
+
+def _costed(seeded, b=None):
+    """A list costed as its page costs it: a committed build's, or the plan on screen."""
+    from app.services import mfg, planner
+    data = ({"rows": [], "buy": [], "overrides": {}, **planner.list_of(b), "build_id": b["id"]} if b
+            else mfg.project_data(mfg.draft(seeded)))
+    data = {**data, **planner.holds(seeded, data if b else None)}
+    return data, mfg.compute(seeded, data)
+
+
+def test_what_an_older_build_makes_on_top_of_its_need_feeds_the_later_builds(client, seeded, monkeypatch):
+    """The first build needs twenty plates and is told to make forty ("How many"). The twenty
+    spare are on their way for the next builds, oldest first: the second (ten) neither makes
+    its own nor buys for them, and a third list gets the ten that are left."""
+    from app.services import planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "40"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "First"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    seeded.expire_all()
+    data, res = _costed(seeded)
+    assert data["_spare"] == {PART: 20} and PART not in data["_reserved"]
+    assert res.plan.from_jobs.get(PART) == 10 and PART not in {st.type_id for st in res.plan.steps}
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Second"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
+    seeded.expire_all()
+    first, second = planner.started(seeded)
+    data, res = _costed(seeded)
+    assert data["_spare"] == {PART: 20} and data["_reserved"].get(PART) == 10        # the second build's ten come off the spare
+    assert res.plan.from_jobs.get(PART) == 10                                         # ten left for a list of twenty
+    assert sum(st.runs for st in res.plan.steps if st.type_id == PART) == 10
+    # The second build as its own page costs it: the same ten, from the first build.
+    data, res = _costed(seeded, second)
+    assert res.plan.from_jobs.get(PART) == 10 and PART not in {st.type_id for st in res.plan.steps}
+    # The job of forty goes in: all of it is the first build's, and the spare is still on its way.
+    _job(seeded, 801, PART, 40)
+    planner.observe(seeded)
+    seeded.commit()
+    first, second = planner.started(seeded)
+    assert first["seen"] == {"801": [PART, 40]} and not second["seen"]
+    data, res = _costed(seeded, second)
+    assert data["_reserved_jobs"] == {801: 40} and data["_spare"] == {PART: 20} and res.plan.from_jobs.get(PART) == 10
+
+
+def test_parts_already_in_the_hangar_are_the_oldest_builds_and_its_jobs_are_not_waited_for(client, seeded, monkeypatch):
+    """The first build's twenty plates reach the hangar without a job of its own (bought, or
+    built before it was committed). They are held for it; a plates job started afterwards is
+    the second build's, which shows it as building and not the first build's plates as its stock."""
+    from app.models import Asset, AssetWatch
+    from app.services import planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "First"})
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "1", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Second"})
+    S = 1_035_000_000_001
+    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
+    seeded.add(Asset(item_id=1, owner_type="character", owner_id=1, type_id=PART, quantity=20, location_id=S, site_id=S))
+    seeded.commit()
+    _job(seeded, 811, PART, 10)
+    planner.observe(seeded)
+    seeded.commit()
+    first, second = planner.started(seeded)
+    assert not first["seen"] and second["seen"] == {"811": [PART, 10]}
+    assert str(PART) not in first["left"] and str(HULL) in first["left"] and not first["done"]
+    data, res = _costed(seeded, second)
+    assert data["_reserved"].get(PART) == 20
+    assert not res.plan.from_stock.get(PART) and res.plan.from_jobs.get(PART) == 10
+    # The first build itself: its plates are in stock, nothing to build for them.
+    data, res = _costed(seeded, first)
+    assert res.plan.from_stock.get(PART) == 20 and PART not in {st.type_id for st in res.plan.steps}

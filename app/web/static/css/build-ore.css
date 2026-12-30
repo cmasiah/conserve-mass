@@ -84,6 +84,11 @@
 .ore-hud .bw-have > summary:hover .bw-have-bar, .ore-hud .bw-have > summary:focus-visible .bw-have-bar { background: rgba(16, 185, 129, .15);
   border-color: var(--green); box-shadow: 0 0 0 1px rgba(16, 185, 129, .25), 0 6px 18px -8px rgba(16, 185, 129, .7); }
 .ore-hud .bw-have > summary:focus-visible { outline: none; }
+/* the small one (parts to move): a button, not a banner */
+.ore-hud .bw-have.is-small > summary { gap: .7rem; }
+.ore-hud .bw-have.is-small .bw-have-bar { gap: .5rem; padding: .2rem .7rem; font-size: .8rem; }
+.ore-hud .bw-have.is-small .bw-have-t b { font-size: .84rem; }
+.ore-hud .bw-have.is-small .bw-chev { width: .38rem; height: .38rem; }
 .ore-hud .bw-have-t b { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1rem; }
 .ore-hud .bw-chev { width: .5rem; height: .5rem; border-right: 2px solid var(--green); border-bottom: 2px solid var(--green);
   transform: translateY(-.14rem) rotate(45deg); transition: transform .32s cubic-bezier(.2, .8, .2, 1); animation: bw-chev-nod 2.6s ease-in-out infinite; }
@@ -271,7 +276,6 @@
 .ore-hud #bw-advice .bw-at:hover, .ore-hud #bw-advice .bw-at:focus { border-color: var(--amber); color: var(--bone); outline: none; }
 
 /* The builds bar's right end, and the two pop-ups it opens. */
-.ore-hud .bw-builds-r { margin-left: auto; display: inline-flex; align-items: center; gap: .5rem; }
 .ore-hud button.bw-chip.is-here.is-plan { cursor: pointer; }
 .ore-hud.bw-dlg { color: var(--bone); background: var(--canvas); }
 .ore-hud.bw-dlg-wide { width: min(1020px, 96vw); }
