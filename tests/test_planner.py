@@ -309,8 +309,7 @@ def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
 def test_a_job_goes_to_the_build_committed_to_make_that_item(client, seeded, monkeypatch):
     """An older build needs twenty plates for its hulls; a newer build is committed to make
     forty plates. A job of forty plates is the newer build's own, in full: it is not dealt to
-    the older one first. A job counted the old way is put right the next time jobs are read
-    and on its own page the build sees all forty as running."""
+    the older one first. A job counted the old way is put right the next time jobs are read."""
     from app.services import planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
