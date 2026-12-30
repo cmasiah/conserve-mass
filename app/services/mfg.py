@@ -1499,9 +1499,8 @@ def _compute(db: Session, data: dict) -> Result:
     others: dict[int, dict[int, int]] = {}            # {structure: {type: units}}
     site_places: dict[int, list[str]] = {}
     labels = {w.id: w.label or f"Watched {w.kind}" for w in supply.stockpiles(db)} if by_site else {}
-    # Parts and materials another build you already committed still needs, and what its own
-    # jobs are making (Planner): they come off the running jobs first (a build's jobs are its
-    # own), then off the stock (home structures before the others).
+    # Parts and materials another build you already committed still needs, and the products
+    # its own jobs have made (Planner).
     held = {int(t): int(n) for t, n in (data.get("_reserved") or {}).items() if n and int(n) > 0}
     # Running jobs feed the build only where you build: in the hubs set in Settings.
     far_jobs: list = []
@@ -1512,14 +1511,8 @@ def _compute(db: Session, data: dict) -> Result:
     for t, n in (data.get("_spare") or {}).items():
         if int(n) > 0 and (data.get("use_jobs", True) or held):
             coming[int(t)] = coming.get(int(t), 0) + int(n)
-    # ... but never off the jobs of the build on screen: what it installed is its own.
-    own_units = {int(t): int(n) for t, n in (data.get("_own_units") or {}).items()}
-    for t in [t for t in coming if held.get(t)]:
-        take = min(max(0, coming[t] - own_units.get(t, 0)), held[t])
-        coming[t] -= take
-        held[t] -= take
-    if not data.get("use_jobs", True):
-        coming, jobs, far_jobs = {}, {}, []
+    # What is held comes off the hangars first (home structures before the others): the older
+    # build takes the parts that are there, not the ones in a job that ends tomorrow.
     if any(held.values()):
         chosen_sites = {k: dict(d) for k, d in chosen_sites.items()}
         for home_first in (True, False):
@@ -1530,6 +1523,15 @@ def _compute(db: Session, data: dict) -> Result:
                     take = min(d[t], held[t])
                     d[t] -= take
                     held[t] -= take
+    # Only what the hangars do not cover comes off what is on its way, and never off the
+    # jobs of the build on screen: what it installed is its own.
+    own_units = {int(t): int(n) for t, n in (data.get("_own_units") or {}).items()}
+    for t in [t for t in coming if held.get(t)]:
+        take = min(max(0, coming[t] - own_units.get(t, 0)), held[t])
+        coming[t] -= take
+        held[t] -= take
+    if not data.get("use_jobs", True):
+        coming, jobs, far_jobs = {}, {}, []
     # "Buy instead": stock you chose to leave where it is, per item and place. It is not
     # counted for this build, so the plan buys that much more.
     no_haul = {int(t): {int(x) for x in v} for t, v in (data.get("no_haul") or {}).items()}
