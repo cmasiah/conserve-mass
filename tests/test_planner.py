@@ -415,6 +415,47 @@ def test_a_committed_builds_own_product_job_is_not_asked_for_again(client, seede
     assert not mfg.compute(seeded, data).plan.row_started
 
 
+def test_all_builds_shows_every_committed_build_as_one_list(client, seeded, monkeypatch):
+    """Two committed builds of two hulls each. "All builds" on the bar opens the Blueprints,
+    Buy and Haul steps for both as one list: what to buy is what four hulls need (stock used
+    once, nothing held back between them), each build's own jobs count once, and nothing can
+    be changed from there. The steps of one build are untouched by it."""
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    seeded.expire_all()
+    one = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "First"})
+    assert "/industry/build/all/buy" not in client.get("/industry/build/buy").text          # one build: nothing to put together
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Second"})
+    seeded.expire_all()
+    base = mfg.project_data(mfg.draft(seeded))
+    both = planner.all_list(seeded, base)
+    assert [(r["type_id"], r["units"]) for r in both["rows"]] == [(HULL, 2), (HULL, 2)] and "build_id" not in both
+    res = mfg.compute(seeded, {**both, **planner.all_holds(seeded)})
+    assert res.plan.buy[TRIT] == pytest.approx(2 * one.plan.buy[TRIT], rel=0.02)            # four hulls' worth
+    page = client.get("/industry/build/buy")
+    assert 'href="/industry/build/all/buy"' in page.text and ">All builds</b>" in page.text
+    assert client.get("/industry/build/all", follow_redirects=False).headers["location"] == "/industry/build/all/buy"
+    pages = {k: client.get(f"/industry/build/all/{k}").text for k in ("blueprints", "buy", "haul")}
+    for k, text in pages.items():
+        assert 'class="ore-sub bw-on is-all"' in text and 'class="bw-chip is-all is-here"' in text, k
+        assert 'href="/industry/build/all/haul"' in text and 'href="/industry/build/sell"' not in text.split('class="bw-track"')[1].split("</nav>")[0], k
+        assert 'class="bw-chip is-here"' not in text and "f.classList.add('is-off')" in text, k
+    assert client.get("/industry/build/all/plan").status_code == 404
+    # a build's own job counts once in the whole
+    _job(seeded, 990, PART, 20)
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    res = mfg.compute(seeded, {**planner.all_list(seeded, base), **planner.all_holds(seeded)})
+    assert res.plan.from_jobs.get(PART) == 20 and next(st for st in res.plan.steps if st.type_id == PART).runs == 20
+    # the list on screen is still the second build's own
+    seeded.expire_all()
+    assert planner.own(seeded, mfg.project_data(mfg.draft(seeded)))["name"] == "Second"
+
+
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
     for name in PAGES:
         f = APP / "templates" / name

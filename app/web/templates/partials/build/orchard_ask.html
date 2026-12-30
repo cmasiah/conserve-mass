@@ -6,7 +6,7 @@
 {% set copies = miss | sum(attribute='short_jobs') %}
 <dialog id="orchard-ask" class="ore-hud ore-pop-dlg bw-ask" aria-label="Ask the Orchard">
   <form method="post" action="/industry/build/orchard-request" class="ore-pop">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lines" value="{{ ask.t }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="lines" value="{{ ask.t }}">{% if all_view %}<input type="hidden" name="all" value="1">{% endif %}
     <div class="ore-pop-h"><h3>Ask the Orchard</h3><button type="button" class="ore-chip dim" data-close-dialog>Close</button>
       <span class="ore-sub">{{ copies }} cop{{ 'ies' if copies != 1 else 'y' }} · {{ miss | length }} blueprint{{ 's' if miss | length != 1 }}</span></div>
     {% if not A.chars %}

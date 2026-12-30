@@ -227,8 +227,23 @@
 .ore-hud .bw-chip-x:not(#_) { padding: 0 .5rem; background: transparent; border: 1px solid var(--line); border-radius: 0 2px 2px 0; color: var(--steel); font-size: .78rem; line-height: 1; cursor: pointer; }
 .ore-hud .bw-chipw:has(.is-here) .bw-chip-x:not(#_) { border-color: var(--amber); }
 .ore-hud .bw-chip-x:not(#_):hover { color: #f87171; border-color: #f87171; background: rgba(248, 113, 113, .1); }
-.ore-hud .bw-chip.is-new:not(#_) { border: 1px solid var(--amber); color: var(--amber); background: rgba(245, 158, 11, .1); font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
-.ore-hud .bw-chip.is-new:not(#_):hover { background: var(--amber); color: #0b0d11; }
+/* "+ New": not another amber outline. A cool steel-blue button with a band of light that
+   crosses it now and then (once every nine seconds), so it reads as the one that starts something. */
+.ore-hud .bw-chip.is-new:not(#_) { position: relative; overflow: hidden; padding: .34rem .9rem; border: 1px solid rgba(125, 211, 252, .55); border-radius: 2px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, .16), rgba(56, 189, 248, .05)); color: #bae6fd;
+  font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ore-hud .bw-chip.is-new:not(#_):hover { border-color: #7dd3fc; background: rgba(56, 189, 248, .26); color: #fff; }
+.ore-hud .bw-new-g { position: absolute; top: 0; bottom: 0; left: -45%; width: 38%; pointer-events: none; transform: skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(186, 230, 253, .55), transparent); animation: bw-new-sweep 9s ease-in-out infinite; }
+@keyframes bw-new-sweep { 0%, 84% { left: -45%; opacity: 0; } 86% { opacity: 1; } 97% { left: 115%; opacity: 1; } 100% { left: 115%; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .bw-new-g { animation: none; opacity: 0; } }
+.ore-hud a.bw-chip.is-all { text-decoration: none; color: var(--bone); border-style: double; border-width: 3px; padding: .22rem .7rem; }
+.ore-hud a.bw-chip.is-all:hover { border-color: var(--amber); background: rgba(245, 158, 11, .08); }
+.ore-hud a.bw-chip.is-all.is-here { border-color: var(--amber); background: rgba(245, 158, 11, .14); }
+.ore-hud .ore-sub.bw-on.is-all b { background: var(--bone); }
+/* All builds: what cannot be changed from there is greyed */
+.ore-hud form.is-off { pointer-events: none; }
+.ore-hud form.is-off button, .ore-hud form.is-off select { opacity: .3; }
 .ore-hud .bw-chip.is-more { border-style: dashed; color: var(--steel); }
 .ore-hud .bw-chip.is-more:hover { color: var(--amber); }
 .ore-hud .bw-builds-sep { align-self: stretch; width: 1px; margin: 0 .25rem; background: var(--line); }

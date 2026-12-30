@@ -798,6 +798,50 @@ def _own_rows(b: dict, live: dict[int, int]) -> dict[int, list[int]]:
 HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units", "_own_rows")
 
 
+# ---------------------------------------------------------------- every committed build as one list
+
+def all_list(db: Session, base: dict) -> dict:
+    """Every running committed build as ONE list, for the "All builds" view of the Blueprints,
+    Buy and Haul steps: the builds' products one after another, their choices put together
+    (a later build's choice wins where two differ; "How many" takes the bigger number; an
+    amount typed on one build's Buy step is left out, so every amount is worked out). base:
+    the list on screen, for what is not the build's own (which stock counts, running jobs)."""
+    from app.services.build_parts import BUILD_KEYS
+    out = {k: v for k, v in base.items() if k not in BUILD_KEYS and not k.startswith("_")}
+    out.update(rows=[], buy=[], overrides={}, make_total={})
+    for b in started(db):
+        one = list_of(b)
+        out["rows"] += [dict(r) for r in one.get("rows") or []]
+        for k in BUILD_KEYS:
+            v = one.get(k)
+            if k in ("rows", "project_id", "tasks", "began", "build_id", "buy_qty") or not v:
+                continue
+            if k == "make_total":
+                for t, n in v.items():
+                    out[k][t] = max(int(out[k].get(t, 0)), int(n))
+            elif isinstance(v, dict):
+                out[k] = {**(out.get(k) or {}), **v}
+            elif isinstance(v, list):
+                have = out.setdefault(k, [])
+                have += [x for x in v if x not in have]
+    return out
+
+
+def all_holds(db: Session) -> dict:
+    """The holds for all_list: nothing is held back from it (the builds are the list), and
+    every build's own jobs are its own."""
+    live: dict[int, int] = {}
+    rows: dict[int, list[int]] = {}
+    for b in started(db):
+        mine = _in_the_making(db, b)
+        for t, n in mine.items():
+            live[t] = live.get(t, 0) + n
+        for t, (units, running) in _own_rows(b, mine).items():
+            r = rows.setdefault(t, [0, 0])
+            r[0], r[1] = r[0] + units, r[1] + running
+    return {"_reserved": {}, "_reserved_bp": {}, "_reserved_jobs": {}, "_own_units": live, "_own_rows": rows}
+
+
 def _in_the_making(db: Session, b: dict) -> dict[int, int]:
     """Units of each item a build's own jobs have yet to put in a hangar: running, or delivered
     and not in a hangar read yet. They are left out of other lists job by job (jobs_held), so

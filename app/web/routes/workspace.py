@@ -75,6 +75,29 @@ def prices_page(request: Request, db: Session = Depends(get_db, scope="function"
     return render(request, "industry_prices.html", tab="prices", now=utcnow(), **ctx)
 
 
+ALL_STEPS = [("blueprints", "Blueprints"), ("buy", "Buy"), ("haul", "Haul")]     # what "All builds" shows
+
+
+@router.get("/all")
+def all_first():
+    return RedirectResponse(BASE + "/all/buy", status_code=307)
+
+
+@router.get("/all/{step}")
+async def all_page(step: str, request: Request, db: Session = Depends(get_db, scope="function")):
+    """Every committed build as one list: its blueprints, what to buy and what to haul, in one
+    go. Read only: a choice is changed on the build it belongs to."""
+    keys = [k for k, _n in ALL_STEPS]
+    if step not in keys:
+        raise HTTPException(404)
+    i = keys.index(step)
+    extra = {"tab": "workspace", "step": step, "steps": ALL_STEPS, "whatif": False,
+             "prev_step": ALL_STEPS[i - 1] if i else None, "next_step": ALL_STEPS[i + 1] if i + 1 < len(ALL_STEPS) else None}
+    loop = asyncio.get_running_loop()
+    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_build.html", extra,
+                                   lambda d, ctx: build_page.step_extras(d, ctx, step), step in LEAN, True)
+
+
 @router.get("/{step}")
 async def page(step: str, request: Request, db: Session = Depends(get_db, scope="function")):
     if step not in KEYS:
@@ -142,7 +165,7 @@ async def orchard_request(request: Request, db: Session = Depends(get_db, scope=
     from app.web.templating import flash
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    back = RedirectResponse(BASE + "/blueprints", status_code=303)
+    back = RedirectResponse(BASE + ("/all" if form.get("all") == "1" else "") + "/blueprints", status_code=303)
     chars, corp_name, _left_out = build_page.orchard_askers(db)
     if not chars:
         flash(request, f"None of your characters is in {corp_name}: only its members can ask the Orchard." if corp_name
