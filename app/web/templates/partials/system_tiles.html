@@ -1,6 +1,6 @@
 {#- The status tiles: rendered with the page, and again every few seconds by /system/tiles
     so they follow what changes (Discord connecting, updater seen, checks) without a reload. -#}
-{% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
+{% set fails_n = failed_n | default(0) %}
   <div class="sys-tile {{ 'warn' if ver.update_available else ('bad' if ver.error else '') }}">
     <div class="st-l">Version{% if ver.channel == "beta" %} <span class="beta-badge">Beta</span>{% endif %}</div>
     <div class="st-v mono">{{ ver.current }}</div>
@@ -51,7 +51,9 @@
     <div class="st-v mono">{{ esi_usage.total }} <small>calls</small></div>
     <div class="st-s dim"><span data-tip="Half cost">{{ esi_usage.cached }} cached</span> ·
       <span class="{{ 'bad-text' if esi_usage.errors }}">{{ esi_usage.errors }} err</span> ·
-      <span data-tip="Worst case an hour">≤ {{ worst }}/h max</span></div>
+      {#- how near the app is to any of CCP's limits: the fullest rate-limit bucket in the last hour -#}
+      {% set top = (esi_limits.groups | first) if esi_limits is defined and esi_limits.groups else none %}
+      {% if top %}<span class="{{ 'bad-text' if top.worst_pct >= 80 }}" data-tip="Fullest limit · {{ top.label }}">{{ '%.0f' | format(top.worst_pct) }}% of limit</span>{% else %}<span>no limit near</span>{% endif %}</div>
     <div class="st-a">
       <form class="inline" method="post" action="/system/sync-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip" data-tip="Check every feed now">Sync all</button></form>
     </div>

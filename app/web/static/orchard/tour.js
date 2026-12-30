@@ -183,5 +183,11 @@
 
   const again = document.getElementById('or-tour-open');
   if (again) again.addEventListener('click', () => { told = true; start(); });      // a replay changes nothing on the server
-  if (cfg.auto) setTimeout(start, 500);
+  // First visit: the tour starts by itself. With the monthly copying reminder open over the
+  // page it waits, and starts once that is acknowledged, so the two never show at once.
+  if (cfg.auto) {
+    const rem = document.getElementById('or-reminder');
+    if (rem) rem.addEventListener('close', () => setTimeout(start, 400), { once: true });
+    else setTimeout(start, 500);
+  }
 })();

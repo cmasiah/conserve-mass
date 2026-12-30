@@ -24,7 +24,7 @@
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="window"><input type="hidden" name="win_groups" value="">
   <details class="ore-drawer"><summary>Item groups · {{ ps.win_groups | length }}</summary>
     <div class="ore-drawer-grid pl-groups">
-      {% for g, n in groups %}<label class="ore-check"><input type="checkbox" name="win_groups" value="{{ g }}" {{ 'checked' if g in ps.win_groups }}> {{ g }} <span class="dim num">{{ n }}</span></label>{% endfor %}
+      {% for g, n, _c in groups %}<label class="ore-check"><input type="checkbox" name="win_groups" value="{{ g }}" {{ 'checked' if g in ps.win_groups }}> {{ g }} <span class="dim num">{{ n }}</span></label>{% endfor %}
     </div>
     <button class="ore-preset small">Save groups</button></details>
 </form>

@@ -1220,7 +1220,7 @@ def _costed_once(db: Session, data: dict) -> "Result":
     if has_unsaved_writes(db):
         timing.note("costing", "worked out - unsaved changes")
         return _compute_alch(db, data)
-    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units") and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units", "_own_rows") and not v)}
     key = (owner.current(), _digest(settings(db)), _digest(plain))
     res = _costed.get(key)
     timing.note("costing", "kept" if res is not None else "worked out")
@@ -1239,7 +1239,7 @@ def build_key(db: Session, data: dict) -> tuple | None:
     None while this session holds changes that are not committed yet (nothing is kept then)."""
     if has_unsaved_writes(db):
         return None
-    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units") and not v)}
+    plain = {k: v for k, v in data.items() if not (k in ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units", "_own_rows") and not v)}
     return (owner.current(), _digest(settings(db)), _digest(plain))
 
 
@@ -1556,8 +1556,10 @@ def _compute(db: Session, data: dict) -> Result:
     for d in pool.values():
         for t, n in d.items():
             on_hand[t] = on_hand.get(t, 0) + n
+    # A committed build's own product jobs: {item: (units made or being made, of them still in a job)}.
+    own_rows = {int(t): (int(v[0]), int(v[1])) for t, v in (data.get("_own_rows") or {}).items() if v and v[0]}
     p = calc.plan(rows, rec, over, facility_for, adjusted, price, stock=on_hand,
-                  in_production=coming, **args) if (on_hand or coming) else before
+                  in_production=coming, rows_started=own_rows, **args) if (on_hand or coming or own_rows) else before
 
     bpc_notes = supply.latest_notes(db, "bpc", {st.type_id for st in before.steps})
     bpc_each = {t: n.value for t, n in bpc_notes.items()}

@@ -557,7 +557,7 @@ def test_a_plan_is_not_tracked_until_it_is_committed_and_then_stays_on_screen_as
 
 
 def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_between_them(client, seeded, monkeypatch):
-    """A new order comes in while a build is 70% through: "+ New build" in the builds bar
+    """A new order comes in while a build is 70% through: "+ New" in the builds bar
     opens an empty plan, the running build keeps its own list, and the bar puts either back
     on the steps. A plan that is set aside is not lost, and each build is found again on the
     step it was last looked at. Build, from the menu, carries on where you were."""
@@ -569,7 +569,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     first = planner.started(seeded)[0]
     client.get("/industry/build/build")                                    # where the first build is being worked
     bar = client.get("/industry/build/build").text.split('id="bw-builds"')[1].split("</div>")[0]
-    assert 'aria-current="true"' in bar and "Hulls" in bar and "+ New build" in bar
+    assert 'aria-current="true"' in bar and "Hulls" in bar and "+ New</button>" in bar
 
     r = client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"}, follow_redirects=False)
     assert r.headers["location"].endswith("/industry/build/plan")
@@ -589,7 +589,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     assert [r["type_id"] for r in planner.parked(seeded)["rows"]] == [PART]
     assert client.get("/industry/build", follow_redirects=False).headers["location"].endswith("/industry/build/build")
     bar = client.get("/industry/build/build").text.split('id="bw-builds"')[1].split("</div>")[0]
-    assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and "+ New build" not in bar
+    assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and "+ New</button>" not in bar
 
     # and to the plan again: it is committed as a second build; both are in the bar
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
@@ -600,7 +600,7 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     second = planner.started(seeded)[1]
     assert planner.own(seeded, mfg.project_data(mfg.draft(seeded)))["id"] == second["id"]
     bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
-    assert bar.count("bw-chip") >= 3 and "Hulls" in bar and "Plates" in bar and "+ New build" in bar
+    assert bar.count("bw-chip") >= 3 and "Hulls" in bar and "Plates" in bar and "+ New</button>" in bar
     # New build from Projects leaves both builds whole
     client.post("/industry/manufacturing/clear", data={"csrf": csrf})
     seeded.expire_all()

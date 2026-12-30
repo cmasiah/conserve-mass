@@ -306,56 +306,160 @@ def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
     assert first == {"Reinforced Carbon Fiber": [], "Capital Capacitor Battery": []}
 
 
-def test_a_job_goes_to_the_build_committed_to_make_that_item(client, seeded, monkeypatch):
-    """An older build needs twenty plates for its hulls; a newer build is committed to make
-    forty plates. A job of forty plates is the newer build's own, in full: it is not dealt to
-    the older one first. A job counted the old way is put right the next time jobs are read."""
+def test_a_job_goes_to_the_oldest_build_that_needs_it_how_many_included(client, seeded, monkeypatch):
+    """An older build needs twenty plates for its hulls, with "How many" on the plates raised
+    to forty (twenty spare); a newer build is committed to make forty plates itself. A job of
+    forty plates is the older build's, in full: it asked for forty. The next job of forty is
+    the newer build's. A job counted another way is put right the next time jobs are read."""
     from app.services import planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "40"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
     seeded.expire_all()
     hulls, plates = planner.started(seeded)
-    assert hulls["steps"][str(PART)]["runs"] == 20 and plates["steps"][str(PART)]["runs"] == 40
+    assert hulls["steps"][str(PART)]["runs"] == 40 and plates["steps"][str(PART)]["runs"] == 40
     _job(seeded, 901, PART, 40)
     planner.observe(seeded)
     seeded.commit()
     seeded.expire_all()
     hulls, plates = planner.started(seeded)
-    assert plates["seen"] == {"901": [PART, 40]} and hulls["seen"] == {}
-    # counted the old way (oldest build first): the next read deals it out again
+    assert hulls["seen"] == {"901": [PART, 40]} and plates["seen"] == {}
+    # counted for the newer build (as one release did): the next read deals it out again
     key = next(iter(planner._all(seeded)))
-    planner.change_json(seeded, planner.STARTED_KEY, {}, lambda now: (now[key][0]["seen"].update({"901": [PART, 20]}),
-                                                                      now[key][1]["seen"].update({"901": [PART, 20]}), now)[-1])
+    planner.change_json(seeded, planner.STARTED_KEY, {}, lambda now: (now[key][0]["seen"].clear(),
+                                                                      now[key][1]["seen"].update({"901": [PART, 40]}), now)[-1])
     seeded.commit()
     assert planner.observe(seeded)
     seeded.commit()
     seeded.expire_all()
     hulls, plates = planner.started(seeded)
-    assert plates["seen"] == {"901": [PART, 40]} and hulls["seen"] == {}
-    # a second job of twenty has nowhere to go but the hulls
-    _job(seeded, 902, PART, 20)
+    assert hulls["seen"] == {"901": [PART, 40]} and plates["seen"] == {}
+    _job(seeded, 902, PART, 40)                                  # the next forty: the newer build's own
     planner.observe(seeded)
     seeded.commit()
     seeded.expire_all()
-    assert planner.started(seeded)[0]["seen"] == {"902": [PART, 20]}
+    assert planner.started(seeded)[1]["seen"] == {"902": [PART, 40]}
 
 
-def test_buy_step_folds_to_one_line_when_nothing_is_left_to_buy(client, seeded, monkeypatch):
-    """With every material in stock the Buy step shows one line, "Nothing to buy": the buying
-    plan and the hub comparison have nothing to say."""
-    from app.services import mfg
+def test_how_many_raised_after_commit_still_claims_the_whole_job(client, seeded, monkeypatch):
+    """A build committed needing twenty plates; "How many" is raised to forty afterwards and
+    the list is not updated yet (it waits as the build's working copy). A job of forty is
+    still that build's in full, not spilt to the next build."""
+    from app.services import planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    page = client.get("/industry/build/buy").text
-    assert 'id="bw-hubs"' in page and "Nothing to buy" not in page
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "40"})      # after the commit
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})                     # its changes are set aside with it
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
     seeded.expire_all()
-    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    have = "\n".join(f"{res.names[t]} {n * 10}" for t, n in res.plan.buy.items() if n > 0)
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "pasted", "stock_manual": have})
+    hulls, plates = planner.started(seeded)
+    assert hulls["steps"][str(PART)]["runs"] == 20 and planner.list_of(hulls).get("make_total") == {str(PART): 40}
+    _job(seeded, 901, PART, 40)
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    hulls, plates = planner.started(seeded)
+    assert hulls["seen"] == {"901": [PART, 40]} and plates["seen"] == {}
+
+
+def test_a_committed_builds_own_product_job_is_not_asked_for_again(client, seeded, monkeypatch):
+    """A build committed to make forty plates (the plates are on its build list). Once its job
+    for all forty is in, the steps no longer ask to build them: the job shows as running, the
+    wave is gone and nothing is bought for it. A job for part of them leaves the rest. Once
+    delivered they are done, not asked for again. A plan that is no build counts none of it."""
+    from app.models import IndustryJob
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "delete": "1"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        data.update(planner.holds(seeded, data))
+        return mfg.compute(seeded, data)
+    res = now()
+    assert next(st for st in res.plan.steps if st.type_id == PART).runs == 40 and not res.plan.row_started
+    buy0 = dict(res.plan.buy)
+    _job(seeded, 951, PART, 25)
+    planner.observe(seeded)
+    seeded.commit()
+    res = now()
+    assert res.plan.row_started == {PART: 25} and res.plan.from_jobs.get(PART) == 25
+    assert next(st for st in res.plan.steps if st.type_id == PART).runs == 15          # the fifteen not yet in
+    seeded.get(IndustryJob, 951).runs = 40
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    res = now()
+    assert res.plan.row_started == {PART: 40} and PART not in {st.type_id for st in res.plan.steps}
+    assert all(res.plan.buy.get(t, 0) <= n for t, n in buy0.items()) and sum(res.plan.buy.values()) < sum(buy0.values())
+    tile = next(t for t in _model(_steps(client, "plan"))["tiles"].values() if t["id"] == PART and t["kind"] == "final")
+    assert (tile["short"], tile["coming"]) == (0, 40)
+    assert "Capital Armor Plates" not in client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
+    # delivered and gone from the game's list: still the build's own, so still not asked for
+    seeded.delete(seeded.get(IndustryJob, 951))
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    res = now()
+    assert res.plan.row_started == {PART: 40} and not res.plan.from_jobs.get(PART) and PART not in {st.type_id for st in res.plan.steps}
+    # the same list as a plan (no build): nothing of that job is counted
+    data = {k: v for k, v in mfg.project_data(mfg.draft(seeded)).items() if k != "build_id"}
+    data.update(planner.holds(seeded, data))
+    assert not mfg.compute(seeded, data).plan.row_started
+
+
+def test_all_builds_adds_up_what_each_committed_build_shows(client, seeded, monkeypatch):
+    """Two committed builds. "All builds" on the bar opens Blueprints, Buy and Haul for both,
+    ADDED UP: each line is exactly the sum of what the two builds' own Buy steps list, an
+    amount typed on one build included. Nothing can be changed from there."""
+    from app.services import build_page, mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "First"})
+    assert "/industry/build/all/buy" not in client.get("/industry/build/buy").text          # one build: nothing to add up
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Second"})
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": str(TRIT), "qty": "7,777,777"})    # typed on the second build
+    client.post("/industry/planner/update", data={"csrf": csrf})
+    seeded.expire_all()
+    first, second = planner.started(seeded)
+
+    def copied(build):                         # what "Copy everything" on that build's own Buy step copies, as {name: units}
+        client.post("/industry/planner/switch", data={"csrf": csrf, "to": build["id"]})
+        seeded.expire_all()
+        ctx = build_page.context(None, seeded, lean=True, fetch=False)
+        return {ln.rpartition(" ")[0]: int(ln.rpartition(" ")[2]) for ln in ctx["shopping"].splitlines() if ln.strip()}
+    one, two = copied(first), copied(second)
+    assert two["Tritanium"] == 7_777_777 and one["Tritanium"] != two["Tritanium"]
+    for on_screen in (second, first):          # whichever build is on screen, the sum is the same
+        client.post("/industry/planner/switch", data={"csrf": csrf, "to": on_screen["id"]})
+        seeded.expire_all()
+        allb = build_page.all_builds(None, seeded, fetch=False)["all"]
+        got = {r["name"]: (r["per"], r["total"]) for sec in allb["buy"]["sections"] for r in sec["rows"]}
+        assert {n: t for n, (_p, t) in got.items()} == {n: one.get(n, 0) + two.get(n, 0) for n in set(one) | set(two)}
+        assert got["Tritanium"][0] == [one["Tritanium"], 7_777_777]
+        assert [b["name"] for b in allb["builds"]] == ["First", "Second"]
+        text = {ln.rpartition(" ")[0]: int(ln.rpartition(" ")[2]) for ln in allb["buy"]["text"].splitlines() if ln.strip()}
+        assert text == {n: t for n, (_p, t) in got.items()}                                # "Copy everything" copies the sums
     page = client.get("/industry/build/buy").text
-    assert '<i class="hv-pill hv-pill-ok">Nothing to buy</i>' in page and 'id="bw-hubs"' not in page and 'id="buy-table"' not in page
+    assert 'href="/industry/build/all/buy"' in page and ">All builds</b>" in page
+    assert client.get("/industry/build/all", follow_redirects=False).headers["location"] == "/industry/build/all/buy"
+    pages = {k: client.get(f"/industry/build/all/{k}").text for k in ("blueprints", "buy", "haul")}
+    for k, text in pages.items():
+        assert 'class="ore-sub bw-on is-all"' in text and 'class="bw-chip is-all is-here"' in text, k
+        assert 'href="/industry/build/all/haul"' in text and "/industry/build/sell" not in text.split('class="bw-track"')[1].split("</nav>")[0], k
+        assert 'class="bw-chip is-here"' not in text and "f.classList.add('is-off')" in text, k
+    assert f"{one['Tritanium'] + 7_777_777:,}" in pages["buy"] and "7,777,777" in pages["buy"]
+    assert client.get("/industry/build/all/plan").status_code == 404
+    seeded.expire_all()
+    assert planner.own(seeded, mfg.project_data(mfg.draft(seeded)))["name"] == "First"     # the steps still show one build
 
 
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
@@ -457,6 +561,26 @@ def test_reaction_window_and_finder_pages(client, seeded, monkeypatch):
     client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": "Dreadnought", "back": "finder"})
     page = client.get("/industry/planner/finder").text
     assert "Naglfar" in page and "bulky" in page and "Shipping" in page
+    # what to look at: a search (an item picks its group), category buttons, and groups as chips
+    assert 'id="fd-q"' in page and 'placeholder="Search.."' in page and "<select" not in page.split('id="fd"')[1].split("</section>")[0]
+    from app.services import planner_jobs as pj
+    groups = pj.product_groups(seeded)
+    assert ("Dreadnought", 1, "Ship") in groups and all(len(g) == 3 for g in groups)
+    found = client.get("/industry/planner/finder/search", params={"q": "nagl"}).json()
+    assert found["items"] == [{"name": "Naglfar", "group": "Dreadnought"}]          # type the ship, get its class
+    assert client.get("/industry/planner/finder/search", params={"q": "dread"}).json()["groups"] == [{"name": "Dreadnought", "n": 1, "cat": "Ship"}]
+    assert client.get("/industry/planner/finder/search", params={"q": "x"}).json() == {"groups": [], "items": []}
+    # several groups at once, or a whole category
+    parts = next(g for g, _n, c in groups if g != "Dreadnought")
+    client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": f"Dreadnought|{parts}", "back": "finder"})
+    seeded.expire_all()
+    assert pj.find_choice(pj.settings(seeded)["find_group"]) == ["Dreadnought", parts]
+    both = client.get("/industry/planner/finder").text
+    assert "Naglfar" in both and "Looking at" in both and f'data-drop="{parts}"' in both
+    assert set(pj.group_products(seeded, ["cat:Ship"])) == set(pj.group_products(seeded, ["Dreadnought"]))
+    client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": "cat:Ship", "back": "finder"})
+    ships = client.get("/industry/planner/finder").text
+    assert "Naglfar" in ships and ">All Ship ✕</button>" in ships
 
 
 def test_jita_volume_is_a_thirty_day_average():

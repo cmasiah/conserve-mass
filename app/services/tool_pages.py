@@ -179,7 +179,9 @@ def finder(loop, db: Session) -> dict:
     ps = pj.settings(db)
     s = mfg.settings(db)
     hub = s["build_hub"]
-    page = {"tab": "finder", "ps": ps, "s": s, "sde": st, "hub": hub, "rows": [], "group": ps.get("find_group") or ""}
+    chosen = pj.find_choice(ps.get("find_group"))
+    page = {"tab": "finder", "ps": ps, "s": s, "sde": st, "hub": hub, "rows": [], "group": "|".join(chosen), "chosen": chosen,
+            "total": 0, "max": pj.FIND_MAX}
     if not st.get("blueprints"):
         return page
     page["groups"] = pj.product_groups(db)
@@ -187,7 +189,9 @@ def finder(loop, db: Session) -> dict:
     stale: set[int] = set()
     want: list[int] = []
     if group:
-        products = pj.group_products(db, [group])
+        products = pj.group_products(db, chosen)
+        page["total"] = len(products)
+        products = products[:pj.FIND_MAX]             # a whole category of modules is thousands of jobs to price
         ids = pj.touch(db, products)
         ctx = pj.context(db, ids)
         jobs = []

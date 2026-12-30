@@ -75,6 +75,27 @@ def prices_page(request: Request, db: Session = Depends(get_db, scope="function"
     return render(request, "industry_prices.html", tab="prices", now=utcnow(), **ctx)
 
 
+ALL_STEPS = [("blueprints", "Blueprints"), ("buy", "Buy"), ("haul", "Haul")]     # what "All builds" shows
+
+
+@router.get("/all")
+def all_first():
+    return RedirectResponse(BASE + "/all/buy", status_code=307)
+
+
+@router.get("/all/{step}")
+async def all_page(step: str, request: Request, db: Session = Depends(get_db, scope="function")):
+    """Every committed build added up: the blueprints, what to buy and what to haul for all of
+    them at once. For reading, copying and asking the Orchard; a choice is changed on its build."""
+    from app.web.templating import render
+    keys = [k for k, _n in ALL_STEPS]
+    if step not in keys:
+        raise HTTPException(404)
+    loop = asyncio.get_running_loop()
+    ctx = await run_in_threadpool(build_page.all_builds, loop, db)
+    return render(request, "industry_build_all.html", **{**ctx, "tab": "workspace", "step": step, "steps": ALL_STEPS})
+
+
 @router.get("/{step}")
 async def page(step: str, request: Request, db: Session = Depends(get_db, scope="function")):
     if step not in KEYS:
@@ -142,7 +163,7 @@ async def orchard_request(request: Request, db: Session = Depends(get_db, scope=
     from app.web.templating import flash
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    back = RedirectResponse(BASE + "/blueprints", status_code=303)
+    back = RedirectResponse(BASE + ("/all" if form.get("all") == "1" else "") + "/blueprints", status_code=303)
     chars, corp_name, _left_out = build_page.orchard_askers(db)
     if not chars:
         flash(request, f"None of your characters is in {corp_name}: only its members can ask the Orchard." if corp_name

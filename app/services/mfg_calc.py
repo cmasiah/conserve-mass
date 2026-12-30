@@ -314,6 +314,7 @@ class Plan:
     from_jobs: dict[int, int] = field(default_factory=dict)  # covered by jobs already running
     demand: dict[int, int] = field(default_factory=dict)     # made items: needed before stock (with any extra asked for)
     more: dict[int, int] = field(default_factory=dict)       # made items: units made on top of what the build needs, kept as stock
+    row_started: dict[int, int] = field(default_factory=dict)  # build-list items: units the build's own jobs made or are making
 
 
 
@@ -323,7 +324,7 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
          reaction_runs: int = 250, skills: dict[str, int] | None = None,
          stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None,
          split_days: dict[str, float] | None = None, row_buy: set[int] | None = None,
-         make_total: dict[int, int] | None = None) -> Plan:
+         make_total: dict[int, int] | None = None, rows_started: dict[int, tuple[int, int]] | None = None) -> Plan:
     """Expand the build list into steps, all the way down.
 
     rows: [{"type_id", "units", "me", "te", "bpo", "runs_per_job"}] (the build list; each
@@ -340,6 +341,10 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     made up to that number in the same job; the rest is kept as stock (Plan.more, and the
     step's excess). A number at or under what the build needs changes nothing. Running jobs
     count toward the whole number; stock only toward what the build itself needs.
+    rows_started: {build-list item: (units its build's own jobs have made or are making, how
+    many of those are still in a job)}. A committed build's product is not asked for again
+    once its job is in: those units leave the row (Plan.row_started), the ones still in a job
+    show as running (Plan.from_jobs).
     """
     default = default or Settings()
     levels = skills if skills is not None else PLAN_SKILLS
@@ -402,12 +407,25 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
                 out.need[tid] = out.need.get(tid, 0) + n
 
     # The build list.
+    started = {int(t): [int(a), int(b)] for t, (a, b) in (rows_started or {}).items()}
     for i, r in enumerate(rows):
         recipe = recipes.get(r["type_id"])
         if recipe is None or r["type_id"] in (buy if row_buy is None else row_buy):
             out.need[r["type_id"]] = out.need.get(r["type_id"], 0) + r["units"]
             continue
-        make(r["type_id"], recipe, r["units"],
+        units = r["units"]
+        got = started.get(r["type_id"])
+        if got and got[0] > 0:                           # the build's own jobs for this product are already in
+            take = min(units, got[0])
+            live = min(take, got[1])
+            got[0], got[1] = got[0] - take, got[1] - live
+            out.row_started[r["type_id"]] = out.row_started.get(r["type_id"], 0) + take
+            if live:
+                out.from_jobs[r["type_id"]] = out.from_jobs.get(r["type_id"], 0) + live
+            units -= take
+            if units <= 0:
+                continue
+        make(r["type_id"], recipe, units,
              Settings(r.get("me", default.me), r.get("te", default.te), r.get("bpo", False),
                       r.get("runs_per_job")), row=i)
 

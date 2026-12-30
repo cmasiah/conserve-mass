@@ -364,7 +364,8 @@ def test_the_shop_hides_advanced_hulls_and_puts_unavailable_last(portal, db, mon
     assert flags == sorted(flags, reverse=True) and not flags[-1] and flags[0]
     _sign_in(portal, monkeypatch)
     page = portal.get("/").text
-    assert "Avatar" not in page and "Moros" in page and page.index(">Moros<") < page.index(">Naglfar<")
+    shop = page.split('id="or-reminder"')[0] + page.split("</dialog>")[-1]          # (the reminder names hulls of its own)
+    assert "Avatar" not in shop and "Moros" in page and page.index(">Moros<") < page.index(">Naglfar<")
     assert 'class="or-orchard"' in page and "fuse.js" in page
     lines, unknown = orchard.parse_bulk(db, "Avatar\t1")
     assert not lines and unknown                                                     # can't be asked for in bulk either
@@ -691,8 +692,9 @@ def test_long_pending_requests_get_boxes_to_cross_blueprints_off(client, db):
 
 
 def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, monkeypatch):
-    """After the first-visit tour is done, the shop shows the copying reminder once per calendar
-    month: it stays until the member presses its button, and comes back the month after."""
+    """The shop shows the copying reminder once per calendar month, to new members too: it
+    stays until the member presses its button, and comes back the month after. On a first
+    visit the getting-started tour waits for it, then starts."""
     from datetime import datetime, timezone
     from app.models.manufacturing import SdeType
     from app.services import orchard
@@ -701,13 +703,15 @@ def test_the_copying_reminder_shows_once_a_month_until_acknowledged(portal, db, 
     db.commit()
     _sign_in(portal, monkeypatch)
     first = portal.get("/").text
-    assert 'id="or-reminder"' not in first                               # the tour comes first
+    # a first visit has both: the reminder on top, and the tour waiting for it to be acknowledged
+    assert 'id="or-reminder"' in first and '"auto": true' in first.replace("&#34;", '"')
+    assert "rem.addEventListener('close'" in open("app/web/static/orchard/tour.js").read()
     csrf = re.search(r'data-csrf="([^"]+)"', first).group(1)
     portal.post("/tour/done", json={"csrf": csrf, "tour": "shop"})
     page = portal.get("/").text
     assert 'id="or-reminder"' in page and "We need your help" in page and "/static/orchard/reminder.js" in page
     assert 'id="or-rem-ok" disabled>Acknowledge</button>' in page and "New to copying?" in page and "It copies while you sleep" in page
-    assert "reimburs" not in page and "Costs are covered" not in page and page.count("<li") - first.count("<li") == 3      # three points, no numbers   # greyed out at first
+    assert "reimburs" not in page and "Costs are covered" not in page and page.split('id="or-reminder"')[1].split("</dialog>")[0].count("<li") == 3      # three points, no numbers   # greyed out at first
     assert "WAIT = 4000" in open("app/web/static/orchard/reminder.js").read()
     # its picture: the game's original and copy pictures of a capital hull, picked in the page among the ones the game data knows
     assert orchard.reminder_hulls(db) == [{"id": 23912, "name": "Thanatos"}, {"id": 11568, "name": "Avatar"}]

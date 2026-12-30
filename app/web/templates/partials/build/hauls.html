@@ -24,7 +24,7 @@
     <tr class="pl-hl" data-tip-head="{{ ship }} · {{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }} · {{ h.m3 | m3 }} · {{ h.value | isk }}{% if h.fuel_isk %} · {{ h.fuel_isk | isk }} fuel{% endif %}" data-tip-rows='{{ item_rows(h['items']) }}' data-tip="{{ foot }}">
       <td><i class="hv-pill pl-ship {{ 'pl-ship-jf' if h.ship == 'Jump freighter' else ('pl-ship-br' if h.ship == 'Blockade runner' else '') }}">{{ ship }}</i></td>
       <td class="pl-hl-p"><button type="button" class="pl-hl-b" aria-expanded="false" aria-label="Items"></button><b>{{ h.label }}</b></td>
-      <td class="pl-hl-p"><i class="pl-arrow" aria-hidden="true">→</i><b>{{ h.to_label }}</b></td>
+      <td class="pl-hl-p"><i class="pl-arrow" aria-hidden="true">→</i><b>{{ h.to_label }}</b>{% if h.builds %}{% for bn in h.builds %}<em class="bw-chip-n pl-hl-bn">{{ bn }}</em>{% endfor %}{% endif %}</td>
       <td class="num">{{ h['items'] | length }} item{{ 's' if h['items'] | length != 1 }}</td>
       <td class="num"><b>{{ h.m3 | m3 }}</b></td>
       <td class="num">{% if same %}<i class="hv-pill">In system</i>{% elif h.fuel_isk %}{{ h.fuel_isk | isk }}{% elif h.unpriced %}<span class="dim">not priced</span>{% else %}<span class="dim">—</span>{% endif %}</td>
@@ -54,7 +54,7 @@
     <tr class="pl-hl" data-tip-head="Trade · {{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }} · {{ m.site_label }}" data-tip-rows='{{ item_rows(m['items']) }}' data-tip="{{ m.how }}">
       <td><i class="hv-pill pl-trade">Trade</i></td>
       <td class="pl-hl-p"><button type="button" class="pl-hl-b" aria-expanded="false" aria-label="Items"></button><em>{{ m.system or m.site_label }}</em><b>{{ m.from_label }}</b></td>
-      <td class="pl-hl-p"><i class="pl-arrow" aria-hidden="true">→</i><b>{{ m.to_label }}</b></td>
+      <td class="pl-hl-p"><i class="pl-arrow" aria-hidden="true">→</i><b>{{ m.to_label }}</b>{% if m.builds %}{% for bn in m.builds %}<em class="bw-chip-n pl-hl-bn">{{ bn }}</em>{% endfor %}{% endif %}</td>
       <td class="num">{{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }}</td>
       <td class="num dim">{{ (m['items'] | sum(attribute='m3')) | m3 }}</td><td class="num"><i class="hv-pill">In hangar</i></td>
       <td class="pl-hl-a"><button type="button" class="ore-chip" data-copy="{% for it in m['items'] %}{{ it.name }} {{ it.qty }}&#10;{% endfor %}">Copy</button></td></tr>

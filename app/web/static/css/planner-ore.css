@@ -2,7 +2,7 @@
    these pages add: the add box, the money ladder, the one tree and its tiles, waves.
    Every rule lives under .ore-hud. */
 .ore-hud.pl .ore-head { align-items: center; flex-wrap: wrap; }
-.ore-hud .pl-tabs { margin-right: .4rem; }
+.ore-hud .pl-tabs { margin-left: .5rem; }
 .ore-hud.pl a.ore-seg-b { cursor: pointer; }
 /* app.css rounds and tints every button in main with a long :not() chain: a segment is square
    and its chosen one is filled, like the link segments. */
@@ -201,3 +201,22 @@
 
 /* The build list: what you are building reads as the thing itself, in the stock green. */
 .ore-hud .pl-list tbody td:first-child { color: var(--green); font-weight: 600; }
+
+/* Finder: what to look at */
+.ore-hud .pl-fd { display: grid; gap: .7rem; overflow: visible; position: relative; z-index: 5; }
+.ore-hud .pl-fd-top { display: flex; align-items: flex-end; gap: 1rem; }
+.ore-hud .pl-fd-s { position: relative; flex: 1; max-width: 34rem; }
+.ore-hud .pl-fd-s .ore-find { width: 100%; }
+.ore-hud .pl-fd-me { display: flex; gap: .6rem; margin: 0 0 0 auto; }
+.ore-hud .pl-fd-res { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 24rem; overflow-y: auto; background: var(--canvas); border: 1px solid var(--amber); border-radius: 2px; box-shadow: 0 14px 40px rgba(0, 0, 0, .6); }
+.ore-hud .pl-fd-r:not(#_) { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; width: 100%; padding: .42rem .7rem; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; color: var(--bone); text-align: left; cursor: pointer; }
+.ore-hud .pl-fd-r:not(#_):hover { background: rgba(245, 158, 11, .12); }
+.ore-hud .pl-fd-r b { font-weight: 600; }
+.ore-hud .pl-fd-r small { color: var(--steel); white-space: nowrap; }
+.ore-hud .pl-fd-r.is-g b, .ore-hud .pl-fd-r.is-all b { color: var(--amber); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+.ore-hud .pl-fd-cats { display: flex; flex-wrap: wrap; gap: .35rem; }
+.ore-hud .pl-fd-cats small, .ore-hud .pl-fd-groups small { color: var(--steel); font-weight: 400; }
+.ore-hud .pl-fd-groups { display: flex; flex-wrap: wrap; gap: .3rem; max-height: 9.5rem; overflow-y: auto; padding: .1rem 0; }
+.ore-hud .pl-fd-groups .ore-chip, .ore-hud .pl-fd-on .ore-chip { margin-left: 0; }
+.ore-hud .pl-fd-groups .ore-chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .14); }
+.ore-hud .pl-fd-on { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding-top: .6rem; border-top: 1px solid var(--line); }
