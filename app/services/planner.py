@@ -592,10 +592,10 @@ def _uncount_cancelled(db: Session, everything: dict) -> bool:
 
 
 def observe(db: Session) -> bool:
-    """Count installed jobs towards the started builds (every account's). A job goes to a
-    build that has the item on its own build list, else to one needing exactly that many
-    runs, else to the oldest with room; its runs count once per account, and a job bigger
-    than one build needs carries on to the next. Jobs are remembered by id, so a delivered job stays
+    """Count installed jobs towards the started builds (every account's). A job goes to the
+    oldest build that still needs the item (a part with "How many" set needs that many); its
+    runs count once per account, and a job bigger than one build needs carries on to the
+    next. Jobs are remembered by id, so a delivered job stays
     counted; a cancelled one stops counting. Runs with each jobs sync and when the Planner
     opens. True when something changed."""
     everything = _all(db)                 # a look first, with no lock: most of the time nothing has changed
@@ -625,14 +625,19 @@ def _count_jobs(db: Session, everything: dict) -> bool:
         for b in builds:
             b["seen"] = {k: v for k, v in b["seen"].items() if k not in live}
         have = [installed(b) for b in builds]
-        tops = [{str(r["type_id"]) for r in (b.get("list") or {}).get("rows", [])} for b in builds]
+        # "How many" set on a part (make 40 where the build needs 13): the build wants that
+        # many runs of it, also when the number was raised after the build was committed.
+        asked = [{str(t): int(n) for t, n in (list_of(b).get("make_total") or {}).items() if n} for b in builds]
+
+        def wants(i: int, t: str) -> int:
+            d = builds[i]["steps"][t]
+            return max(d["runs"], -(-asked[i].get(t, 0) // max(1, d.get("per_run", 1))))
         for j in jobs:
             key, t, left = str(j.job_id), str(j.product_type_id), j.runs or 0
-            room = {i: b["steps"][t]["runs"] - have[i].get(t, 0) for i, b in enumerate(builds)
+            room = {i: wants(i, t) - have[i].get(t, 0) for i, b in enumerate(builds)
                     if t in b["steps"] and _aware(j.start_date) >= _when(b["at"])}
-            # Whose job is it: a build with the item on its own build list first, then one
-            # that needs exactly this many runs, then the oldest. What is left over carries on.
-            for i in sorted((i for i, n in room.items() if n > 0), key=lambda i: (t not in tops[i], room[i] != left, i)):
+            # Whose job is it: the oldest build that still needs the item. What is left over carries on.
+            for i in sorted(i for i, n in room.items() if n > 0):
                 take = min(left, room[i])
                 if take <= 0:
                     break

@@ -8,6 +8,19 @@
 <div class="bw-builds" id="bw-builds" role="navigation" aria-label="Builds">
   {#- At most four on the bar: the one on screen, then the newest. All of them, with Finish and Drop, are in the pop-up. -#}
   {% if B.builds %}<button type="button" class="bw-builds-l" data-open-dialog="bw-builds-dlg">Builds · {{ B.builds | length }}</button>{% else %}<span class="bw-builds-l">Builds</span>{% endif %}
+  {#- First on the bar, always in the same place: the plan (a list not committed yet), or the button that starts one. -#}
+  {% if B.plan.here %}
+  {#- The plan on screen: one click, on any step, opens the box that commits it. -#}
+  <button type="button" class="bw-chip is-here is-plan" aria-current="true" data-open-dialog="bw-commit-dlg" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>
+  {% elif B.plan.blank and B.plan.empty %}
+  {#- an empty list on screen, and no plan set aside: the new build is what is on screen -#}
+  <span class="bw-chip is-here is-plan" aria-current="true"><b>New build</b><i class="hv-pill hv-pill-front">Empty</i></span>
+  {% else %}
+  <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="plan">
+    {% if B.plan.empty %}<button class="bw-chip is-new" {{ tc('New build', [['On screen', 'Build → empty plan', ''], ['This build', 'kept', 'on the bar']]) }}>+ New build</button>
+    {% else %}<button class="bw-chip is-plan" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
+  {% endif %}
+  <i class="bw-builds-sep" aria-hidden="true"></i>
   {% set shown = namespace(n=0) %}{% set room = 4 if not (B.builds | selectattr('here') | list) else 3 %}
   {% for b in B.builds %}{% if b.here or shown.n < room %}{% if not b.here %}{% set shown.n = shown.n + 1 %}{% endif %}
   {#- its hover: when it was committed, how far it is, and what it really cost so far -#}
@@ -20,7 +33,7 @@
      + ([['Sold', A.sold | isk, '{:,}'.format(A.sold_units) ~ ' of ' ~ '{:,}'.format(A.sell_units)]] if A and A.sold_units else [])
      + ([['Profit', A.profit | isk, 'all sold']] if A and A.profit is not none else []) + b.lines %}
   {% set card = tc(b.name, rows) %}
-  {% set inner %}<b>{{ b.name }}</b><small class="bw-chip-t">{{ 'Done' if b.done else b.pct ~ '%' }}</small>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}<span class="bw-chip-p {{ 'is-done' if b.done }}"><i style="width:{{ b.pct }}%"></i></span>{% endset %}
+  {% set inner %}<em class="bw-chip-n">{{ loop.index }}</em><b>{{ b.name }}</b><small class="bw-chip-t">{{ 'Done' if b.done else b.pct ~ '%' }}</small>{% if b.waiting %}<i class="hv-pill hv-pill-front">Not updated</i>{% endif %}<span class="bw-chip-p {{ 'is-done' if b.done }}"><i style="width:{{ b.pct }}%"></i></span>{% endset %}
   <span class="bw-chipw">
   {% if b.here %}
   <span class="bw-chip is-here" aria-current="true" {{ card }}>{{ inner }}</span>
@@ -33,17 +46,7 @@
   </span>
   {% endif %}{% endfor %}
   {% set more = (B.builds | length) - shown.n - (B.builds | selectattr('here') | list | length) %}
-  {% if more > 0 %}<button type="button" class="bw-chip is-new" data-open-dialog="bw-builds-dlg">+{{ more }} more</button>{% endif %}
-  {% if B.plan.here %}
-  {#- The plan on screen: one click, on any step, opens the box that commits it. -#}
-  <button type="button" class="bw-chip is-here is-plan" aria-current="true" data-open-dialog="bw-commit-dlg" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>
-  {% elif B.plan.blank and B.plan.empty %}
-  {#- an empty list on screen, and no plan set aside: nothing to offer -#}
-  {% else %}
-  <form method="post" action="/industry/planner/switch" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="to" value="plan">
-    {% if B.plan.empty %}<button class="bw-chip is-new">+ New build</button>
-    {% else %}<button class="bw-chip is-plan" {{ tc('Plan', B.plan.lines) }}><b>Plan</b><i class="hv-pill hv-pill-front">Not committed</i><span class="bw-chip-h">{{ B.plan.holds }}</span></button>{% endif %}</form>
-  {% endif %}
+  {% if more > 0 %}<button type="button" class="bw-chip is-more" data-open-dialog="bw-builds-dlg">+{{ more }} more</button>{% endif %}
   {% if proj is defined and proj %}<span class="bw-builds-r">
     {#- its hover: what differs from the project the list came from; else the list nobody saved; else the saved projects -#}
     {% set pc = proj.current %}{% set pt = namespace(r=[]) %}

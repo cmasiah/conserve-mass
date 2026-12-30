@@ -11,7 +11,14 @@
 {% from "partials/cherry_icon.html" import cherry %}
 {% block content %}
 <div class="ore-hud pl plan bw" id="live">
-<header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
+{#- Which list the steps are showing, said in the header too: the committed build and its place among them, or the plan. -#}
+{% set on_build = (bar.builds | selectattr('here') | first) if bar is defined and bar else none %}
+{% set on_n = namespace(i=0) %}{% if on_build %}{% for b in bar.builds %}{% if b.here %}{% set on_n.i = loop.index %}{% endif %}{% endfor %}{% endif %}
+<header class="ore-head"><h1>Build</h1>
+  {% if on_build %}<span class="ore-sub bw-on"><b>Build {{ on_n.i }} of {{ bar.builds | length }}</b>{{ on_build.name }}</span>
+  {% elif bar is defined and bar and bar.plan.here %}<span class="ore-sub bw-on is-plan"><b>Plan</b>not committed{% if bar.builds %} · {{ bar.builds | length }} build{{ 's' if bar.builds | length != 1 }} running{% endif %}</span>
+  {% elif bar is defined and bar and bar.plan.blank and bar.builds %}<span class="ore-sub bw-on is-plan"><b>New build</b>empty · {{ bar.builds | length }} build{{ 's' if bar.builds | length != 1 }} running</span>
+  {% else %}<span class="ore-sub">plan · buy · haul · build · sell</span>{% endif %}
   <span class="ore-r">
     {% if res is defined and res %}{{ stock_button() }}{% endif %}<a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a>
     {{ planner_nav('workspace') }}</span></header>

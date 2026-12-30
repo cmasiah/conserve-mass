@@ -227,8 +227,17 @@
 .ore-hud .bw-chip-x:not(#_) { padding: 0 .5rem; background: transparent; border: 1px solid var(--line); border-radius: 0 2px 2px 0; color: var(--steel); font-size: .78rem; line-height: 1; cursor: pointer; }
 .ore-hud .bw-chipw:has(.is-here) .bw-chip-x:not(#_) { border-color: var(--amber); }
 .ore-hud .bw-chip-x:not(#_):hover { color: #f87171; border-color: #f87171; background: rgba(248, 113, 113, .1); }
-.ore-hud .bw-chip.is-new { border-style: dashed; color: var(--steel); }
-.ore-hud .bw-chip.is-new:hover { color: var(--amber); }
+.ore-hud .bw-chip.is-new:not(#_) { border: 1px solid var(--amber); color: var(--amber); background: rgba(245, 158, 11, .1); font-family: "Rajdhani", sans-serif; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.ore-hud .bw-chip.is-new:not(#_):hover { background: var(--amber); color: #0b0d11; }
+.ore-hud .bw-chip.is-more { border-style: dashed; color: var(--steel); }
+.ore-hud .bw-chip.is-more:hover { color: var(--amber); }
+.ore-hud .bw-builds-sep { align-self: stretch; width: 1px; margin: 0 .25rem; background: var(--line); }
+.ore-hud .bw-chip-n { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; border: 1px solid var(--line); border-radius: 50%; color: var(--steel); font: 700 .72rem "Rajdhani", sans-serif; font-style: normal; }
+.ore-hud .bw-chip.is-here .bw-chip-n { border-color: var(--amber); background: var(--amber); color: #0b0d11; }
+/* The build on screen, in the header: its place among the committed builds and its name. */
+.ore-hud .ore-sub.bw-on { color: var(--bone); letter-spacing: .08em; max-width: 34rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ore-hud .ore-sub.bw-on b { margin-right: .6rem; padding: .08rem .5rem; background: var(--amber); color: #0b0d11; border-radius: 2px; font-weight: 700; letter-spacing: .12em; }
+.ore-hud .ore-sub.bw-on.is-plan b { background: none; border: 1px dashed var(--amber); color: var(--amber); }
 .ore-hud .bw-chip-h { color: var(--steel); font-size: .82rem; }
 /* Changes a committed build has not taken: loud until Update. */
 .ore-hud .bw-untracked { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 .9rem; padding: .55rem .8rem; border: 1px solid var(--amber); border-left-width: 4px;

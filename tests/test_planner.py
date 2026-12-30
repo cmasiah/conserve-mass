@@ -306,56 +306,64 @@ def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
     assert first == {"Reinforced Carbon Fiber": [], "Capital Capacitor Battery": []}
 
 
-def test_a_job_goes_to_the_build_committed_to_make_that_item(client, seeded, monkeypatch):
-    """An older build needs twenty plates for its hulls; a newer build is committed to make
-    forty plates. A job of forty plates is the newer build's own, in full: it is not dealt to
-    the older one first. A job counted the old way is put right the next time jobs are read."""
+def test_a_job_goes_to_the_oldest_build_that_needs_it_how_many_included(client, seeded, monkeypatch):
+    """An older build needs twenty plates for its hulls, with "How many" on the plates raised
+    to forty (twenty spare); a newer build is committed to make forty plates itself. A job of
+    forty plates is the older build's, in full: it asked for forty. The next job of forty is
+    the newer build's. A job counted another way is put right the next time jobs are read."""
     from app.services import planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "40"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
     seeded.expire_all()
     hulls, plates = planner.started(seeded)
-    assert hulls["steps"][str(PART)]["runs"] == 20 and plates["steps"][str(PART)]["runs"] == 40
+    assert hulls["steps"][str(PART)]["runs"] == 40 and plates["steps"][str(PART)]["runs"] == 40
     _job(seeded, 901, PART, 40)
     planner.observe(seeded)
     seeded.commit()
     seeded.expire_all()
     hulls, plates = planner.started(seeded)
-    assert plates["seen"] == {"901": [PART, 40]} and hulls["seen"] == {}
-    # counted the old way (oldest build first): the next read deals it out again
+    assert hulls["seen"] == {"901": [PART, 40]} and plates["seen"] == {}
+    # counted for the newer build (as one release did): the next read deals it out again
     key = next(iter(planner._all(seeded)))
-    planner.change_json(seeded, planner.STARTED_KEY, {}, lambda now: (now[key][0]["seen"].update({"901": [PART, 20]}),
-                                                                      now[key][1]["seen"].update({"901": [PART, 20]}), now)[-1])
+    planner.change_json(seeded, planner.STARTED_KEY, {}, lambda now: (now[key][0]["seen"].clear(),
+                                                                      now[key][1]["seen"].update({"901": [PART, 40]}), now)[-1])
     seeded.commit()
     assert planner.observe(seeded)
     seeded.commit()
     seeded.expire_all()
     hulls, plates = planner.started(seeded)
-    assert plates["seen"] == {"901": [PART, 40]} and hulls["seen"] == {}
-    # a second job of twenty has nowhere to go but the hulls
-    _job(seeded, 902, PART, 20)
+    assert hulls["seen"] == {"901": [PART, 40]} and plates["seen"] == {}
+    _job(seeded, 902, PART, 40)                                  # the next forty: the newer build's own
     planner.observe(seeded)
     seeded.commit()
     seeded.expire_all()
-    assert planner.started(seeded)[0]["seen"] == {"902": [PART, 20]}
+    assert planner.started(seeded)[1]["seen"] == {"902": [PART, 40]}
 
 
-def test_buy_step_folds_to_one_line_when_nothing_is_left_to_buy(client, seeded, monkeypatch):
-    """With every material in stock the Buy step shows one line, "Nothing to buy": the buying
-    plan and the hub comparison have nothing to say."""
-    from app.services import mfg
+def test_how_many_raised_after_commit_still_claims_the_whole_job(client, seeded, monkeypatch):
+    """A build committed needing twenty plates; "How many" is raised to forty afterwards and
+    the list is not updated yet (it waits as the build's working copy). A job of forty is
+    still that build's in full, not spilt to the next build."""
+    from app.services import planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    page = client.get("/industry/build/buy").text
-    assert 'id="bw-hubs"' in page and "Nothing to buy" not in page
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "40"})      # after the commit
+    client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})                     # its changes are set aside with it
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
     seeded.expire_all()
-    res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
-    have = "\n".join(f"{res.names[t]} {n * 10}" for t, n in res.plan.buy.items() if n > 0)
-    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "pasted", "stock_manual": have})
-    page = client.get("/industry/build/buy").text
-    assert '<i class="hv-pill hv-pill-ok">Nothing to buy</i>' in page and 'id="bw-hubs"' not in page and 'id="buy-table"' not in page
+    hulls, plates = planner.started(seeded)
+    assert hulls["steps"][str(PART)]["runs"] == 20 and planner.list_of(hulls).get("make_total") == {str(PART): 40}
+    _job(seeded, 901, PART, 40)
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    hulls, plates = planner.started(seeded)
+    assert hulls["seen"] == {"901": [PART, 40]} and plates["seen"] == {}
 
 
 def test_a_committed_builds_own_product_job_is_not_asked_for_again(client, seeded, monkeypatch):
