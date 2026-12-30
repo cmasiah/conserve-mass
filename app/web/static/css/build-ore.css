@@ -342,3 +342,11 @@
 .ore-hud .bw-who-now span { display: inline-block; margin-right: .8rem; white-space: nowrap; }
 .ore-hud .bw-who-c { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .ore-hud .bw-who-c .ore-chip { margin-left: 0; }
+
+/* All builds: which number is which build, and the per-build columns */
+.ore-hud .bw-all-key { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin: 0 0 .9rem; padding: .45rem .7rem; }
+.ore-hud .bw-all-key span { display: inline-flex; align-items: center; gap: .45rem; color: var(--steel); font: 600 .85rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.ore-hud .bw-all-t { table-layout: fixed; width: 100%; }
+.ore-hud .bw-all-t th.num, .ore-hud .pl-gx > table.bw-all-t:not(#_) th:nth-child(n+2) { width: 8.5rem; }
+.ore-hud .pl-hl-bn { margin-left: .35rem; }
+.ore-hud .bw-allv .ore-sub.bw-on.is-all b { background: var(--bone); }

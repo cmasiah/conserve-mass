@@ -67,10 +67,10 @@ def old_plan_tab():
 
 
 def _build_page(loop, request: Request, db: Session, template: str = "industry_build.html", extra: dict | None = None,
-                more=None, lean: bool = False, all_view: bool = False):
+                more=None, lean: bool = False):
     """A step of the Build page, drawn from the one set of figures every page about the build
     shares (build_ctx)."""
-    return render(request, template, **build_page.context(loop, db, extra, more, lean, all_view=all_view))
+    return render(request, template, **build_page.context(loop, db, extra, more, lean))
 
 
 def build_ctx(loop, request: Request, db: Session, extra: dict | None = None, more=None, lean: bool = False,

@@ -85,17 +85,15 @@ def all_first():
 
 @router.get("/all/{step}")
 async def all_page(step: str, request: Request, db: Session = Depends(get_db, scope="function")):
-    """Every committed build as one list: its blueprints, what to buy and what to haul, in one
-    go. Read only: a choice is changed on the build it belongs to."""
+    """Every committed build added up: the blueprints, what to buy and what to haul for all of
+    them at once. For reading, copying and asking the Orchard; a choice is changed on its build."""
+    from app.web.templating import render
     keys = [k for k, _n in ALL_STEPS]
     if step not in keys:
         raise HTTPException(404)
-    i = keys.index(step)
-    extra = {"tab": "workspace", "step": step, "steps": ALL_STEPS, "whatif": False,
-             "prev_step": ALL_STEPS[i - 1] if i else None, "next_step": ALL_STEPS[i + 1] if i + 1 < len(ALL_STEPS) else None}
     loop = asyncio.get_running_loop()
-    return await run_in_threadpool(planner_routes._build_page, loop, request, db, "industry_build.html", extra,
-                                   lambda d, ctx: build_page.step_extras(d, ctx, step), step in LEAN, True)
+    ctx = await run_in_threadpool(build_page.all_builds, loop, db)
+    return render(request, "industry_build_all.html", **{**ctx, "tab": "workspace", "step": step, "steps": ALL_STEPS})
 
 
 @router.get("/{step}")

@@ -116,15 +116,16 @@ def price_note_of(res: mfg.Result, stale: set[int], deep: set[int], now) -> dict
 
 
 def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool = False,
-              fetch: bool = True, all_view: bool = False) -> dict:
+              fetch: bool = True, as_build: dict | None = None) -> dict:
     """Everything a page about the build on your list is drawn from: the Build page's steps
     and Home's "Needs you" list. more(db, ctx): adds what only one page needs,
     once the build is costed. lean: the page draws neither the tree's tiles nor the hub
     comparison, so they are not worked out (no "model", "plan_view", "elsewhere" or
     "hub_plans" for it). fetch=False: nothing is asked of Jita or ESI in the background; the
     page shows what is already kept (Home reloads itself, and must not keep prices fetching).
-    all_view: the steps show every committed build as one list (planner.all_list), to buy,
-    haul and get blueprints for them in one go; nothing can be changed from there."""
+    as_build: cost this committed build instead of the list on screen, exactly as its own
+    steps would (its list, its typed amounts, what older builds hold back from it): what
+    "All builds" adds up (all_builds)."""
     from app import timing
     lap = timing.laps()                 # where this page's time goes (Server-Timing header)
     s = mfg.settings(db)
@@ -134,14 +135,16 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
         db.commit()
     builds = planner.started(db)
     mine = planner.own(db, data)                      # the committed build this list shows, if any
-    on_screen = (mine, data)                          # (what the builds bar marks; the all view shows neither)
-    if all_view:
-        mine, data = None, planner.all_list(db, data)
+    on_screen = (mine, data)                          # (what the builds bar marks)
+    if as_build is not None and not (mine and mine["id"] == as_build["id"]):
+        # another build than the one on screen: the very list a click on its chip puts on the steps
+        data = {"rows": [], "buy": [], "overrides": {}, **planner.list_of(as_build), "build_id": as_build["id"]}
+        mine = as_build
     if mine is not None and not mine.get("list") and data["rows"]:
         planner.adopt(db, mine["id"], data)           # (committed before builds kept their list)
         builds = planner.started(db)
         mine = planner.own(db, data)
-    held = {} if all_view else planner.held_for(db, data)      # what the other started builds hold back from it
+    held = planner.held_for(db, data)                 # what the other started builds hold back from it
     past = planner.past(db)
     from app.services import build_buys, build_sales
     sale_names = mfg.names(db, {int(t) for b in builds + past for t in ((b.get("plan") or {}).get("sell_units") or {})})
@@ -165,7 +168,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
     lap("started")
     res = None
     if data["rows"] and st.get("blueprints"):
-        data.update(planner.all_holds(db) if all_view else planner.holds(db, data))   # this page only: never saved with the build
+        data.update(planner.holds(db, data))           # this page only: never saved with the build
         res = mfg.compute(db, data, compare_split=False)
         lap("costing")
     # What each build really cost so far, beside its plan (a plan that is not committed is not tracked).
@@ -179,11 +182,6 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
     # the purchases of the committed build on screen, and since when they count
     ctx["bought_for"] = bought_for(mine, act[mine["id"]]) if mine else None
     ctx["bar"] = builds_bar(db, builds, on_screen[0], on_screen[1], act)
-    ctx["all_view"] = all_view
-    if all_view:                                      # nothing on the bar is "on screen" but All builds
-        for chip in ctx["bar"]["builds"]:
-            chip["here"] = False
-        ctx["bar"]["plan"]["here"], ctx["bar"]["all"] = False, True
     lap("actuals")
     if res is not None:
         rec = mfg.recipes(db)
@@ -624,3 +622,83 @@ def end_build(db: Session, bid: str, keep: bool) -> str | None:
             new.update(rows=[], buy=[], overrides={})
         mfg.save_project_data(row, new)
     return ended["name"]
+
+
+def all_builds(loop, db: Session, fetch: bool = True) -> dict:
+    """"All builds": what every running committed build has to buy, haul and get blueprints
+    for, ADDED UP. Each build is costed exactly as on its own steps (context(as_build=...):
+    the same list, typed amounts, extra %, holds), and the figures are summed line by line, so
+    the shopping list is what copying each build's list in turn and pasting them together
+    gives. -> the page's context, with "all": {builds, buy, bps, haul}."""
+    ctx = context(loop, db, lean=True, fetch=fetch)           # the bar, settings and the list on screen
+    builds = planner.started(db)
+    here = ctx.get("mine")
+    per = [(b, ctx if here and here["id"] == b["id"] else context(loop, db, lean=True, fetch=False, as_build=b)) for b in builds]
+    n = len(per)
+    ids: dict[str, int] = {}                                   # item name -> type id (for the icons)
+    sections: dict[str, dict] = {}
+    bps: dict[int, dict] = {}
+    hauls: dict[str, dict[tuple, dict]] = {"hauls": {}, "moves": {}, "later": {}}
+    no_haul: list[dict] = []
+    for i, (b, c) in enumerate(per):
+        res, gate = c.get("res"), c.get("gate")
+        if not res or not gate:
+            continue
+        ids.update({name: t for t, name in res.names.items()})
+        for sec in gate["shop"]:                               # the very lines its "Copy list" copies
+            s2 = sections.setdefault(sec["key"], {"key": sec["key"], "label": sec["label"], "isk": 0.0, "rows": {}})
+            s2["isk"] += sec["isk"]
+            for line in sec["text"].splitlines():
+                name, _sp, qty = line.rpartition(" ")
+                if name and qty.isdigit():
+                    s2["rows"].setdefault(name, [0] * n)[i] += int(qty)
+        for d in res.coverage:
+            if d.get("short_runs") and d["activity"] == "manufacturing":
+                r = bps.setdefault(d["blueprint_type_id"], {"type_id": d["products"][0], "name": res.names.get(d["products"][0], ""),
+                                                            "runs": [0] * n, "copies": [0] * n})
+                r["runs"][i] += d["short_runs"]
+                r["copies"][i] += d.get("short_jobs") or 0
+        for kind in ("hauls", "moves", "later"):
+            for h in gate[kind]:
+                key = ((h.get("system"), h.get("from_label"), h.get("to_label"), h.get("site_label")) if kind == "moves"
+                       else (h.get("ship"), h.get("label"), h.get("to_label"), h.get("how")))
+                m = hauls[kind].get(key)
+                if m is None:
+                    m = hauls[kind][key] = {**h, "items": [], "builds": [], "m3": 0.0, "value": 0.0, "fuel_isk": 0.0}
+                elif m.get("leg"):
+                    m["leg"] = None                            # trips and pilot are one build's: not said for several
+                m["builds"].append(i + 1)
+                m["m3"] += h.get("m3") or 0.0
+                m["value"] += h.get("value") or 0.0
+                m["fuel_isk"] += h.get("fuel_isk") or 0.0
+                for it in h["items"]:
+                    same = next((x for x in m["items"] if x["type_id"] == it["type_id"]), None)
+                    if same is None:
+                        m["items"].append({**it, "for": list(it.get("for") or [])})
+                    else:
+                        same["qty"] += it["qty"]
+                        same["value"] = (same.get("value") or 0) + (it.get("value") or 0)
+                        same["m3"] = (same.get("m3") or 0) + (it.get("m3") or 0)
+                        same["for"] += [f for f in it.get("for") or [] if f not in same["for"]]
+        no_haul += [dict(x, builds=[i + 1]) for x in res.no_haul or []]
+    order = {"fountain": -1, **{k: j for j, (k, _l) in enumerate(supply.CATEGORIES)}}
+    buy_secs = []
+    for sec in sorted(sections.values(), key=lambda x: order.get(x["key"], 99)):
+        rows = [{"name": name, "type_id": ids.get(name), "per": per_b, "total": sum(per_b)} for name, per_b in sorted(sec["rows"].items())]
+        buy_secs.append({**sec, "rows": rows, "n": len(rows), "text": "\n".join(f"{r['name']} {r['total']}" for r in rows)})
+    bp_rows = sorted(({**r, "run_total": sum(r["runs"]), "copy_total": sum(r["copies"])} for r in bps.values()), key=lambda r: r["name"])
+    ctx["all"] = {
+        "builds": [{"n": i + 1, "id": b["id"], "name": b["name"]} for i, (b, _c) in enumerate(per)],
+        "buy": {"sections": buy_secs, "n": sum(s2["n"] for s2 in buy_secs), "isk": sum(s2["isk"] for s2 in buy_secs),
+                "text": "\n\n".join(s2["text"] for s2 in buy_secs)},
+        "bps": {"rows": bp_rows, "copies": sum(r["copy_total"] for r in bp_rows),
+                "ask": "".join(f"{r['name']}\t{r['run_total']}\n" for r in bp_rows)},
+        "haul": {k: list(v.values()) for k, v in hauls.items()}, "no_haul": no_haul}
+    for chip in ctx["bar"]["builds"]:                          # nothing on the bar is "on screen" but All builds
+        chip["here"] = False
+    ctx["bar"]["plan"]["here"], ctx["bar"]["all"] = False, True
+    ctx["mine"], ctx["mine_diff"], ctx["all_view"] = None, None, True
+    ctx["orchard_ask"] = orchard_ask(db)
+    ctx["projects"] = saved_projects(db)
+    ctx["proj"] = projects_view(db, ctx.get("data") or {}, ctx["projects"])
+    return ctx

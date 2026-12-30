@@ -415,45 +415,51 @@ def test_a_committed_builds_own_product_job_is_not_asked_for_again(client, seede
     assert not mfg.compute(seeded, data).plan.row_started
 
 
-def test_all_builds_shows_every_committed_build_as_one_list(client, seeded, monkeypatch):
-    """Two committed builds of two hulls each. "All builds" on the bar opens the Blueprints,
-    Buy and Haul steps for both as one list: what to buy is what four hulls need (stock used
-    once, nothing held back between them), each build's own jobs count once, and nothing can
-    be changed from there. The steps of one build are untouched by it."""
-    from app.services import mfg, planner
+def test_all_builds_adds_up_what_each_committed_build_shows(client, seeded, monkeypatch):
+    """Two committed builds. "All builds" on the bar opens Blueprints, Buy and Haul for both,
+    ADDED UP: each line is exactly the sum of what the two builds' own Buy steps list, an
+    amount typed on one build included. Nothing can be changed from there."""
+    from app.services import build_page, mfg, planner
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    seeded.expire_all()
-    one = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "First"})
-    assert "/industry/build/all/buy" not in client.get("/industry/build/buy").text          # one build: nothing to put together
+    assert "/industry/build/all/buy" not in client.get("/industry/build/buy").text          # one build: nothing to add up
     client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
-    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "2", "me": "0", "te": "0"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "3", "me": "0", "te": "0"})
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Second"})
+    client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": str(TRIT), "qty": "7,777,777"})    # typed on the second build
+    client.post("/industry/planner/update", data={"csrf": csrf})
     seeded.expire_all()
-    base = mfg.project_data(mfg.draft(seeded))
-    both = planner.all_list(seeded, base)
-    assert [(r["type_id"], r["units"]) for r in both["rows"]] == [(HULL, 2), (HULL, 2)] and "build_id" not in both
-    res = mfg.compute(seeded, {**both, **planner.all_holds(seeded)})
-    assert res.plan.buy[TRIT] == pytest.approx(2 * one.plan.buy[TRIT], rel=0.02)            # four hulls' worth
-    page = client.get("/industry/build/buy")
-    assert 'href="/industry/build/all/buy"' in page.text and ">All builds</b>" in page.text
+    first, second = planner.started(seeded)
+
+    def copied(build):                         # what "Copy everything" on that build's own Buy step copies, as {name: units}
+        client.post("/industry/planner/switch", data={"csrf": csrf, "to": build["id"]})
+        seeded.expire_all()
+        ctx = build_page.context(None, seeded, lean=True, fetch=False)
+        return {ln.rpartition(" ")[0]: int(ln.rpartition(" ")[2]) for ln in ctx["shopping"].splitlines() if ln.strip()}
+    one, two = copied(first), copied(second)
+    assert two["Tritanium"] == 7_777_777 and one["Tritanium"] != two["Tritanium"]
+    for on_screen in (second, first):          # whichever build is on screen, the sum is the same
+        client.post("/industry/planner/switch", data={"csrf": csrf, "to": on_screen["id"]})
+        seeded.expire_all()
+        allb = build_page.all_builds(None, seeded, fetch=False)["all"]
+        got = {r["name"]: (r["per"], r["total"]) for sec in allb["buy"]["sections"] for r in sec["rows"]}
+        assert {n: t for n, (_p, t) in got.items()} == {n: one.get(n, 0) + two.get(n, 0) for n in set(one) | set(two)}
+        assert got["Tritanium"][0] == [one["Tritanium"], 7_777_777]
+        assert [b["name"] for b in allb["builds"]] == ["First", "Second"]
+        text = {ln.rpartition(" ")[0]: int(ln.rpartition(" ")[2]) for ln in allb["buy"]["text"].splitlines() if ln.strip()}
+        assert text == {n: t for n, (_p, t) in got.items()}                                # "Copy everything" copies the sums
+    page = client.get("/industry/build/buy").text
+    assert 'href="/industry/build/all/buy"' in page and ">All builds</b>" in page
     assert client.get("/industry/build/all", follow_redirects=False).headers["location"] == "/industry/build/all/buy"
     pages = {k: client.get(f"/industry/build/all/{k}").text for k in ("blueprints", "buy", "haul")}
     for k, text in pages.items():
         assert 'class="ore-sub bw-on is-all"' in text and 'class="bw-chip is-all is-here"' in text, k
-        assert 'href="/industry/build/all/haul"' in text and 'href="/industry/build/sell"' not in text.split('class="bw-track"')[1].split("</nav>")[0], k
+        assert 'href="/industry/build/all/haul"' in text and "/industry/build/sell" not in text.split('class="bw-track"')[1].split("</nav>")[0], k
         assert 'class="bw-chip is-here"' not in text and "f.classList.add('is-off')" in text, k
+    assert f"{one['Tritanium'] + 7_777_777:,}" in pages["buy"] and "7,777,777" in pages["buy"]
     assert client.get("/industry/build/all/plan").status_code == 404
-    # a build's own job counts once in the whole
-    _job(seeded, 990, PART, 20)
-    planner.observe(seeded)
-    seeded.commit()
     seeded.expire_all()
-    res = mfg.compute(seeded, {**planner.all_list(seeded, base), **planner.all_holds(seeded)})
-    assert res.plan.from_jobs.get(PART) == 20 and next(st for st in res.plan.steps if st.type_id == PART).runs == 20
-    # the list on screen is still the second build's own
-    seeded.expire_all()
-    assert planner.own(seeded, mfg.project_data(mfg.draft(seeded)))["name"] == "Second"
+    assert planner.own(seeded, mfg.project_data(mfg.draft(seeded)))["name"] == "First"     # the steps still show one build
 
 
 def test_planner_pages_follow_the_ore_text_and_hover_rules():

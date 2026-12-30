@@ -15,8 +15,7 @@
 {% set on_build = (bar.builds | selectattr('here') | first) if bar is defined and bar else none %}
 {% set on_n = namespace(i=0) %}{% if on_build %}{% for b in bar.builds %}{% if b.here %}{% set on_n.i = loop.index %}{% endif %}{% endfor %}{% endif %}
 <header class="ore-head"><h1>Build</h1>
-  {% if all_view %}<span class="ore-sub bw-on is-all"><b>All builds</b>{{ bar.builds | length }} committed, as one list</span>
-  {% elif on_build %}<span class="ore-sub bw-on"><b>Build {{ on_n.i }} of {{ bar.builds | length }}</b>{{ on_build.name }}</span>
+  {% if on_build %}<span class="ore-sub bw-on"><b>Build {{ on_n.i }} of {{ bar.builds | length }}</b>{{ on_build.name }}</span>
   {% elif bar is defined and bar and bar.plan.here %}<span class="ore-sub bw-on is-plan"><b>Plan</b>not committed{% if bar.builds %} · {{ bar.builds | length }} build{{ 's' if bar.builds | length != 1 }} running{% endif %}</span>
   {% elif bar is defined and bar and bar.plan.blank and bar.builds %}<span class="ore-sub bw-on is-plan"><b>New build</b>empty · {{ bar.builds | length }} build{{ 's' if bar.builds | length != 1 }} running</span>
   {% else %}<span class="ore-sub">plan · buy · haul · build · sell</span>{% endif %}
@@ -49,10 +48,9 @@
 {% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
 
 {% include "partials/build/switcher.html" %}
-{% if not all_view %}{% include "partials/build/plan_verdict.html" %}{% endif %}
+{% include "partials/build/plan_verdict.html" %}
 
-{% set step_base = '/industry/build/all' if all_view else '/industry/build' %}
-{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}, step_base) }}
+{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}) }}
 {#- What to do on this step, in order: a few words each, and only what applies to this build. -#}
 {% set has_fountain = gate.shop | selectattr('key', 'equalto', 'fountain') | list | length %}
 {% set jf_n = (gate.hauls + gate.later) | selectattr('leg') | list | length %}
@@ -336,25 +334,11 @@
 {% endfor %}
 {% if nx.to is none %}{% set nx.to = next_step %}{% set nx.over = [] %}{% endif %}
 <div class="bw-nav">
-  {% if prev_step %}<a class="ore-preset bw-go bw-back" href="{{ step_base }}/{{ prev_step[0] }}">Back: {{ prev_step[1] }}</a>{% else %}<i></i>{% endif %}
-  {% if nx.to %}<a class="ore-preset bw-go bw-next" href="{{ step_base }}/{{ nx.to[0] }}" {% if nx.over %}{{ tc('Passed over', nx.over) }}{% endif %}>Next: {{ nx.to[1] }}<span class="bw-next-s">{{ status[nx.to[0]] }}</span></a>{% endif %}
+  {% if prev_step %}<a class="ore-preset bw-go bw-back" href="/industry/build/{{ prev_step[0] }}">Back: {{ prev_step[1] }}</a>{% else %}<i></i>{% endif %}
+  {% if nx.to %}<a class="ore-preset bw-go bw-next" href="/industry/build/{{ nx.to[0] }}" {% if nx.over %}{{ tc('Passed over', nx.over) }}{% endif %}>Next: {{ nx.to[1] }}<span class="bw-next-s">{{ status[nx.to[0]] }}</span></a>{% endif %}
 </div>
 {% endif %}
 </div>
-{% if all_view %}
-<script nonce="{{ csp_nonce() }}">
-/* All builds is for reading and copying: a choice belongs to one build and is changed there.
-   Every form that would change the list is switched off; the builds bar, Ask the Orchard and
-   the price refresh still work. */
-document.querySelectorAll('#live form[method="post"]').forEach(function (f) {
-  if (f.closest('#bw-builds, dialog#orchard-ask') || /orchard-request|prices\/refresh|hubs-check|planner\/switch/.test(f.getAttribute('action') || '')) return;
-  f.classList.add('is-off');
-  f.addEventListener('submit', function (e) { e.preventDefault(); e.stopImmediatePropagation(); }, true);
-  f.querySelectorAll('button, select').forEach(function (c) { c.disabled = true; });
-  f.querySelectorAll('input:not([type=hidden]), textarea').forEach(function (c) { c.readOnly = true; });   // an amount stays readable
-});
-</script>
-{% endif %}
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
 <script src="/static/planner.js?v={{ ASSET_V }}"></script>
