@@ -531,8 +531,8 @@ def test_a_plan_is_not_tracked_until_it_is_committed_and_then_stays_on_screen_as
     other = {k: v for k, v in data.items() if k != "build_id"}
     other["_reserved"] = planner.held_for(seeded, other)
     assert mfg.compute(seeded, other).plan.buy[TRIT] == need
-    start = client.get("/industry/build/plan").text.split('id="bw-start"')[1].split("</section>")[0]
-    assert "Committed " in start and "Tracked" in start and "Commit build</button>" not in start
+    # the Commit panel is a plan's: a committed build has none (its chip on the bar carries it)
+    assert 'id="bw-start"' not in client.get("/industry/build/plan").text
     # the Build step has no panel for it: the build's chip on the bar carries it (how far, its date, an X to release it)
     build = client.get("/industry/build/build").text
     assert 'id="bw-start"' not in build and 'class="pl-started"' not in build

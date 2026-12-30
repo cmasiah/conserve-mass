@@ -17,7 +17,13 @@
 .ore-hud .pn-fold > summary .pn-prod b { color: var(--amber); font: 700 1.05rem "JetBrains Mono", monospace; letter-spacing: 0; }
 .ore-hud .pn-prod i { color: var(--steel); font-style: normal; }
 .ore-hud .pn-prod em { color: var(--green); font: 700 1.02rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .07em; text-transform: uppercase; }
-.ore-hud .pn-hint { margin-left: auto; color: var(--steel); font: 600 .8rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.ore-hud .pn-hint { margin-left: .2rem; padding: .14rem .6rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel);
+  font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; transition: color .15s, border-color .15s, background .15s; }
+.ore-hud .pn-fold > summary:hover .pn-hint, .ore-hud .pn-fold > summary:focus-visible .pn-hint { border-color: var(--amber); background: rgba(245, 158, 11, .08); }
+/* Projects: beside the list they save */
+.ore-hud .pn-list-w { position: relative; }
+.ore-hud .pn-list-r { position: absolute; top: .72rem; right: 1.1rem; }
+.ore-hud .pn-list-w .pn-fold > summary { padding-right: 12.5rem; flex-wrap: wrap; row-gap: .4rem; }
 .ore-hud .pn-hint::after { content: " ▸"; }
 .ore-hud .pn-fold[open] .pn-hint::after { content: " ▾"; }
 .ore-hud .pn-fold-b { padding: .2rem 1.1rem 1rem; border-top: 1px solid var(--line); }
@@ -79,7 +85,16 @@
 .ore-hud .pn-l { display: flex; align-items: baseline; gap: .45rem; min-width: 0; font-size: .78rem; white-space: nowrap; }
 .ore-hud .pn-l b { font-weight: 700; color: var(--bone); }
 .ore-hud .pn-s { overflow: hidden; text-overflow: ellipsis; color: var(--steel); }
-.ore-hud .pn-tile.s-stock .pn-s { color: var(--green); }
+/* in stock: settled, so quiet. What still needs you keeps the colour. */
+.ore-hud .pn-tile.s-stock .pn-s { color: #4d9a80; }
+.ore-hud .pn-tile.s-stock:not(.k-final) { border-color: rgba(120, 130, 150, .22); }
+.ore-hud .pn-tile.s-stock:not(.k-final) .pn-n { color: #a9b0bd; }
+.ore-hud .pn-tile.s-stock:not(.k-final) .pn-l b { color: #a9b0bd; }
+.ore-hud .pn-tile.s-stock:not(.k-final) img { opacity: .72; }
+.ore-hud .pn-tile.s-stock .pn-m { height: 2px; }
+.ore-hud .pn-tile.s-stock .pn-m .m-stock { opacity: .45; }
+.ore-hud .pn-tile.s-stock:hover .pn-n, .ore-hud .pn-tile.s-stock:hover .pn-l b { color: var(--bone); }
+.ore-hud .pn-tile.s-stock:hover img, .ore-hud .pn-tile.s-stock:hover .pn-m .m-stock { opacity: 1; }
 .ore-hud .pn-tile.s-jobs .pn-s { color: #60a5fa; }
 .ore-hud .pn-tile.s-buy .pn-s { color: var(--amber); }
      /* reactions: the soft purple they have everywhere */
@@ -135,6 +150,13 @@
 .ore-hud .pn-menu button.pn-opt small { margin-left: auto; color: var(--steel); font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; }
 .ore-hud .pn-menu button.pn-opt small.pos { color: var(--green); }
 .ore-hud .pn-menu button.pn-opt:disabled { color: var(--steel); cursor: default; }
+/* a hub, and beside it the same move with every part under the item */
+.ore-hud .pn-split { display: flex; align-items: stretch; }
+.ore-hud .pn-split > .pn-opt:first-child { flex: 1 1 auto; min-width: 0; }
+.ore-hud .pn-menu .pn-split > button.pn-kids { flex: 0 0 auto; width: auto; padding: .34rem .6rem; border-left: 1px solid var(--line) !important; color: var(--steel);
+  font: 600 .72rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.ore-hud .pn-menu .pn-split > button.pn-kids:hover, .ore-hud .pn-menu .pn-split > button.pn-kids:focus-visible { color: var(--amber); }
+.ore-hud .pn-flyout:has(.pn-split) { width: 21rem; }
 .ore-hud .pn-menu-n { padding: .3rem .8rem; color: var(--steel); font-size: .8rem; }
 .ore-hud a.pn-menu-n { display: block; text-decoration: none; }
 .ore-hud a.pn-menu-n:hover { color: var(--amber); }

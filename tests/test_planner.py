@@ -1748,8 +1748,10 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     d = drawer()
     assert "On the list now" in d and "Saved projects" in d and "Add in bulk" in d
     assert "Not saved yet" in d and "2 × Naglfar" in d and "Nothing saved yet" in d and "list not saved" in d
-    # Projects is a pop-up now, opened from the builds bar on every step; it comes back open after a save
-    assert 'data-open-dialog="bw-projects-dlg"' in client.get("/industry/build/buy").text
+    # Projects is a pop-up, opened from the build list's card (Plan step); it comes back open after a save
+    plan = client.get("/industry/build/plan").text
+    assert 'data-open-dialog="bw-projects-dlg"' in plan and 'class="pn-list-r"' in plan
+    assert 'data-open-dialog="bw-projects-dlg"' not in client.get("/industry/build/buy").text
     assert "bw-pj-open" in Path("app/web/static/build-projects.js").read_text()
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Winter Order"})
     d = drawer()

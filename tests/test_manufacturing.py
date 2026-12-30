@@ -1148,6 +1148,16 @@ def test_build_in_another_hub_compares_moves_and_hauls(client, seeded, monkeypat
     res3 = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert "R3W" in next(st for st in res3.plan.steps if st.type_id == HULL).facility.name
     assert "L-A5XP" not in next(st for st in res3.plan.steps if st.type_id == PART).facility.name
+    # An item with the parts under it, in one go: back to automatic, then all to R3W again.
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "", "kids": f"{PART},{GEL}"})
+    seeded.expire_all()
+    assert mfg.project_data(mfg.draft(seeded))["build_in"] == {str(HULL): 0, str(PART): 0, str(GEL): 0}
+    client.post("/industry/manufacturing/build-in", data={"csrf": csrf, "type_id": HULL, "system_id": "30000002", "kids": f"{PART}"})
+    seeded.expire_all()
+    moved = mfg.project_data(mfg.draft(seeded))["build_in"]
+    assert moved[str(HULL)] == moved[str(PART)] == 30000002 and moved[str(GEL)] == 0
+    js = (Path(mfg.__file__).parents[1] / "web" / "static" / "plan.js").read_text()
+    assert "pn-kids" in js and "pl-mv[data-item]" in js           # the menu offers it, and moved items take the menu too
     # Undo all.
     client.post("/industry/manufacturing/build-in/reset", data={"csrf": csrf})
     seeded.expire_all()

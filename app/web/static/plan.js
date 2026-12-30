@@ -227,8 +227,17 @@
   let menu = null;
   function closeMenu() {
     if (!menu) return;
-    const of = tree.querySelector('.pn-tile.is-menu'); if (of) of.classList.remove('is-menu');
+    const of = document.querySelector('.pn-tile.is-menu, .pl-mv.is-menu'); if (of) of.classList.remove('is-menu');
     menu.remove(); menu = null;
+  }
+  // every made part under an item, each once (what "with its parts" moves)
+  function under(t, seen = new Set()) {
+    for (const k of t.ins || []) {
+      const d = T[k];
+      if (!d || seen.has(d) || d.kind === 'buy') continue;
+      seen.add(d); under(d, seen);
+    }
+    return [...seen];
   }
   function openMenu(el, x, y) {
     closeMenu();
@@ -285,7 +294,11 @@
         // A hub this item cannot be built in is shown with what it would change, not offered:
         // a compare-only hub (Settings › Hubs), or the supers' hub for anything but a super.
         if (!o.cur && (o.plan || o.sup)) return `<a class="pn-menu-n" href="/industry/build/settings#hubs">${esc(o.name)} · ${note} · ${o.plan ? 'monthly window · compare only' : 'supers only'}</a>`;
-        return opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
+        const row = opt(o.name, o.cur, ['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id }], note, !o.cur && o.ok && o.net < -0.5 ? 'pos' : '');
+        // ...and the same with every part under it that this hub can make: one click moves the lot
+        const kids = under(t).filter(d => d.hubs.some(x => x.id === o.id && x.ok && !x.plan && !x.sup && !x.cur));
+        if (!kids.length || !o.ok) return row;
+        return `<div class="pn-split">${row}<button type="button" class="pn-opt pn-kids" role="menuitem" aria-label="${esc(o.name)}, with its ${kids.length} parts" data-post='${esc(JSON.stringify(['/industry/manufacturing/build-in', { type_id: t.id, system_id: o.home ? '' : o.id, kids: kids.map(d => d.id).join(',') }]))}'>+ ${kids.length} part${kids.length === 1 ? '' : 's'}</button></div>`;
       };
       const rest = t.hubs.filter(o => !o.cur), best = rest.filter(o => o.ok && !o.plan && !o.sup && o.net < -0.5).sort((a, b) => a.net - b.net)[0];
       h += t.hubs.filter(o => o.cur).map(line).join('');
@@ -375,6 +388,22 @@
     if (!el) return;
     e.preventDefault(); openMenu(el, e.clientX, e.clientY);
   });
+  // Where to build: an item moved by you takes the same menu (right-click, or its dots)
+  const where = document.getElementById('pl-where');
+  if (where) {
+    const at = e => {
+      const el = e.target.closest('.pl-mv[data-item]');
+      if (!el || (e.type === 'click' && !e.target.closest('.pl-mv-m'))) return;
+      const key = T[el.dataset.item] ? el.dataset.item : 'f' + el.dataset.item;
+      if (!T[key]) return;
+      e.preventDefault(); e.stopPropagation();
+      el.dataset.key = key; el.dataset.path = '';
+      const r = el.getBoundingClientRect();
+      openMenu(el, e.type === 'click' ? r.left : e.clientX, e.type === 'click' ? r.bottom + 4 : e.clientY);
+    };
+    where.addEventListener('contextmenu', at);
+    where.addEventListener('click', at);
+  }
   tree.addEventListener('keydown', e => {
     const el = e.target.closest('.pn-tile');
     if (!el || e.target !== el) return;
@@ -393,7 +422,7 @@
     const v = e.target.closest('#pn-view [data-view]');
     if (v && v.dataset.view !== st.view) { st.view = v.dataset.view; st.open.clear(); save(); draw(false); }   // the other view starts with nothing open
   });
-  document.addEventListener('click', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.pn-dots, [data-change]')) closeMenu(); });
+  document.addEventListener('click', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.pn-dots, [data-change], .pl-mv-m')) closeMenu(); });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (menu) { const p = menu.dataset.path; closeMenu(); const el = [...tree.querySelectorAll('.pn-tile')].find(x => x.dataset.path === p); if (el) el.focus(); }

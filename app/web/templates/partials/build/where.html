@@ -8,7 +8,7 @@
   {% if moved %}
   <div class="pl-moved" aria-label="Moved by you">
     {% for m in moved %}<form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ m.type_id }}"><input type="hidden" name="system_id" value="">
-      <span class="pl-mv">{{ ic(m.type_id) }} {{ m.name }} <i class="hv-pill hv-pill-front">{{ m.hub }}</i><button class="ore-chip dim" {{ tc('Move back', [['Built in', m.hub ~ ' → automatic', '']]) }}>Move back</button></span></form>{% endfor %}
+      <span class="pl-mv" data-item="{{ m.type_id }}">{{ ic(m.type_id) }} {{ m.name }} <i class="hv-pill hv-pill-front">{{ m.hub }}</i><button class="ore-chip dim" {{ tc('Move back', [['Built in', m.hub ~ ' → automatic', '']]) }}>Move back</button><button type="button" class="ore-chip dim pl-mv-m" aria-label="Other choices for {{ m.name }}" data-tip="Other hubs">⋯</button></span></form>{% endfor %}
   </div>
   {% endif %}
   {% if hub_plans %}
@@ -28,7 +28,7 @@
   {% endif %}
   {% if elsewhere %}
   {#- Every part that could move, one by one: folded away like the covered blueprints. -#}
-  <details class="bw-have" id="pl-where-items" data-keep="pl-where-items">
+  <details class="bw-have is-small" id="pl-where-items" data-keep="pl-where-items">
     <summary><span class="bw-have-bar"><i class="bw-chev" aria-hidden="true"></i><span class="bw-have-t"><b>{{ elsewhere | length }}</b> part{{ 's' if elsewhere | length != 1 }} to move{% if worth %} · {{ worth | length }} worth it{% endif %}</span><i class="bw-chev" aria-hidden="true"></i></span></summary>
     <div class="bw-have-drop">
   <table class="ore-t sortable" data-sort-key="planner-where">

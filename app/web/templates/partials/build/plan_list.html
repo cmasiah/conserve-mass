@@ -1,6 +1,7 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/planner_list.html" import add_form, build_list with context %}
 {#- The build list: folded away once there is a plan, one click to change it. -#}
+<div class="pn-list-w">
 <details class="ore-panel pn-fold" id="pn-list">
   <summary><b>Build list</b>
     <span class="pn-prods">{% for tid, n in units.items() %}<span class="pn-prod"><img class="ore-ic" src="/img/types/{{ tid }}/icon?size=64" width="28" height="28" alt="" loading="lazy" data-img-broken="hide"><b class="num">{{ '{:,}'.format(n) }}</b><i>×</i><em>{{ names.get(tid, tid) }}</em></span>{% endfor %}</span>
@@ -10,3 +11,12 @@
     {{ build_list() }}
   </div>
 </details>
+{#- Projects (saved lists) sit with the list they save. -#}
+{% if proj is defined and proj %}<span class="pn-list-r">
+    {#- its hover: what differs from the project the list came from; else the list nobody saved; else the saved projects -#}
+    {% set pc = proj.current %}{% set pt = namespace(r=[]) %}
+    {% if pc.source and pc.changed %}{% set pt.r = pc.changes[:12] + ([['More', pc.changes | length - 12, 'differences']] if pc.changes | length > 12 else []) %}
+    {% elif pc.unsaved %}{% for name, n in pc.lines[:12] %}{% set pt.r = pt.r + [[name, '{:,}'.format(n), '']] %}{% endfor %}
+    {% else %}{% for p in proj.rows[:8] %}{% set pt.r = pt.r + [[p.name, p.holds, '']] %}{% endfor %}{% endif %}
+    <button type="button" class="ore-chip" data-open-dialog="bw-projects-dlg" {{ tc(('Changed since ' ~ pc.source.name) if pc.source and pc.changed else ('Not saved' if pc.unsaved else 'Projects'), pt.r) }}>Projects{% if proj.rows %} · {{ proj.rows | length }}{% endif %}{% if proj.current.unsaved %} <i class="hv-pill hv-pill-front">{{ 'Changed' if proj.current.source else 'Not saved' }}</i>{% endif %}</button></span>{% endif %}
+</div>

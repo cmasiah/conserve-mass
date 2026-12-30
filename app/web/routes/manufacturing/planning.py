@@ -153,25 +153,30 @@ def reset_build_in(request: Request, csrf: str = Form(""), db: Session = Depends
 
 @router.post("/build-in")
 def set_build_in(request: Request, csrf: str = Form(""), type_id: int = Form(0), system_id: str = Form(""),
-                 db: Session = Depends(get_db, scope="function")):
-    """Build this item in another hub (or back in the default one)."""
+                 kids: str = Form(""), db: Session = Depends(get_db, scope="function")):
+    """Build this item in another hub (or back in the default one). kids: the parts under it
+    that go with it ("1,2,3"): each is moved the same way where that hub may build it."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
     data = mfg.project_data(row)
     moves = dict(data.get("build_in") or {})
+    with_it = [int(x) for x in kids.split(",") if x.strip().isdigit()][:400]
     if system_id.isdigit():
-        sup = {h.system_id for h in mfg.hub_systems(db) if h.name in (mfg.settings(db).get("super_hubs") or [])}
+        s = mfg.settings(db)
+        hubs = mfg.hub_systems(db)
+        sup = {h.system_id for h in hubs if h.name in (s.get("super_hubs") or [])}
         if int(system_id) in sup and not mfg.is_super(db, type_id):
             flash(request, "Only supers and titans are built in the supers' hub.", "error")
             return _back(request, anchor="plan")
-        s = mfg.settings(db)
-        hub = next((h for h in mfg.hub_systems(db) if h.system_id == int(system_id)), None)
+        hub = next((h for h in hubs if h.system_id == int(system_id)), None)
         if hub is not None and hub.name in (s.get("planning_hubs") or []):
             flash(request, f"{hub.name} is a Monthly window hub: compared, never built in. Untick Monthly window on Settings › Hubs to build there.", "error")
             return _back(request, anchor="plan")
-        moves[str(type_id)] = int(system_id)
+        for t in [type_id] + [k for k in with_it if int(system_id) not in sup or mfg.is_super(db, k)]:
+            moves[str(t)] = int(system_id)
     else:
-        moves[str(type_id)] = 0            # "stay in the default hub": a choice, so nothing auto-moves it
+        for t in [type_id] + with_it:
+            moves[str(t)] = 0              # "stay in the default hub": a choice, so nothing auto-moves it
     data["build_in"] = moves
     mfg.save_project_data(row, data)
     db.commit()

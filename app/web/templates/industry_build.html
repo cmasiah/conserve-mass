@@ -98,10 +98,12 @@
   </section>
   {% endif %}
   {#- The plan is done when you take the job: Commit sends it into the system (tracked from then). -#}
+  {% if not mine %}
   <section class="ore-panel" id="bw-start">
-    <div class="pl-th"><h2>Commit</h2>{% if mine %}<i class="hv-pill hv-pill-ok">Tracked</i>{% else %}<i class="hv-pill hv-pill-front">Plan · not tracked</i>{% endif %}</div>
+    <div class="pl-th"><h2>Commit</h2><i class="hv-pill hv-pill-front">Plan · not tracked</i></div>
     {% include "partials/build/start_form.html" %}
   </section>
+  {% endif %}
 {% elif step == 'blueprints' %}
   {% set miss = res.coverage | selectattr('short_runs') | list %}
   {% set have = res.coverage | rejectattr('short_runs') | list %}
