@@ -455,7 +455,7 @@ async def save_planner_settings(request: Request, db: Session = Depends(get_db, 
     if "win_groups" in form:
         vals["win_groups"] = [g for g in form.getlist("win_groups") if g][:40]
     if "find_group" in form:
-        vals["find_group"] = str(form.get("find_group"))[:80]
+        vals["find_group"] = "|".join(pj.find_choice(str(form.get("find_group")))[:60])[:4000]
     if "win_hub" in form:
         vals["win_hub"] = str(form.get("win_hub"))[:40]
     if "rx_hub" in form:
@@ -493,6 +493,12 @@ async def set_cap(request: Request, db: Session = Depends(get_db, scope="functio
 async def window_page(request: Request, db: Session = Depends(get_db, scope="function")):
     loop = asyncio.get_running_loop()
     return render(request, "planner_window.html", **await run_in_threadpool(tool_pages.window, loop, db))
+
+
+@router.get("/finder/search")
+def finder_search(q: str = "", db: Session = Depends(get_db, scope="function")):
+    """Groups and items matching what is typed in the Finder's search box."""
+    return pj.find_search(db, q[:60])
 
 
 @router.get("/finder")

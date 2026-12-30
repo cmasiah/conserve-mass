@@ -451,23 +451,64 @@ def runs_in(ctx: Ctx, recipe: calc.Recipe, hub: str, te: int, days: float) -> in
     return int(days * 86400 // one) if one > 0 else 0
 
 
+FIND_MAX = 600          # the most items the Finder costs at once (each is a job to price)
+
+
+def find_choice(text: str) -> list[str]:
+    """What the Finder is asked to look at, from its saved text: group names, or a whole
+    category as "cat:<name>", joined by "|". (An older save holds one group name.)"""
+    return [g for g in (x.strip() for x in str(text or "").split("|")) if g]
+
+
 def group_products(db: Session, groups: list[str]) -> list[int]:
-    rec = mfg.recipes(db)
-    made = [t for t, r in rec.items() if r.activity == "manufacturing"]
-    by = supply.groups_for(db, set(made))
-    want = set(groups)
-    return [t for t in made if by.get(t) in want]
+    """Everything you can manufacture in these groups; an entry "cat:<name>" is a whole category."""
+    made, by, cat = _made(db)
+    names = {g for g in groups if not g.startswith("cat:")}
+    cats = {g[4:] for g in groups if g.startswith("cat:")}
+    return [t for t in made if by.get(t) in names or cat.get(t) in cats]
 
 
-def product_groups(db: Session) -> list[tuple[str, int]]:
-    """Every group that has something you can manufacture, with how many items."""
+def _made(db: Session) -> tuple[list[int], dict[int, str], dict[int, str]]:
+    """(every item you can manufacture, its group name, its category name), from the blueprint data."""
+    from app.models import SdeCategory, SdeGroup
+    from app.models.manufacturing import SdeType
     rec = mfg.recipes(db)
     made = [t for t, r in rec.items() if r.activity == "manufacturing"]
+    types = list(db.scalars(select(SdeType).where(SdeType.type_id.in_(made)))) if made else []
+    groups = {g.group_id: g.name for g in db.scalars(select(SdeGroup))}
+    cats = {c.category_id: c.name for c in db.scalars(select(SdeCategory))}
+    return made, {t.type_id: groups.get(t.group_id, "") for t in types}, {t.type_id: cats.get(t.category_id, "") for t in types}
+
+
+def product_groups(db: Session) -> list[tuple[str, int, str]]:
+    """Every group that has something you can manufacture: (group, how many items, its category)."""
+    made, by, cat = _made(db)
     count: dict[str, int] = {}
-    for g in supply.groups_for(db, set(made)).values():
+    of: dict[str, str] = {}
+    for t in made:
+        g = by.get(t)
         if g:
             count[g] = count.get(g, 0) + 1
-    return sorted(count.items())
+            of.setdefault(g, cat.get(t, ""))
+    return sorted((g, n, of[g]) for g, n in count.items())
+
+
+def find_search(db: Session, q: str, limit: int = 12) -> dict:
+    """The Finder's search: groups and manufacturable items whose name holds every word
+    typed, names that start with it first. -> {groups: [{name, n, cat}], items: [{name, group}]}"""
+    from app.models.manufacturing import SdeType
+    words = [w for w in str(q or "").lower().split() if w][:5]
+    if not words or len("".join(words)) < 2:
+        return {"groups": [], "items": []}
+    hit = lambda name: all(w in name.lower() for w in words)          # noqa: E731
+    first = lambda name: (not name.lower().startswith(words[0]), len(name), name)      # noqa: E731
+    groups = [{"name": g, "n": n, "cat": c} for g, n, c in product_groups(db) if hit(g)]
+    made, by, _cat = _made(db)
+    names = {t.type_id: t.name for t in db.scalars(select(SdeType).where(SdeType.type_id.in_(made)))} if made else {}
+    items = [{"name": n, "group": by.get(t, "")} for t, n in names.items() if hit(n) and by.get(t)]
+    return {"groups": sorted(groups, key=lambda g: first(g["name"]))[:limit], "n_groups": len(groups),
+            "group_items": sum(g["n"] for g in groups),
+            "items": sorted(items, key=lambda i: first(i["name"]))[:limit]}
 
 
 def touch(db: Session, products: list[int]) -> set[int]:

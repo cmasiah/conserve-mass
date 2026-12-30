@@ -13,8 +13,8 @@
 <div class="ore-hud pl plan bw" id="live">
 <header class="ore-head"><h1>Build</h1><span class="ore-sub">plan · buy · haul · build · sell</span>
   <span class="ore-r">
-    {{ planner_nav('workspace') }}
-    {% if res is defined and res %}{{ stock_button() }}{% endif %}<a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a></span></header>
+    {% if res is defined and res %}{{ stock_button() }}{% endif %}<a class="ore-chip dim" href="/industry/build/prices">Prices</a><a class="ore-chip dim" href="/industry/build/settings">Settings</a>
+    {{ planner_nav('workspace') }}</span></header>
 {% if res is defined and res %}{{ stock_dialog() }}{% endif %}
 
 {% if not sde.blueprints %}

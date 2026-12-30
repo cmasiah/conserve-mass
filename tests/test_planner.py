@@ -457,6 +457,26 @@ def test_reaction_window_and_finder_pages(client, seeded, monkeypatch):
     client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": "Dreadnought", "back": "finder"})
     page = client.get("/industry/planner/finder").text
     assert "Naglfar" in page and "bulky" in page and "Shipping" in page
+    # what to look at: a search (an item picks its group), category buttons, and groups as chips
+    assert 'id="fd-q"' in page and 'placeholder="Search.."' in page and "<select" not in page.split('id="fd"')[1].split("</section>")[0]
+    from app.services import planner_jobs as pj
+    groups = pj.product_groups(seeded)
+    assert ("Dreadnought", 1, "Ship") in groups and all(len(g) == 3 for g in groups)
+    found = client.get("/industry/planner/finder/search", params={"q": "nagl"}).json()
+    assert found["items"] == [{"name": "Naglfar", "group": "Dreadnought"}]          # type the ship, get its class
+    assert client.get("/industry/planner/finder/search", params={"q": "dread"}).json()["groups"] == [{"name": "Dreadnought", "n": 1, "cat": "Ship"}]
+    assert client.get("/industry/planner/finder/search", params={"q": "x"}).json() == {"groups": [], "items": []}
+    # several groups at once, or a whole category
+    parts = next(g for g, _n, c in groups if g != "Dreadnought")
+    client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": f"Dreadnought|{parts}", "back": "finder"})
+    seeded.expire_all()
+    assert pj.find_choice(pj.settings(seeded)["find_group"]) == ["Dreadnought", parts]
+    both = client.get("/industry/planner/finder").text
+    assert "Naglfar" in both and "Looking at" in both and f'data-drop="{parts}"' in both
+    assert set(pj.group_products(seeded, ["cat:Ship"])) == set(pj.group_products(seeded, ["Dreadnought"]))
+    client.post("/industry/planner/settings", data={"csrf": csrf, "find_group": "cat:Ship", "back": "finder"})
+    ships = client.get("/industry/planner/finder").text
+    assert "Naglfar" in ships and ">All Ship ✕</button>" in ships
 
 
 def test_jita_volume_is_a_thirty_day_average():

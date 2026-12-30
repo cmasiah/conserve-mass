@@ -10,7 +10,7 @@
 <div id="updating" class="ore-bar sys-updating" {{ '' if (request.query_params.get('updating') or upd.pending) else 'hidden' }}>
   <strong>Updating…</strong> <span id="upd-msg">Waiting for the updater…</span>
 </div>
-{% set fails_n = failed_n | default(0) %}{% set worst = esi_expected | sum(attribute='per_hour') | round(0) | int %}
+{% set fails_n = failed_n | default(0) %}
 <div class="sys-tiles" id="ver-card">{% include "partials/system_tiles.html" %}</div>
 
 {% if not settings.esi_contact %}<div class="ore-bar"><span class="hv-err">Set ESI_CONTACT in .env</span></div>{% endif %}
