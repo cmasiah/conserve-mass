@@ -365,6 +365,8 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
             "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"], "more": t["more"],
             "spare": (t.get("spare") or {}).get("how"), "spare_isk": (t.get("spare") or {}).get("isk"),
             "coming": int(res.plan.from_jobs.get(tid, 0)) if t["kind"] != "final" else t.get("coming", 0),
+            # ...of them, what an older build makes on top of its own need ("How many")
+            "lent": min(int(res.plan.from_jobs.get(tid, 0)), int((data.get("_spare") or {}).get(tid, 0))) if t["kind"] != "final" else 0,
             "ins": [str(x) for x in t["ins"]], "takes": takes.get(t["key"], {}),
             "share": {str(k): v for k, v in t["share"].items()},
             "price": t["price"], "src": t["src"], "fixed": bool(det.get("fixed")),

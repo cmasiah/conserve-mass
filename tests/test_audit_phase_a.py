@@ -150,6 +150,13 @@ def test_a_cancelled_job_stops_counting_towards_a_started_build(client, seeded, 
         return seeded.scalar(select(JobHistory.status).where(JobHistory.job_id == jid))
 
     plates, gel, hulls = job(501, PART, 20, 900_000.0), job(502, GEL, 1, 50_000.0, activity=11), job(503, HULL, 2, 4_000_000.0)
+    soon = (now + timedelta(minutes=5)).isoformat()
+    plates, gel = dict(plates, end_date=soon), dict(gel, end_date=soon)
+    sync([gel])
+    sync([dict(gel, status="delivered"), plates])
+    # (the gel and the plates are delivered before the hulls go in: a part job still running
+    # beside its hull job is not that hull's)
+    plates, gel = dict(plates, status="delivered"), dict(gel, status="delivered")
     changed, b = sync([plates, gel, hulls])
     assert changed and b["done"] and planner.progress(b)["pct"] == 100 and planner.held_by(b) == {} and planner.made_by(b) == {HULL: 2} and planner.reserved(seeded) == {}   # no material held; its hulls are in its own jobs, left out job by job
 
