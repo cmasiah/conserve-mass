@@ -172,6 +172,31 @@ def amount(n: float) -> str:
     return f"{round(n):,}"
 
 
+def work_below(tiles: dict[str, dict]) -> dict[str, dict]:
+    """What still has to happen under each part before it can be made, all the way down:
+    {tile: {react, build: items to start; run: items only waited for}}. A part that is
+    covered (in stock, or in a job already) needs nothing below it, so the trail ends there."""
+    out = {}
+    for key, t in tiles.items():
+        if t["kind"] != "made" or not t["short"]:
+            continue
+        n, seen, todo = {"react": 0, "build": 0, "run": 0}, {key}, list(t["ins"])
+        while todo:
+            k = todo.pop()
+            d = tiles.get(k)
+            if d is None or k in seen or d["kind"] != "made":
+                continue
+            seen.add(k)
+            if d["short"]:
+                n["react" if d.get("act") == "reaction" else "build"] += 1
+                todo += d["ins"]
+            elif d.get("coming"):
+                n["run"] += 1
+        if any(n.values()):
+            out[key] = n
+    return out
+
+
 def says(t: dict) -> dict:
     """What a tree tile says about its item, worked out once, here. t: a tile with kind, act, qty, have,
     used, coming, lent, short, price, src and, when known, fountain {top, listed, saves}, at, moved.
@@ -217,6 +242,9 @@ def says(t: dict) -> dict:
              *([["Earlier build", f"{lent:,}", "its spare"]] if lent else []),
              ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
              ["Price each", fmt_isk(t.get("price") or 0), t.get("src") or ""]]
+    if t.get("below"):
+        w = t["below"]
+        rows += [[label, w[k], "items below"] for k, label in (("react", "To react"), ("build", "To build"), ("run", "Running")) if w[k]]
     f = t.get("fountain")
     if f and f.get("top"):
         rows.append(["Fountain market", fmt_isk(f["top"]),

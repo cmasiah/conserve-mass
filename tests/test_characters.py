@@ -165,7 +165,7 @@ def test_characters_page_has_toggles_poller_help_and_remove_last(client):
         assert f"</i>{label}</button>" in html
     # Main and poller moved to a right-click menu; the poller wears a badge
     assert "Contract poller" not in html and ">Make main</button>" not in html and ">Make poller</button>" not in html
-    assert 'data-tip-head="Right-click menu"' in html and "Make main" in html and "ctx-menu" in html
+    assert "right-click a row" in html and "Make main" in html and "ctx-menu" in html
     assert 'class="pill small poller-pill"' in html
     assert 'class="r-member on"' in html or 'class="r-director on"' in html
     assert "Member" in html and "Director+" in html and 'name="profile" value="personal"' in html

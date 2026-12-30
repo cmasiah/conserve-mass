@@ -394,7 +394,10 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
                       "idx": ix[0], "no_idx": ix[1] == "missing"}      # no index known: not "0.00%"
                      for o in (hub["options"] if hub else [])
                      for ix in [mfg.cost_index(db, o["system_id"], act)]]}
-        tiles[t["key"]].update(planner.says(tiles[t["key"]]))
+    below = planner.work_below(tiles)
+    for key, t in tiles.items():
+        t["below"] = below.get(key)
+        t.update(planner.says(t))
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
 
 

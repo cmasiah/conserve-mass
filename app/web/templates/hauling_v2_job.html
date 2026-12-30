@@ -185,8 +185,8 @@
       <form method="post" action="/hauls/{{ job.id }}/reprocess"><input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="on" value="1"><input type="hidden" name="move" value="{{ 0 if rp.move else 1 }}">
         <button type="submit" class="ore-preset small{{ ' hv-go' if rp.move and rp.station }}" aria-pressed="{{ 'true' if rp.move else 'false' }}"
-          {% if not rp.station %}disabled {{ tc('No output station', [['Set it', 'Setup › Pricing › Reprocessing jobs', '']]) }}{% endif %}>Move to {{ rp.station or 'output station' }} · {{ 'ON' if rp.move and rp.station else 'OFF' }}</button></form>
-      {% if not rp.ready %}<i class="hv-pill hv-pill-cap" {{ tc('Reprocessing data', [['Loads', 'next static data import', 'Admin › System']]) }}>DATA LOADING</i>{% endif %}
+          {% if not rp.station %}disabled{% endif %}>Move to {{ rp.station or 'output station' }} · {{ 'ON' if rp.move and rp.station else 'OFF' }}</button></form>
+      {% if not rp.ready %}<i class="hv-pill hv-pill-cap">DATA LOADING</i>{% endif %}
       {% endif %}
     </div>
     {% if rp.on %}

@@ -33,9 +33,9 @@
     <span class="k-l">Price as</span>
     <div class="hv-seg" role="radiogroup" aria-label="Price this customer as">
       {% for k, label in (('', 'Auto · ' ~ T.get(w.auto_tier, w.auto_tier)), ('initiative', 'Initiative'), ('cherry', 'CDSY'), ('outside', 'Outside')) %}
-      <label class="hv-seg-b{{ ' on' if w.chosen_tier == k }}" data-tip-head="{{ label if label is defined else 'Tier' }}" data-tip-rows='{{ ([["Priced by", "who they are", "automatic"]] if k == "" else [["Home ↔ hub", "fixed hub price", ""], ["Other legs", "the formula", ""]] if k == "cherry" else [["Price", "competitor − undercut", ""], ["Floor", "fuel + min profit", ""]] if k == "initiative" else [["Price", "the formula", "outside rates"]]) | tojson }}'><input type="radio" name="tier" value="{{ k }}"{{ ' checked' if w.chosen_tier == k }}>{{ label }}</label>{% endfor %}
+      <label class="hv-seg-b{{ ' on' if w.chosen_tier == k }}"><input type="radio" name="tier" value="{{ k }}"{{ ' checked' if w.chosen_tier == k }}>{{ label }}</label>{% endfor %}
     </div>
-    <label class="hv-check" data-tip-head="Trusted" data-tip-rows='{{ [["Bulk contracts", "taken in automatically", ""], ["Price", "unchanged", ""]] | tojson }}'><input type="checkbox" name="trusted" value="1"{{ ' checked' if w.trusted }}><span>Trusted</span></label>
+    <label class="hv-check"><input type="checkbox" name="trusted" value="1"{{ ' checked' if w.trusted }}><span>Trusted</span></label>
   </div>
   <div class="hv-rates-for dim">{% if w.group_name %}Saved for customer <b>{{ w.group_name }}</b>{% elif w.kind == 'character' and w.corp_name %}Saves for <b>{{ w.corp_name }}</b> (the whole corp){% else %}Saves for <b>{{ w.name }}</b>{% endif %} · <a href="/hauling-v2/setup#customers">all customers</a>{% if w.group_id %} · <a href="/hauling-v2/preview?gid={{ w.group_id }}" target="_blank" rel="noopener">customer view</a>{% endif %} <span data-saved></span></div>
 </form>

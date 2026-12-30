@@ -1,6 +1,7 @@
 """Industry › Planner: the new Build page beside Manufacturing (same build, same engine),
 started builds that hold their parts back, and the reaction / window / finder planners."""
 import json
+import math
 import re
 from pathlib import Path
 
@@ -155,21 +156,24 @@ def test_a_started_build_holds_its_parts_until_its_jobs_are_installed(client, se
     assert planner.started(seeded) == [] and planner.reserved(seeded) == {}
 
 
-def test_what_a_committed_build_holds_comes_off_its_running_jobs_before_the_stock(client, seeded, monkeypatch):
-    """A committed build's jobs are its own. Ten plates held for it, ten in production and
-    plates in stock: the next plan counts none of the ten in production and all of the stock."""
+def test_what_a_committed_build_holds_comes_off_the_hangar_before_running_jobs(client, seeded, monkeypatch):
+    """A committed build's jobs are left out of other lists one by one (_reserved_jobs), so what
+    it holds is parts it takes out of the hangar. Ten held: the next plan counts ten fewer in
+    stock and all of a free job. Only what the hangar cannot cover comes off that job."""
     from app.services import mfg
     csrf, _home, _far = _two_stockpiles(client, seeded, monkeypatch)
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     stock0 = mfg.compute(seeded, dict(data)).plan.from_stock[PART]
-    _job(seeded, 601, PART, 10)
-    free = mfg.compute(seeded, dict(data)).plan
-    assert free.from_jobs.get(PART)                                               # the rest of the need, after stock
-    held = mfg.compute(seeded, {**data, "_reserved": {PART: 10}}).plan
-    assert not held.from_jobs.get(PART) and held.from_stock[PART] == stock0
-    more = mfg.compute(seeded, {**data, "_reserved": {PART: 12}}).plan              # two more than the jobs make
-    assert not more.from_jobs.get(PART) and more.from_stock[PART] == stock0 - 2
+    _job(seeded, 601, PART, 30)
+
+    def costed(held):
+        plan = mfg.compute(seeded, {**data, "_reserved": {PART: held}}).plan
+        return plan.from_stock.get(PART, 0), plan.from_jobs.get(PART, 0)
+    need = 20
+    assert costed(0) == (stock0, need - stock0)
+    assert costed(2) == (stock0 - 2, need - stock0 + 2)
+    assert costed(stock0 + 15) == (0, 15)                                        # fifteen of the thirty are held too
 
 
 def test_two_committed_builds_never_count_the_same_blueprint_copies(client, seeded, monkeypatch):
@@ -294,14 +298,14 @@ def test_a_wave_holds_only_what_waits_for_an_earlier_wave():
              BAY: "Capital Cargo Bay", HULL_: "Hull"}
 
     def waves(stock):
-        res = NS(plan=NS(steps=steps, from_stock=stock), names=names)
+        res = NS(plan=NS(steps=steps, from_stock=stock, from_jobs={}), names=names)
         return [[it["name"] for it in w] for w in build_parts.build_order(res)]
     assert waves({}) == [["Reinforced Carbon Fiber"], ["Capital Armor Plates", "Capital Capacitor Battery", "Capital Cargo Bay"], ["Hull"]]
     # 700 fiber in stock: the batteries (171) and the plates (513) are covered, the bays (939) are not
     assert waves({FIBER: 700}) == [["Reinforced Carbon Fiber", "Capital Armor Plates", "Capital Capacitor Battery"], ["Capital Cargo Bay"], ["Hull"]]
     assert waves({FIBER: 200}) == [["Reinforced Carbon Fiber", "Capital Capacitor Battery"], ["Capital Armor Plates", "Capital Cargo Bay"], ["Hull"]]
     # stock of something that is not waited for changes nothing; an item that starts now no longer lists the fiber as needed
-    res = NS(plan=NS(steps=steps, from_stock={FIBER: 200, 34: 9999}), names=names)
+    res = NS(plan=NS(steps=steps, from_stock={FIBER: 200, 34: 9999}, from_jobs={}), names=names)
     first = {it["name"]: it["needs"] for it in build_parts.build_order(res)[0]}
     assert first == {"Reinforced Carbon Fiber": [], "Capital Capacitor Battery": []}
 
@@ -1280,7 +1284,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert sold.spare_sold[0]["how"] == "fountain" and 0 < sold.spare_sale < 10 * jsv        # a tick under the cheapest sell, less fees
     js = Path("app/web/static/plan.js").read_text()
     assert "['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain']" in js and "pn-fly" in js and "Search the pilots" in js
-    assert "Sell the ${n(t.more)} spare" in Path("app/web/static/plan.js").read_text()
+    assert "keep: 'Not sold'" in Path("app/web/static/plan.js").read_text() and "fly(SPARE_NOW[how]" in Path("app/web/static/plan.js").read_text()      # the row says the choice itself
     js = Path("app/web/static/plan.js").read_text()
     assert "Quantity" in js and "Job Requirement: " in js and "pn-make-q" in js and "{ make: mk.value }" in js
     # Under what the build needs: nothing changes. Cleared: back to the need.
@@ -1740,7 +1744,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
 
     def drawer():
         page = client.get("/industry/build/plan").text
-        return page.split('id="bw-projects"')[1].split("</details>")[0]
+        return page.split('id="bw-projects"')[1].split("</dialog>")[0]
 
     def saved():
         seeded.expire_all()
@@ -1787,7 +1791,7 @@ def test_the_projects_drawer_updates_and_deletes_and_never_loses_an_unsaved_list
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Spring Order"})
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": HULL, "units": "7", "me": "0", "te": "0"})
     d = drawer()
-    assert "Changed since Spring Order" in d and "saved as a project" in d        # (what Open does with the unsaved list)
+    assert "Changed since Spring Order" in d
     page = client.post(f"/industry/manufacturing/projects/{pid}/load", data={"csrf": csrf},
                        headers={"referer": "http://testserver/industry/build/plan"}).text
     assert "Opened “Winter Order”. The list you had is kept as “Spring Order (kept " in page
@@ -1941,7 +1945,7 @@ def test_the_tree_starts_clean_on_a_view_swap_and_puts_panels_under_their_own_ti
     css = Path("app/web/static/css/plan-ore.css").read_text()
     assert ".pn-sub-b::before" in css and ".pn-row:has(> .pn-tile.is-open)" in css
     # one at a time: the picked product is lit, the others lose the amber band and the back light
-    assert ".pn-strip .pn-tile.is-picked" in css and "border-top-color: #5b6272" in css
+    assert ".pn-strip .pn-tile.is-picked" in css and "border-top: 2px solid var(--amber); background" not in css.split(".pn-tile.k-final {")[1].split("}")[0]
 
 
 def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monkeypatch):
@@ -2028,3 +2032,78 @@ def test_parts_already_in_the_hangar_are_the_oldest_builds_and_its_jobs_are_not_
     # The first build itself: its plates are in stock, nothing to build for them.
     data, res = _costed(seeded, first)
     assert res.plan.from_stock.get(PART) == 20 and PART not in {st.type_id for st in res.plan.steps}
+
+
+SAVES = 0.99 * 0.958          # what the test Sotiyo leaves of a job's materials
+# A real evening: twelve parts, what lay in the hangar, what the first and the second build
+# take of each, and the runs in the slots (a job is bigger than what either build is short of).
+_PARTS_EVENING = [(81, 67, 28, 40), (96, 79, 28, 40), (124, 104, 42, 40), (83, 64, 21, 40), (91, 52, 21, 0), (57, 52, 21, 40),
+                  (73, 45, 28, 0), (96, 70, 77, 80), (86, 52, 21, 0), (78, 57, 28, 40), (118, 89, 42, 40), (154, 131, 0, 0)]
+
+
+@pytest.mark.parametrize("job_age", [0, 600])                  # started after the second build was committed, and long before
+def test_the_hangar_goes_to_the_older_build_and_the_running_jobs_to_the_later_one(client, seeded, monkeypatch, job_age):
+    """The first build takes its parts out of the hangar, not out of jobs that end tomorrow. So
+    the second build has only what is left there; the rest of its need is in the running jobs
+    and says Building. It said In stock: the first build's hold came off the jobs first."""
+    from app.db import utcnow
+    from app.models import AdjustedPrice, Asset, AssetWatch, SdeActivity, SdeBlueprint, SdeMaterial, SdeProduct, SdeType
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    S, one, two, first_part = 1_035_000_000_001, 81001, 81002, 82001
+    parts = [first_part + n for n in range(len(_PARTS_EVENING))]
+    # (the test Sotiyo takes a few per cent off: asked for so much more that the need is the evening's own)
+    asks = lambda n: next(q for q in range(n, n + 30) if math.ceil(round(q * SAVES, 6)) == n)      # noqa: E731
+    takes = {**{p: {TRIT: 5} for p in parts}, one: {p: asks(r[1]) for p, r in zip(parts, _PARTS_EVENING)},
+             two: {p: asks(r[2]) for p, r in zip(parts, _PARTS_EVENING) if r[2]}}
+    for t, mats in takes.items():
+        seeded.add(SdeType(type_id=t, name=f"Thing {t}", group_id=485 if t in (one, two) else 873, category_id=6 if t in (one, two) else 4,
+                           volume=1.0, packaged_volume=1.0, portion_size=1, published=True))
+        seeded.add(AdjustedPrice(type_id=t, adjusted=100.0, average=100.0, updated_at=utcnow()))
+        seeded.add(SdeType(type_id=t + 100_000, name=f"Thing {t} Blueprint", group_id=105, category_id=9, volume=0.01, portion_size=1, published=True))
+        seeded.add(SdeBlueprint(blueprint_type_id=t + 100_000, max_runs=1 if t in (one, two) else 400))
+        seeded.add(SdeActivity(blueprint_type_id=t + 100_000, activity="manufacturing", time=3600))
+        seeded.add(SdeProduct(blueprint_type_id=t + 100_000, activity="manufacturing", type_id=t, quantity=1))
+        seeded.add_all([SdeMaterial(blueprint_type_id=t + 100_000, activity="manufacturing", type_id=m, quantity=q) for m, q in mats.items()])
+    seeded.add(AssetWatch(kind="site", target_id=S, label="Hangar"))
+    seeded.commit()
+    mfg.clear_caches()
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "delete": "1"})
+    for t, name in ((one, "First"), (two, "Second")):
+        client.post("/industry/planner/add", data={"csrf": csrf, "type_id": t, "units": "1", "me": "0", "te": "0"})
+        client.post("/industry/planner/start", data={"csrf": csrf, "name": name})
+        if t == one:
+            client.post("/industry/planner/switch", data={"csrf": csrf, "to": "plan"})
+    # the parts are in the hangar and the jobs in the slots
+    for n, (p, (stock, _a, _b, runs)) in enumerate(zip(parts, _PARTS_EVENING)):
+        seeded.add(Asset(item_id=n + 1, owner_type="character", owner_id=1, type_id=p, quantity=stock, location_id=S, site_id=S))
+        if runs:
+            _job(seeded, 9000 + n, p, runs, minutes_ago=job_age)
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    model = json.loads(re.search(r'id="pn-model">(.*?)</script>', client.get("/industry/build/plan").text, re.S).group(1))["tiles"]
+    first = planner.started(seeded)[0]["steps"][str(one)]["takes"]
+    for p, (stock, need_one, need_two, _runs) in zip(parts, _PARTS_EVENING):
+        assert first[str(p)] == need_one
+        if not need_two:
+            continue
+        from_hangar, tile = min(need_two, stock - need_one), model[str(p)]
+        assert (tile["qty"], tile["used"], tile["coming"], tile["short"]) == (need_two, from_hangar, need_two - from_hangar, 0), (p, tile)
+        assert tile["says"] == ("In stock" if from_hangar == need_two else "Building"), (p, tile["says"])
+    assert sum(model[str(p)]["says"] == "Building" for p in parts if str(p) in model) == 8
+    # ...and the second hull is not "ready to go": the Build step says it waits for those eight
+    assert "Waiting on 8 running</i>" in client.get("/industry/build/build").text
+
+
+def test_a_part_says_what_is_still_to_start_under_it():
+    """The mark on a tile counts the made parts below that are to be reacted, to be built or
+    running. A covered part needs nothing below it, so what is under that one is not counted."""
+    from app.services import planner
+
+    def t(kind="made", short=0, coming=0, act="manufacturing", ins=()):
+        return {"kind": kind, "short": short, "coming": coming, "act": act, "ins": list(ins)}
+    tiles = {"f1": t("final", short=1, ins=["part", "stocked"]), "part": t(short=5, ins=["gel", "fibre", "ore", "done"]),
+             "stocked": t(ins=["gel"]), "gel": t(short=2, act="reaction", ins=["fuel", "fibre"]), "fibre": t(coming=9, act="reaction", ins=["hidden"]),
+             "fuel": t(short=1), "done": t(ins=["hidden"]), "hidden": t(short=3, act="reaction"), "ore": t("buy", short=7)}
+    assert planner.work_below(tiles) == {"part": {"react": 1, "build": 1, "run": 1}, "gel": {"react": 0, "build": 1, "run": 1}}

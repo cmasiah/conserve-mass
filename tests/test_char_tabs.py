@@ -63,7 +63,7 @@ def test_skills_and_queue_tabs(client, seeded):
 
 def test_list_tab_is_the_default(client, seeded):
     html = client.get("/characters").text
-    assert "Right-click menu" in html and 'class="active">Characters</a>' in html
+    assert "right-click a row" in html and 'class="active">Characters</a>' in html
 
 
 def test_add_characters_panel_asks_for_everything_and_honours_unticked_boxes(client, seeded,

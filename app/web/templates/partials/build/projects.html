@@ -23,7 +23,7 @@
         <form method="post" action="/industry/manufacturing/projects/save" class="pl-inline bw-pj-new" data-pj-names='{{ P.rows | map(attribute="name") | list | tojson }}'><input type="hidden" name="csrf" value="{{ csrf }}">
           <input class="ore-find" name="name" placeholder="Name for a new project" aria-label="Name for a new project" maxlength="120" autocomplete="off" required><button class="ore-chip" data-pj-save>Save as new</button></form>
         <form method="post" action="/industry/manufacturing/clear" class="pl-inline" data-confirm="Start a new build?"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="ore-chip dim" {{ tc('New build', [['Build list', (C.lines | length) ~ ' → 0', 'products']] + ([['Unsaved list', 'saved as a project', '']] if C.unsaved else [])) }}>New build</button></form>
+          <button class="ore-chip dim" {{ tc('New build', [['Build list', (C.lines | length) ~ ' → 0', 'products']]) }}>New build</button></form>
       </div>
       {% endif %}
     </section>
@@ -41,7 +41,7 @@
             <td class="dim" data-v="{{ p.saved.isoformat() }}">{{ p.saved | dt }}</td>
             <td class="num bw-pj-row">
               {% if not (p.current and not C.changed) %}<form method="post" action="/industry/manufacturing/projects/{{ p.id }}/load" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-                <button class="ore-chip" {{ tc('Open ' ~ p.name, tip.r + ([['Unsaved list', 'saved as a project', '']] if C.unsaved else [])) }}>{{ 'Open again' if p.current else 'Open' }}</button></form>{% endif %}
+                <button class="ore-chip" {{ tc('Open ' ~ p.name, tip.r) }}>{{ 'Open again' if p.current else 'Open' }}</button></form>{% endif %}
               {% if not C.empty and not p.same %}<form method="post" action="/industry/manufacturing/projects/save" class="pl-inline" data-confirm="Replace it with the list?"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="project_id" value="{{ p.id }}">
                 <button class="ore-chip dim" {{ tc('Update ' ~ p.name, p.delta) }}>Update</button></form>{% endif %}
               <form method="post" action="/industry/manufacturing/projects/{{ p.id }}/delete" class="pl-inline" data-confirm="Delete it?"><input type="hidden" name="csrf" value="{{ csrf }}">

@@ -20,13 +20,13 @@
     <label class="ore-f"><span>Copies TE</span><input name="te" value="{{ s.te }}" inputmode="numeric"></label>
     <label class="ore-f"><span>Capital hull ME</span><input name="capital_me" value="{{ s.capital_me }}" inputmode="numeric"></label>
     <label class="ore-f"><span>Capital hull TE</span><input name="capital_te" value="{{ s.capital_te }}" inputmode="numeric"></label>
-    <label class="ore-f" {{ tc('Reaction runs a job', [['250 or 500', 'keep slots turning over', ''], ['Fewer, bigger jobs', 'round a little less', '']]) }}><span>Reaction runs a job</span><input name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label>
-    <label class="ore-f" {{ tc('Split jobs over days', [['Longest job', 'this many days', ''], ['At 1 day', '5-day job → 5 jobs', ''], ['Empty', 'off', '']]) }}><span>Split reactions, days</span><input name="reaction_split_days" value="{{ s.reaction_split_days or '' }}" placeholder="off" inputmode="decimal"></label>
+    <label class="ore-f"><span>Reaction runs a job</span><input name="reaction_runs" value="{{ s.reaction_runs }}" inputmode="numeric"></label>
+    <label class="ore-f"><span>Split reactions, days</span><input name="reaction_split_days" value="{{ s.reaction_split_days or '' }}" placeholder="off" inputmode="decimal"></label>
     <label class="ore-f"><span>Split builds, days</span><input name="mfg_split_days" value="{{ s.mfg_split_days or '' }}" placeholder="off" inputmode="decimal"></label>
     <label class="ore-f"><span>Build in</span><select name="build_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.build_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></label>
     <label class="ore-f"><span>Reactions in</span><select name="reaction_hub">{% for h in hubs if h.name not in (s.super_hubs or []) %}<option {{ 'selected' if s.reaction_hub == h.name }}>{{ h.name }}</option>{% endfor %}</select></label>
     <label class="ore-f st-wide"><span>Hubs · one system a line</span><textarea name="hubs" rows="4" spellcheck="false">{{ s.hubs | join('\n') }}</textarea></label>
-    <label class="ore-check st-wide" {{ tc('Keep a slot free', [['Kept free', '1 slot', 'each character'], ['Still used', 'jobs under 20 hours', '']]) }}><input type="checkbox" name="slot_reserve" value="1" {{ 'checked' if s.get('slot_reserve', true) }}> Keep one slot free per character</label>
+    <label class="ore-check st-wide"><input type="checkbox" name="slot_reserve" value="1" {{ 'checked' if s.get('slot_reserve', true) }}> Keep one slot free per character</label>
   </form>
 </section>
 
@@ -36,11 +36,11 @@
     <div class="pl-g st-data"><i class="hv-pill {{ 'hv-pill-ok' if sde.blueprints else 'hv-pill-front' }}">Blueprints</i>
       <span>{% if sde.blueprints %}Build {{ sde.build }} · {{ '{:,}'.format(sde.blueprints) }} blueprints{% if sde.decryptors %} · {{ sde.decryptors }} decryptors{% endif %}{% if sde.finished %} · {{ sde.finished[:16].replace('T', ' ') }} EVE{% endif %}{% elif sde.state == 'running' %}Downloading: {{ sde.step }}{% else %}Not downloaded{% endif %}{% if sde.state == 'failed' %} · last try failed: {{ sde.error }}{% endif %}</span>
       <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="sde">
-        <button class="ore-chip" {{ 'disabled' if sde.state == 'running' }} {{ tc('Blueprint data', [['From', 'CCP static data', ''], ['Holds', 'materials · times · copy runs', 'decryptors']]) }}>{{ 'Download again' if sde.blueprints else 'Download' }}</button></form></div>
+        <button class="ore-chip" {{ 'disabled' if sde.state == 'running' }}>{{ 'Download again' if sde.blueprints else 'Download' }}</button></form></div>
     <div class="pl-g st-data"><i class="hv-pill {{ 'hv-pill-ok' if public.indices and not public.indices_error else 'hv-pill-front' }}">Indices</i>
       <span>{% if public.indices %}{{ '{:,}'.format(public.indices) }} system indices · {{ '{:,}'.format(public.prices) }} adjusted prices{% if public.at %} · {{ public.at[:16].replace('T', ' ') }} EVE{% endif %}{% else %}Not fetched yet{% endif %}{% if public.indices_error %} · {{ public.indices_error }}{% endif %}</span>
       <form method="post" action="/industry/manufacturing/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="what" value="public">
-        <button class="ore-chip" {{ tc('Cost indices and adjusted prices', [['From ESI', 'every hour', '']]) }}>Fetch now</button></form></div>
+        <button class="ore-chip">Fetch now</button></form></div>
   </div>
 </section>
 </div>
@@ -50,7 +50,6 @@
 <div class="pl-cols">
 <section class="ore-panel" id="st-buying">
   <div class="pl-th"><h2>Buying</h2>
-    <i class="hv-pill" {{ tc('Price sources', [['JBV / JSV', 'Jita buy / sell', 'top 5% of orders'], ['Market depth', 'Jita 4-4 sell orders', 'for your amount'], ['+ shipping', 'Import from Jita', 'added']]) }}>How prices work</i>
     <button class="ore-preset small">Save prices and fees</button></div>
   <table class="ore-t" data-nosort>
     <thead><tr><th>Category</th><th class="num">In build</th><th>Priced at</th></tr></thead>
@@ -59,18 +58,18 @@
         <td><select name="cs_{{ key }}" aria-label="{{ label }} priced at">{% for k, lab in source_choices.items() %}<option value="{{ k }}" {{ 'selected' if cur == k }}>{{ lab }}</option>{% endfor %}</select></td></tr>{% endfor %}
     </tbody></table>
   <div class="st-grid st-gap">
-    <label class="ore-f st-wide" {{ tc('Never build', [['Listed', 'always bought', ''], ['A line', 'one item or group', ''], ['Components', 'always built', '']]) }}><span>Never build · one item or group a line</span>
+    <label class="ore-f st-wide"><span>Never build · one item or group a line</span>
       <textarea name="never_build" rows="3" spellcheck="false" placeholder="Fuel Block">{{ never_lines }}</textarea></label>
     {% if never_hits %}<div class="st-hits st-wide">{% for h in never_hits %}
       {% if h.n %}<i class="hv-pill" {{ tc(h.label, [[h.names[:12] | join(', ') ~ (' …' if h.names | length > 12 else ''), '', '']]) }}>{{ h.label }} · {{ h.n }} item{{ 's' if h.n != 1 }}</i>
       {% else %}<i class="hv-pill hv-pill-front">{{ h.label }} · matches nothing</i>{% endif %}{% endfor %}</div>{% endif %}
-    <label class="ore-f st-wide" {{ tc('Fixed buy prices', [['Used', 'instead of Jita', ''], ['A line', 'Fuel Block 15.5k', '']]) }}><span>Fixed buy prices · name, then price</span>
+    <label class="ore-f st-wide"><span>Fixed buy prices · name, then price</span>
       <textarea name="fixed_buy" rows="3" spellcheck="false" placeholder="Fuel Block 15.5k">{{ fixed_lines }}</textarea></label>
   </div>
   {% if item_src_rows %}
   <h3>Priced their own way</h3>
   <table class="ore-t" data-nosort><tbody>{% for tid, name, v in item_src_rows %}
-    <tr><td>{{ name }}</td><td class="dim">{{ source_choices.get(v, v) }}</td><td class="num"><button class="ore-chip dim" name="item_src_clear" value="{{ tid }}" {{ tc('Clear', [['Back to', "its category's price", '']]) }}>Clear</button></td></tr>{% endfor %}</tbody></table>
+    <tr><td>{{ name }}</td><td class="dim">{{ source_choices.get(v, v) }}</td><td class="num"><button class="ore-chip dim" name="item_src_clear" value="{{ tid }}">Clear</button></td></tr>{% endfor %}</tbody></table>
   {% endif %}
   <h3>Shipping to and from Jita</h3>
   {% set imp = s['import'] %}{% set exp = s['export'] %}
@@ -101,14 +100,14 @@
 <section class="ore-panel" id="st-selling">
   <div class="pl-th"><h2>Selling</h2><button class="ore-preset small">Save prices and fees</button></div>
   <table class="ore-t st-markets" data-nosort>
-    <thead><tr><th {{ tc('Markets', [['Your rates', 'after skills and standings', ''], ['Clear a name', 'removes the market', 'up to ' ~ max_markets]]) }}>Market</th><th class="num">Broker fee %</th><th class="num">Sales tax %</th></tr></thead>
+    <thead><tr><th>Market</th><th class="num">Broker fee %</th><th class="num">Sales tax %</th></tr></thead>
     <tbody class="market-rows" data-max="{{ max_markets }}">{% set mk = s.markets %}{% for i in range(mk | length + (1 if mk | length < max_markets else 0)) %}{% set m = mk[i] if i < mk | length else {} %}
       <tr class="{{ 'add-row' if not m }}"><td><input name="mk_name_{{ i }}" value="{{ m.name or '' }}" placeholder="{{ 'Add a market' if not m }}" maxlength="40" aria-label="Market name"></td>
         <td class="num"><input name="mk_broker_{{ i }}" value="{{ m.broker if m else '' }}" inputmode="decimal" aria-label="Broker fee percent"></td>
         <td class="num"><input name="mk_tax_{{ i }}" value="{{ m.tax if m else '' }}" inputmode="decimal" aria-label="Sales tax percent"></td></tr>
     {% endfor %}</tbody></table>
   <div class="st-grid st-gap">
-    <label class="ore-f st-wide" {{ tc('Fountain market', [['Read', 'its cheapest sell order', 'ESI'], ['Listed at', 'one tick under', ''], ['Needs', 'docking + structure-markets scope', ''], ['Fees', 'the Fountain row', '']]) }}><span>Fountain market · name or structure ID</span>
+    <label class="ore-f st-wide"><span>Fountain market · name or structure ID</span>
       <input name="home_market" value="{{ home_market_name }}" placeholder="C-N4OD - Fountain of Life, or a structure ID"></label>
   </div>
   <div class="bw-legend"><span>Capitals, freighters, JFs, Orcas, Rorquals: private contract at your price</span><span>Everything else: Fountain or Jita, whichever nets more</span></div>
@@ -116,25 +115,25 @@
 </div>
 </form>
 
-<div class="pl-th st-hubs-h" id="hubs"><h2>Hubs and structures</h2>{% if not hubs %}<i class="hv-pill hv-pill-front" {{ tc('No hub found', [['Star map', 'not downloaded', 'Jump Planner'], ['Hub name', 'may be misspelt', '']]) }}>No hub on the star map</i>{% endif %}</div>
+<div class="pl-th st-hubs-h" id="hubs"><h2>Hubs and structures</h2>{% if not hubs %}<i class="hv-pill hv-pill-front">No hub on the star map</i>{% endif %}</div>
 {% for h in hub_rows %}{% set sys = h.system %}{% set band = calc.security_band(sys.security, sys.system_id) %}
 <section class="ore-panel st-hub" id="hub-{{ sys.system_id }}">
   <div class="pl-th"><h2>{{ sys.name }}</h2>
     <i class="hv-pill" {{ tc(sys.name, [['Security', '%.1f' | format(sys.security), band ~ 'sec'], ['Manufacturing rigs', '×' ~ calc.MFG_SEC[band], ''], ['Reactor rigs', '×' ~ calc.REACTION_SEC[band], '']]) }}>{{ '%.1f' | format(sys.security) }} · {{ band }}sec</i>
     {% set planning = sys.name in (s.planning_hubs or []) %}
     <form method="post" action="/industry/manufacturing/hubs/planning" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}"><input type="hidden" name="on" value="{{ '0' if planning else '1' }}">
-      <button class="ore-chip {{ '' if planning else 'dim' }}" aria-pressed="{{ 'true' if planning else 'false' }}" {{ tc('Monthly window', [['Opens for industry', 'once a month', ''], ['It is', 'compared and planned', 'never built in']]) }}>Monthly window</button></form>
+      <button class="ore-chip {{ '' if planning else 'dim' }}" aria-pressed="{{ 'true' if planning else 'false' }}">Monthly window</button></form>
     {% set supers = sys.name in (s.super_hubs or []) %}
     <form method="post" action="/industry/manufacturing/hubs/supers" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ sys.name }}"><input type="hidden" name="on" value="{{ '0' if supers else '1' }}">
-      <button class="ore-chip {{ '' if supers else 'dim' }}" aria-pressed="{{ 'true' if supers else 'false' }}" {{ tc('Supers and titans', [['Built here', 'the final hull', ''], ['Parts', 'your other hubs', '']]) }}>Supers and titans</button></form>
+      <button class="ore-chip {{ '' if supers else 'dim' }}" aria-pressed="{{ 'true' if supers else 'false' }}">Supers and titans</button></form>
     {% for act, label in [('manufacturing', 'Manufacturing'), ('reaction', 'Reaction')] %}{% set ix = h.index[act] %}
-    <label class="ore-f st-idx" {{ tc(label ~ ' index', [['From ESI', ('%.2f' | format(ix[0] * 100) ~ '%') if ix[1] == 'esi' else '—', ''], ['Yours', (s.index_overrides.get(sys.system_id ~ ':' ~ act) ~ '%') if ix[1] == 'override' else 'none', 'type a % to use it instead'], ['Saved with', 'Save defaults', '']]) }}><span>{{ label }} index %</span>
+    <label class="ore-f st-idx" {{ tc(label ~ ' index', [['From ESI', ('%.2f' | format(ix[0] * 100) ~ '%') if ix[1] == 'esi' else '—', ''], ['Yours', (s.index_overrides.get(sys.system_id ~ ':' ~ act) ~ '%') if ix[1] == 'override' else 'none', '']]) }}><span>{{ label }} index %</span>
       <input class="pl-n pl-n-s {{ 'warn' if ix[1] == 'override' }}" form="settings-form" name="idx_{{ sys.system_id }}:{{ act }}" value="{{ s.index_overrides.get(sys.system_id ~ ':' ~ act, '') }}" placeholder="{{ '%.2f' | format(ix[0] * 100) if ix[1] == 'esi' else '—' }}" inputmode="decimal"></label>{% endfor %}
     <button class="ore-chip" form="settings-form">Save indices</button>
   </div>
   {% if h.structures %}
   <table class="ore-t st-structs" data-nosort>
-    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th {{ tc('Research rigs', [['T1', 'time −20% · cost −10%', ''], ['T2', 'time −24% · cost −12%', ''], ['Multiplied by', 'system security bonus', '']]) }}>Research rigs</th><th class="num">Tax %</th><th>Rigs cover</th><th></th></tr></thead>
+    <thead><tr><th>Structure</th><th>Used for</th><th>ME rig</th><th>TE rig</th><th>Research rigs</th><th class="num">Tax %</th><th>Rigs cover</th><th></th></tr></thead>
     <tbody>{% for r in h.structures %}{% set kind = kinds[r.structure_id] %}{% set refinery = calc.STRUCTURES.get(kind, ('',))[0] == 'refinery' %}{% set fid = 'sf-' ~ (r.structure_id | string | replace('-', 'm')) %}{% set fams = (rfamilies if refinery else families) %}
       <tr><td><b>{{ r.name }}</b><small class="st-kind">{{ kind or 'Unknown type' }}{% if r.added_by_hand %} · by hand{% endif %}</small>
           <form method="post" action="/industry/manufacturing/structures/{{ r.structure_id }}" id="{{ fid }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="families_sent" value="1"></form></td>
@@ -149,7 +148,7 @@
     </tbody></table>
   {% else %}<span class="ore-empty">No structures added</span>{% endif %}
   <div class="st-add">
-    {% for loc in h.candidates %}<form method="post" action="/industry/manufacturing/structures/add" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="structure_id" value="{{ loc.location_id }}"><button class="ore-chip" {{ tc('Found', [['Seen in', 'your assets or jobs', '']]) }}>Add {{ loc.name }}</button></form>{% endfor %}
+    {% for loc in h.candidates %}<form method="post" action="/industry/manufacturing/structures/add" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="structure_id" value="{{ loc.location_id }}"><button class="ore-chip">Add {{ loc.name }}</button></form>{% endfor %}
     <form method="post" action="/industry/manufacturing/structures/add" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
       <input class="pl-n pl-n-w" name="structure_id" placeholder="Structure ID" inputmode="numeric" aria-label="Structure ID"><button class="ore-chip">Add by ID</button></form>
     <details class="pl-gx st-describe"><summary><span class="pl-gx-s">Describe one</span></summary>

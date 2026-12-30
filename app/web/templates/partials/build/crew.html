@@ -85,7 +85,7 @@
               <button class="ore-chip" aria-pressed="{{ 'true' if not one and not mixed else 'false' }}">Automatic</button></form>
             {% for o in g.who %}
             <form method="post" action="/industry/manufacturing/assign-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ o.ids | join(',') }}"><input type="hidden" name="character_id" value="{{ o.id }}">
-              <button class="ore-chip" aria-pressed="{{ 'true' if one == o.id else 'false' }}" {{ tc(o.name, [['Gets', g.name, 'every job'], ['Can build', o.ids | length ~ ' of ' ~ g.ids | length, 'items here'], ['Kept for', 'later builds', '']]) }}><img class="bw-av" src="/img/characters/{{ o.id }}/portrait?size=64" width="18" height="18" alt=""> {{ o.name }} <small>{{ o.ids | length }}/{{ g.ids | length }}</small></button></form>{% endfor %}
+              <button class="ore-chip" aria-pressed="{{ 'true' if one == o.id else 'false' }}" {{ tc(o.name, [['Gets', g.name, 'every job'], ['Can build', o.ids | length ~ ' of ' ~ g.ids | length, 'items here']]) }}><img class="bw-av" src="/img/characters/{{ o.id }}/portrait?size=64" width="18" height="18" alt=""> {{ o.name }} <small>{{ o.ids | length }}/{{ g.ids | length }}</small></button></form>{% endfor %}
             {% if mixed %}<i class="hv-pill hv-pill-front">Mixed</i>{% endif %}</td></tr>{% endfor %}
       </tbody></table>
     {% endif %}

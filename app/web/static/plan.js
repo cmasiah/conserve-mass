@@ -48,6 +48,7 @@
     return i === a.length ? 2 : 0;
   };
   const SOURCES = [['buy', 'JBV'], ['depth', 'Depth'], ['depth+ship', 'Depth + Shipping']];
+  const SPARE_NOW = { jbv: 'Sold at JBV', jsv: 'Sold at JSV', fountain: 'Sold in Fountain', keep: 'Not sold' };      // the row that opens them says which it is
   const SPARES = [['jbv', 'JBV'], ['jsv', 'JSV'], ['fountain', 'Fountain'], ['keep', 'Not sold']];
   const CHANNELS = [['contract', 'Contract (flat price)'], ['jbv', 'Corp at JBV'], ['fountain', 'Fountain market'], ['jita', 'Jita'], ['best', 'Best of Fountain / Jita']];
 
@@ -68,11 +69,12 @@
     const t = T[key], [cls, text] = state(t, qty === t.qty);
     const [stock, jobs] = t.bar, rows = t.card;
     const el = document.createElement('div');
-    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${st.open.has(path) ? ' is-open' : ''}`;
+    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${t.below ? ' has-below b-' + (t.below.react ? 'react' : t.below.build ? 'build' : 'run') : ''}${st.open.has(path) ? ' is-open' : ''}`;
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
     el.setAttribute('role', 'button'); el.setAttribute('aria-expanded', st.open.has(path) ? 'true' : 'false');
     el.dataset.tipHead = t.name; el.dataset.tipRows = JSON.stringify(rows);
     el.innerHTML = `<img class="ore-ic" src="/img/types/${t.id}/icon?size=64" width="32" height="32" alt="" loading="lazy" data-img-broken="hide">
+      ${t.below ? `<i class="pn-b">▾${t.below.react + t.below.build + t.below.run}</i>` : ''}
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
       <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s">${esc(text)}</span></span>
@@ -133,7 +135,7 @@
       const scale = f && t.kind !== 'final' && t.qty ? (t.share[String(T[f].id)] || 0) / t.qty : 1;
       const own = t.kind === 'final' ? key => t.takes[key] || 0 : key => Math.round((t.takes[key] || 0) * scale);
       row(kids, t.ins.filter(k => T[k]).map(k => [k, own(k)]), path, f, false);
-    } else if (t.kind === 'buy') kids.remove();
+    } else { kids.remove(); box.classList.add('is-bare'); }
     if (animate) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.remove('is-in')));
   }
 
@@ -265,7 +267,7 @@
           if (t.more) {
             // The extra units are made to be sold: say at what price, so the profit counts them
             const how = t.spare || 'jbv';
-            h += fly(`Sell the ${n(t.more)} spare`, false, (SPARES.find(x => x[0] === how) || [])[1] || '',
+            h += fly(SPARE_NOW[how], false, `${n(t.more)} spare`,
               SPARES.map(([v, label]) => opt(label, how === v, [step, { spare: v }])).join(''));
           }
         }

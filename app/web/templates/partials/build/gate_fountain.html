@@ -9,7 +9,7 @@
         <tbody>{% for f in fb %}<tr><td class="pl-gx-n" data-v="{{ f.name }}" {{ tc(f.name, [['In Fountain', '{:,}'.format(f.units), 'at ' ~ (f.avg | isk)], ['Elsewhere', '{:,}'.format(f.rest), 'usual market'], ['Saves', f.saves | isk, '']]) }}>{{ ic(f.type_id) }} <span data-copy="{{ f.name }}">{{ f.name }}</span></td>
           <td class="num" data-v="{{ f.units }}">{{ '{:,}'.format(f.units) }}</td><td class="num pos" data-v="{{ f.saves }}">{{ f.saves | isk }}</td>
           <td class="num">{% if f.auto %}<form method="post" action="/industry/manufacturing/step/{{ f.type_id }}" class="pl-inline" data-post><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="source" value="buy">
-            <button class="ore-chip" {{ tc(f.name, [['Bought at', 'Fountain → JBV', ''], ['Saving lost', f.saves | isk, '']]) }}>Not there</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+            <button class="ore-chip" {{ tc(f.name, [['Saving lost', f.saves | isk, '']]) }}>Not there</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
     </details>{% endif %}
     {% if res.fountain_cheaper %}{% set fc = res.fountain_cheaper %}
     <details class="pl-gx">

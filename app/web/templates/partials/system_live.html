@@ -39,7 +39,7 @@
 
 
 <details class="ore-drawer ore-panel" data-fold="sys-esi" open>
-<summary>ESI <span class="dim sys-sum" data-tip-head="ESI" data-tip-rows='{{ [["Counted by", "character · route group", ""], ["Blocked at", "100 errors", "by CCP"]] | tojson }}'>limits · calls · errors{% if unnamed %} · structures{% endif %}</span></summary>
+<summary>ESI <span class="dim sys-sum">limits · calls · errors{% if unnamed %} · structures{% endif %}</span></summary>
 {% macro lim_bar(pct, peak=0) -%}
   <span class="lim-bar {{ 'hot' if pct >= 75 else ('warm' if pct >= 40 else '') }}">
     <span class="lim-fill" style="width: {{ pct | round(1) }}%"></span>
@@ -52,7 +52,7 @@
 <div class="sys-esi">
 <div class="esi-col">
   <div class="esi-hd"><span>Rate limits</span><span></span><span class="num">used / max</span></div>
-  <div class="esi-row" {{ tc('ESI errors, last minute', [['Errors', esi_limits.errors_min, 'all routes, this server'], ['Blocked at', 100, 'by CCP'], ['Used', '%d%%' | format(esi_limits.errors_pct), '']]) }}>
+  <div class="esi-row" {{ tc('ESI errors, last minute', [['Errors', esi_limits.errors_min, 'all routes, this server'], ['Used', '%d%%' | format(esi_limits.errors_pct), '']]) }}>
     <span class="lim-name"><i class="esi-chev"></i>Errors, last minute</span>
     {{ lim_bar(esi_limits.errors_pct) }}
     <span class="lim-num">{{ esi_limits.errors_min }} / 100</span>
@@ -128,7 +128,7 @@
     <form class="inline" method="post" action="/system/structures/all/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip">Try all</button></form>
   </div>
   <table class="ore-t sortable" id="struct-table" data-sort-key="sys-structures" data-page-size="10">
-    <thead><tr><th data-sort="num">Structure ID</th><th data-sort="text">Seen in</th><th data-sort="text">Turned away</th><th data-sort="text"><span data-tip-head="Asked again" data-tip-rows='{{ [["After", "12h · 1d · 2d · 4d", "then stopped"]] | tojson }}'>Status</span></th><th></th></tr></thead>
+    <thead><tr><th data-sort="num">Structure ID</th><th data-sort="text">Seen in</th><th data-sort="text">Turned away</th><th data-sort="text"><span>Status</span></th><th></th></tr></thead>
     <tbody>
     {% for u in unnamed %}
       <tr {% if u.kind == 'stopped' %}data-hide-default="1"{% endif %}><td class="mono" data-v="{{ u.id }}">{{ u.id }}</td>

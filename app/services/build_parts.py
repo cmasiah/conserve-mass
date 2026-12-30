@@ -23,19 +23,22 @@ def build_order(res: mfg.Result) -> list[list[dict]]:
     from an earlier one (so Safeguards come before what they go into). An item whose made
     inputs are already in stock waits for nothing: when some of an input is in stock and
     more is being made for the rest of the build, the stock goes to the items it covers in
-    full, the smallest first, and those start in stage 1."""
+    full, the smallest first, and those start in stage 1. An input that is still in a running
+    job is not there yet either: what takes it is never in stage 1 beside things that can
+    start, and says what it waits for ("waits")."""
     steps = {}
     for st in res.plan.steps:
         steps.setdefault(st.type_id, []).append(st)
     stage: dict[int, int] = {}
-    # what each item takes of things this build also makes, and the stock there is of those
+    running = {m: n for m, n in (res.plan.from_jobs or {}).items() if n > 0}
+    # what each item takes of things this build also makes or has in a job, and the stock there is of those
     takes = {t: {} for t in steps}
     for t, sts in steps.items():
         for st in sts:
             for m, q in st.materials.items():
-                if m in steps:
+                if m in steps or running.get(m):
                     takes[t][m] = takes[t].get(m, 0) + q
-    left = {m: n for m, n in (res.plan.from_stock or {}).items() if m in steps and n > 0}
+    left = {m: n for m, n in (res.plan.from_stock or {}).items() if n > 0 and (m in steps or running.get(m))}
     covered: dict[int, set[int]] = {t: set() for t in steps}       # the made inputs an item has in stock
     for t in sorted((t for t in steps if takes[t]), key=lambda t: (sum(takes[t].values()), res.names.get(t, ""))):
         if all(left.get(m, 0) >= q for m, q in takes[t].items()):
@@ -49,7 +52,7 @@ def build_order(res: mfg.Result) -> list[list[dict]]:
         if t in seen:
             return 1
         kids = set(takes[t]) - covered[t]
-        stage[t] = 1 + max((level(k, seen | {t}) for k in kids), default=0)
+        stage[t] = 1 + max((level(k, seen | {t}) if k in steps else 1 for k in kids), default=0)
         return stage[t]
 
     for t in steps:
@@ -61,10 +64,11 @@ def build_order(res: mfg.Result) -> list[list[dict]]:
             "type_id": t, "name": res.names.get(t, str(t)), "runs": sum(st.runs for st in sts),
             "jobs": sum(len(st.jobs) for st in sts), "where": sts[0].facility.name,
             "activity": sts[0].recipe.activity, "seconds": max(st.seconds for st in sts),
+            "waits": [(res.names.get(m, str(m)), running[m]) for m in needs if running.get(m)],
             "top": any(st.row is not None for st in sts), "needs": [res.names.get(m, str(m)) for m in needs]})
     for lst in out:
         lst.sort(key=lambda x: (x["activity"] != "reaction", x["name"]))
-    return out
+    return [lst for lst in out if lst]
 
 
 def job_spans(sp) -> dict[int, dict]:
