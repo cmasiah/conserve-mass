@@ -358,6 +358,55 @@ def test_buy_step_folds_to_one_line_when_nothing_is_left_to_buy(client, seeded, 
     assert '<i class="hv-pill hv-pill-ok">Nothing to buy</i>' in page and 'id="bw-hubs"' not in page and 'id="buy-table"' not in page
 
 
+def test_a_committed_builds_own_product_job_is_not_asked_for_again(client, seeded, monkeypatch):
+    """A build committed to make forty plates (the plates are on its build list). Once its job
+    for all forty is in, the steps no longer ask to build them: the job shows as running, the
+    wave is gone and nothing is bought for it. A job for part of them leaves the rest. Once
+    delivered they are done, not asked for again. A plan that is no build counts none of it."""
+    from app.models import IndustryJob
+    from app.services import mfg, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/planner/row/0", data={"csrf": csrf, "delete": "1"})
+    client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "40", "me": "0", "te": "0"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Plates"})
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        data.update(planner.holds(seeded, data))
+        return mfg.compute(seeded, data)
+    res = now()
+    assert next(st for st in res.plan.steps if st.type_id == PART).runs == 40 and not res.plan.row_started
+    buy0 = dict(res.plan.buy)
+    _job(seeded, 951, PART, 25)
+    planner.observe(seeded)
+    seeded.commit()
+    res = now()
+    assert res.plan.row_started == {PART: 25} and res.plan.from_jobs.get(PART) == 25
+    assert next(st for st in res.plan.steps if st.type_id == PART).runs == 15          # the fifteen not yet in
+    seeded.get(IndustryJob, 951).runs = 40
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    res = now()
+    assert res.plan.row_started == {PART: 40} and PART not in {st.type_id for st in res.plan.steps}
+    assert all(res.plan.buy.get(t, 0) <= n for t, n in buy0.items()) and sum(res.plan.buy.values()) < sum(buy0.values())
+    tile = next(t for t in _model(_steps(client, "plan"))["tiles"].values() if t["id"] == PART and t["kind"] == "final")
+    assert (tile["short"], tile["coming"]) == (0, 40)
+    assert "Capital Armor Plates" not in client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
+    # delivered and gone from the game's list: still the build's own, so still not asked for
+    seeded.delete(seeded.get(IndustryJob, 951))
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    res = now()
+    assert res.plan.row_started == {PART: 40} and not res.plan.from_jobs.get(PART) and PART not in {st.type_id for st in res.plan.steps}
+    # the same list as a plan (no build): nothing of that job is counted
+    data = {k: v for k, v in mfg.project_data(mfg.draft(seeded)).items() if k != "build_id"}
+    data.update(planner.holds(seeded, data))
+    assert not mfg.compute(seeded, data).plan.row_started
+
+
 def test_planner_pages_follow_the_ore_text_and_hover_rules():
     for name in PAGES:
         f = APP / "templates" / name

@@ -129,7 +129,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
 
     def tile(t: int, kind: str) -> dict:
         if kind == "final":
-            qty, have, share, ins = units[t], 0, {t: units[t]}, sorted(top[t])
+            qty, have, share, ins = units[t], 0, {t: units[t]}, sorted(top.get(t, []))
         else:
             qty = int(plan.demand.get(t, 0) if kind == "made" else plan.need.get(t, 0))
             have = min(qty, int(res.stock.get(t, 0)))
@@ -143,7 +143,9 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
                 "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
                 "more": int(res.before.more.get(t, 0)),      # made on top of what the build needs ("How many")
                 "spare": next((x for x in res.spare_sold or [] if x["type_id"] == t), None),   # ...and how those are sold
-                "short": left_after.get(t, 0) if kind != "final" else qty,
+                # a product: what its build's own jobs made or are making is no longer short
+                "short": left_after.get(t, 0) if kind != "final" else max(0, qty - int(res.plan.row_started.get(t, 0))),
+                "coming": int(res.plan.from_jobs.get(t, 0)) if kind == "final" and res.plan.row_started.get(t) else 0,
                 "pct": min(100, have * 100 // qty) if qty else 0, "share": share, "ins": ins,
                 "outs": outs.get(t, []) if kind != "final" else [],
                 "price": res.price.get(t, 0.0), "src": det.get("short") or ("Build" if kind != "buy" else "JBV"),
@@ -191,7 +193,7 @@ def says(t: dict) -> dict:
     covered = 0 if final else max(0, qty - short - coming - used)
     verb = "buy" if t["kind"] == "buy" else "react" if t.get("act") == "reaction" else "build"
     if not short:
-        state, whole = ("stock", "Done") if final else ("jobs", "Building") if coming else ("stock", "In stock")
+        state, whole = ("jobs", "Building") if coming else ("stock", "Done") if final else ("stock", "In stock")
         part = whole
     else:
         state = "buy" if verb == "buy" else "todo"
@@ -769,11 +771,26 @@ def holds(db: Session, data: dict | None = None) -> dict:
     build yet."""
     mine = own(db, data) if data is not None else None
     but = mine["id"] if mine else None
+    live = _in_the_making(db, mine) if mine else {}
     return {"_reserved": reserved(db, but=but), "_reserved_bp": copies_held(db, but=but), "_reserved_jobs": jobs_held(db, but=but),
-            "_own_units": _in_the_making(db, mine) if mine else {}}
+            "_own_units": live, "_own_rows": _own_rows(mine, live) if mine else {}}
 
 
-HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units")
+def _own_rows(b: dict, live: dict[int, int]) -> dict[int, list[int]]:
+    """A committed build's products its own jobs have made or are making: {item: [units in
+    all, of them still in a job]}. Those are not asked for again on its steps."""
+    tops = {int(r["type_id"]) for r in (b.get("list") or {}).get("rows", [])}
+    out: dict[int, list[int]] = {}
+    for _key, (t, runs) in b["seen"].items():
+        if int(t) in tops:
+            per = (b["steps"].get(str(t)) or {}).get("per_run", 1)
+            out.setdefault(int(t), [0, 0])[0] += int(runs) * per
+    for t, row in out.items():
+        row[1] = min(row[0], live.get(t, 0))
+    return out
+
+
+HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_own_units", "_own_rows")
 
 
 def _in_the_making(db: Session, b: dict) -> dict[int, int]:
