@@ -29,18 +29,6 @@
 .ore-hud .pi-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin-bottom: .6rem; }
 .ore-hud .pi-head img { border-radius: 2px; }
 .ore-hud .pi-head h2 { margin: 0; font-size: 1.25rem; }
-.ore-hud .pi-ready summary { display: flex; gap: .9rem; list-style: none; cursor: pointer; font-size: .82rem; color: var(--steel); }
-.ore-hud .pi-ready summary::-webkit-details-marker { display: none; }
-.ore-hud .pi-ready summary span::before { content: ""; }
-.ore-hud .pi-ready[open] summary { color: var(--bone); }
-.ore-hud .pi-skills { display: flex; flex-wrap: wrap; gap: 1.6rem; margin-top: .6rem; padding: .7rem .9rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
-.ore-hud .pi-ready { position: relative; }
-.ore-hud .pi-ready[open] { flex-basis: 100%; }
-.ore-hud .pp-skill { display: flex; justify-content: space-between; gap: 1.2rem; min-width: 12rem; font-size: .85rem; color: var(--steel); padding: .1rem 0; }
-.ore-hud .pp-pips { display: inline-flex; gap: 3px; align-items: center; }
-.ore-hud .pp-pips i { width: 11px; height: 5px; background: #20232a; border-radius: 1px; }
-.ore-hud .pp-pips i.on { background: var(--amber); }
-.ore-hud .pp-pips i.want { outline: 1px solid var(--bone); outline-offset: 1px; }
 .ore-hud .pi-t td, .ore-hud .pi-t th { vertical-align: top; }
 .ore-hud .pi-row td:first-child { box-shadow: inset 3px 0 0 var(--line); }
 .ore-hud .pi-row.st-stopped td:first-child { box-shadow: inset 3px 0 0 var(--red); }

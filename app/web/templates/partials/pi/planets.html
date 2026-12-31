@@ -1,0 +1,62 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/pi/bits.html" import planet, left, lasts, win %}
+<div class="ore-bar">
+  <nav class="ore-presets" aria-label="Show">
+    <button type="button" class="ore-preset small" data-tag="" aria-pressed="true">All</button>
+    <button type="button" class="ore-preset small" data-tag="attn" aria-pressed="false">Needs attention</button>
+    <button type="button" class="ore-preset small" data-tag="stopped" aria-pressed="false">Stopped</button>
+    <button type="button" class="ore-preset small" data-tag="soon" aria-pressed="false">Ending soon</button>
+  </nav>
+  <span class="ore-spacer"></span>
+  <nav class="ore-presets" aria-label="Group by">{% for k, label in groups %}
+    <a class="ore-preset small" data-live href="/industry/pi?view=planets&amp;group={{ k }}" aria-pressed="{{ 'true' if group == k else 'false' }}">{{ label }}</a>{% endfor %}</nav>
+</div>
+{% for p in packs %}
+<section class="ore-panel pi-char">
+  <div class="pi-head">{% if p.pilot %}<img src="/img/characters/{{ p.pilot.character_id }}/portrait?size=64" width="36" height="36" alt="">{% endif %}
+    <h2>{{ p.title }}</h2>
+    <span class="ore-sub">{{ p.colonies | length }} colon{{ 'ies' if p.colonies | length != 1 else 'y' }}{% if p.attention %} · <b class="warn">{{ p.attention }} need{{ 's' if p.attention == 1 }} you</b>{% endif %}</span>
+    <span class="ore-spacer"></span><span class="num {{ 'pos' if p.net > 0 else 'dim' }}">{{ p.net | isk }}</span></div>
+    <div class="pi-t-w"><table class="ore-t sortable pi-t" data-sort-key="pi-planets-{{ loop.index }}">
+      <thead><tr><th data-sort="num" data-default="asc">Planet</th><th data-sort="num">Raw</th><th class="num" data-sort="num" data-default="asc">Of need</th><th class="num" data-sort="num" data-default="asc">Lasts</th><th data-sort="text">Factories</th><th data-sort="num">Storage</th><th class="num" data-sort="num">ISK / day</th></tr></thead>
+      <tbody>{% for c in p.colonies %}
+        <tr class="pi-row is-pop st-{{ c.state }}" {{ win(c) }} data-tags="{{ c.state }}{{ ' attn' if c.attention }}">
+          <td data-v="{{ c.next_end.timestamp() if c.next_end else 9e12 }}"><span class="pi-planet">{{ planet(c.planet, c.planet_id) }}<span><b {{ tc(c.system ~ ' · ' ~ (c.planet | title), [['Planet', c.planet | title, ''], ['Runs for', lasts(c.runs) | trim if c.ahead else '—', ''], ['Command center', 'level ' ~ c.colony.upgrade_level, ''], ['Extractors', c.extractors | length, ''], ['Factories', c.factories | length, ''], ['Next stop', c.next_end.strftime('%Y-%m-%d %H:%M') if c.next_end else '—', (c.next_end | delta(now)) if c.next_end else ''], ['Export tax', '%g%%' | format(c.tax), ''], ['Tax from', c.tax_from, ''], ['Made', c.value.made | isk if c.value else '—', ''], ['Hours down', '%.0f' | format(c.value.down_h) if c.value else '—', ''], ['Last seen', c.colony.last_update.strftime('%Y-%m-%d %H:%M') if c.colony.last_update else '—', 'refreshes in game']]) }}>{{ c.system }}</b><small>{% if c.ahead %}{% if c.state == 'stopped' %}<b class="neg">stopped</b>{% else %}runs <b class="{{ 'warn' if c.runs is not none and c.runs <= 24 }}">{{ lasts(c.runs) }}</b>{% endif %}{% else %}{{ c.planet | title }} · CC {{ c.colony.upgrade_level }}{% endif %}</small>{% if c.colony.last_update %}<small class="pi-seen">{% if group != 'pilot' %}{{ c.pilot.name }}{% else %}seen {{ c.colony.last_update | delta(now) }}{% endif %}</small>{% endif %}</span></span></td>
+          <td data-v="{{ c.extractors | length }}">{% for x in c.lines %}{% set e = x.ext %}
+            <div class="pi-ex{{ ' st-' ~ e.state if e }}"><span class="pi-prod">{{ x.name }}</span>{% if e %}<span class="pi-m" {{ tc(e.product, [['Average', '{:,.0f}/h'.format(e.per_hour), ''], ['Whole program', '{:,.0f}'.format(e.total), ''], ['Heads', e.heads, ''], ['Ends', e.end.strftime('%Y-%m-%d %H:%M') if e.end else '—', '']]) }}>{{ '{:,.0f}'.format(e.per_hour) }}/h</span>
+              <span class="pi-bar"><i style="width: {{ e.pct }}%"></i></span><span class="pi-t">{{ left(e.end, now, e.state) }}</span>{% else %}<span class="pi-m">from stock</span>{% endif %}</div>
+            {% else %}<span class="dim">None</span>{% endfor %}</td>
+          <td class="num pi-need" data-v="{{ c.lines | selectattr('raw') | map(attribute='raw.pct') | min if c.lines | selectattr('raw') | list else 9999 }}">{% for x in c.lines %}{% set w = x.raw %}
+            <div>{% if w %}<b class="{{ 'dim' if not w.pull else 'neg' if w.pct < 90 else 'warn' if w.pct > 110 else 'pos' }}" {{ tc(w.name, [['Pulled', '{:,.0f}/h'.format(w.pull), ''], ['Needed', '{:,.0f}/h'.format(w.uses), ''], ['In stock', '≈ {:,.0f}'.format(w.stock), ''], ['Lasts', lasts(w.lasts) | trim, '']]) }}>{{ w.pct }}%</b>{% else %}—{% endif %}</div>{% endfor %}</td>
+          <td class="num pi-need" data-v="{{ c.raw_lasts }}">{% for x in c.lines %}{% set w = x.raw %}
+            <div class="{{ 'neg' if w and w.lasts is not none and w.lasts < 12 }}">{{ lasts(w.lasts) if w else '—' }}</div>{% endfor %}</td>
+          <td data-v="{{ c.factories | length }}">{% for g in c.fac_groups %}
+            <div class="pi-fac"><i class="dot {{ 'on' if g.running else ('off' if g.idle and c.silent else '') }}"></i><span class="{{ '' if g.name else 'dim' }}">{{ g.name or 'Name loading' }}</span>{% if g.n > 1 %}<b class="pi-n">×{{ g.n }}</b>{% endif %}{% if g.idle and not c.silent %}<small class="dim">{{ g.idle }} IDLE</small>{% endif %}</div>
+            {% else %}<span class="dim">—</span>{% endfor %}</td>
+          <td data-v="{{ (c.storage | map(attribute='pct') | max) if c.storage else 0 }}">{% for s in c.storage %}{% if s.kind != 'command' or s.used %}
+            <div class="pi-st" {{ tc(s.kind | title, s.rows, '') }}><span class="pi-k">{{ {'launchpad': 'Pad', 'spaceport': 'Pad', 'storage': 'Store', 'command': 'CC'}[s.kind] }}</span><span class="pi-bar {{ 'full' if s.pct >= 99 else ('mid' if s.pct >= 75) }}"><i style="width: {{ s.pct }}%"></i></span><span class="pi-t">{{ s.pct }}%</span></div>{% endif %}
+            {% else %}<span class="dim">—</span>{% endfor %}{% if c.full %}<div><i class="pill-s warn">FULL</i></div>{% elif c.loses %}<div><i class="pill-s warn">FULL &lt; 24H</i></div>{% endif %}</td>
+          {% set v = c.value %}{% set d = c.day %}<td class="num pi-val" data-v="{{ d.net if d else v.isk_h * 24 if v else 0 }}">{% if d %}{% set ns = namespace(rows=[]) %}
+            {% for t, n in d.units.items() %}{% set ns.rows = ns.rows + [[c.names.get(t, t), '{:,}'.format(n), '']] %}{% endfor %}
+            <b class="{{ 'pos' if d.net > 0 else 'neg' if d.net < 0 else 'dim' }}" {{ tc('Next 24 hours', ns.rows + [['At JBV', d.value | isk, ''], ['Export tax', '−' ~ (d.tax | isk), '']] + ([['Goods brought', '−' ~ (d.brought | isk), '']] if d.brought else []) + [['Net', d.net | isk, '']]) }}>{{ d.net | isk }}</b>{% if d.missing %}<small class="warn">no price</small>{% endif %}
+            {% endif %}{% if v %}{% if not d %}
+            <b class="{{ 'pos' if v.isk_h else 'dim' }}">{{ (v.isk_h * 24) | isk }}</b>{% endif %}
+            <small>made {{ v.made | isk }}</small>{% if v.hauled %}<small>hauled {{ v.hauled | isk }}</small>{% endif %}
+            {% if v.down_h >= 1 %}<small class="{{ 'neg' if c.state == 'stopped' else 'dim' }}" data-tip="Stopped, not by you">{{ '%.0f' | format(v.down_h) }}h down since {{ v.since.strftime('%b %-d') }}</small>{% endif %}{% if v.full_h >= 1 %}<small class="warn">{{ '%.0f' | format(v.full_h) }}h full</small>{% endif %}
+            {% elif not d %}<span class="dim">tracking from next sync</span>{% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+</section>
+{% else %}<div class="ore-panel"><span class="ore-empty">{{ 'No colonies' if scopes.have else 'Log in again with the planets scope' }}</span></div>{% endfor %}
+{% if everyone %}
+<details class="ore-panel pi-none" data-keep="pi-skills">
+  <summary>Pilot skills <span class="ore-tag">{{ everyone | length }}</span></summary>
+  <table class="ore-t sortable" data-sort-key="pi-skills">
+    <thead><tr><th data-sort="text">Pilot</th><th class="num" data-sort="num">Colonies</th><th class="num" data-sort="num" data-default="desc">PI</th><th class="num" data-sort="num">Deluge</th><th data-sort="num">Flies it</th></tr></thead>
+    <tbody>{% for r in everyone %}<tr><td data-v="{{ r.character.name }}"><span class="pi-who"><img src="/img/characters/{{ r.character.character_id }}/portrait?size=64" width="26" height="26" alt="" loading="lazy">{{ r.character.name }}</span></td>
+      <td class="num" data-v="{{ r.colonies | length }}">{{ r.colonies | length }} of {{ r.ready.planets }}</td>
+      {% for t in (r.ready, r.deluge) %}{% set ns = namespace(rows=[]) %}{% for x in t.skills %}{% set ns.rows = ns.rows + [[x.short, x.level ~ ' of ' ~ x.target, '']] %}{% endfor %}
+      <td class="num {{ 'pos' if t.pct == 100 else 'dim' }}" data-v="{{ t.pct }}" {{ tc(r.character.name, ns.rows) }}>{{ t.pct }}%</td>{% endfor %}
+      <td data-v="{{ 1 if r.deluge.can_fly else 0 }}" class="{{ 'pos' if r.deluge.can_fly else 'dim' }}">{{ 'Yes' if r.deluge.can_fly else 'No' }}</td></tr>{% endfor %}</tbody>
+  </table>
+</details>{% endif %}

@@ -261,9 +261,12 @@ def _bar(value: float, cap: float) -> int:
     return max(0, min(100, round(value / cap * 100))) if cap else 0
 
 
-def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
+def colonies(db: Session, now: datetime, only: tuple[int, int] | None = None) -> dict[int, list[dict]]:
     """{character_id: [colony view]}, each colony with its extractors, factories and storage."""
-    rows = list(db.scalars(select(PiColony)))
+    q = select(PiColony)
+    if only:
+        q = q.where(PiColony.character_id == only[0], PiColony.planet_id == only[1])
+    rows = list(db.scalars(q))
     if not rows:
         return {}
     pins_by = {c: json.loads(c.pins or "[]") for c in rows}
@@ -282,7 +285,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
     goods = {t for f in ahead.values() if f for t in (*f["made"], *f["need"])}
     from app.services import prices
     price, tiers = (prices.jita_buy(db, goods), tiers_of(db, goods)) if goods else ({}, {})
-    names.update({t: n for t, n in type_names(db, goods - set(names)).items()} if goods - set(names) else {})
+    names.update({t: n for t, n in db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(goods - set(names))))})
     known.update({t: str(names[t]) for t in goods if t in names})
     tax = _json_setting(db, TAX_KEY)
     numbers = dict(db.execute(select(SdePlanet.planet_id, SdePlanet.number).where(SdePlanet.planet_id.in_({c.planet_id for c in rows}))).tuples().all())
@@ -300,7 +303,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             by_name = {r["name"]: r for r in raw}
             raw = [{"name": n, "pull": by_name.get(n, {}).get("pull", 0), "uses": need, "stock": fc["stock"][t][k],
                     "lasts": max(0, fc["short"][t] - k) if t in fc["short"] else None, "live": by_name.get(n, {}).get("live", False),
-                    "pct": round(by_name.get(n, {}).get("pull", 0) * 100 / need)}
+                    "brought": tiers.get(t, 0) > 0, "pct": round(by_name.get(n, {}).get("pull", 0) * 100 / need)}
                    for t, need in fc["need"].items() if tiers.get(t, 0) == 0 or t in fc["brought"] for n in (known.get(t, str(t)),)]
         for p in pins_by[c]:
             kind = pin_kind(names.get(p.get("type_id"), ""), p)
@@ -369,7 +372,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             "tax_isk": {t: BASE_COST[tiers.get(t, 0)] * rate / 100 for t in fc["made"]} if fc else {},
             # hours until it costs you: when it stops making anything, or (not played forward) its program ends
             "due": (runs if runs is not None else 9999) if fc else (first["end"] - now).total_seconds() / 3600 if first else 9999,
-            "runs": runs, "ahead": fc is not None, "loses": bool(fc and fc["full"] is not None and fc["full"] <= k + 24),
+            "runs": runs, "ahead": fc is not None, "fc": fc, "k": k, "pins": pins_by[c], "price": price, "tiers": tiers, "loses": bool(fc and fc["full"] is not None and fc["full"] <= k + 24),
             "planet": c.planet_type if c.planet_type in PLANET_TYPES else "barren",
             "planet_id": PLANET_TYPE_ID.get(c.planet_type, 2016),
             "extractors": ext, "factories": fac, "fac_groups": sorted(groups.values(), key=lambda g: (g["name"] == "", g["name"])),
@@ -851,6 +854,7 @@ def ledger(db: Session, now: datetime | None = None, character_id: int | None = 
     lines += list(_pending(db).items())
     planets: dict[tuple, dict] = {}
     months: dict[str, dict] = {}
+    days: dict[str, dict] = {}
     for (cid, pid, day), v in lines:
         if character_id and cid != character_id:
             continue
@@ -858,9 +862,11 @@ def ledger(db: Session, now: datetime | None = None, character_id: int | None = 
         p = planets.setdefault((cid, pid), {"made": 0.0, "hauled": 0.0, "down_h": 0.0, "full_h": 0.0, "isk_h": 0.0,
                                             "since": at, "tier": 0, "full": False, "made_units": {}})
         m = months.setdefault(day[:7], {"made": 0.0, "hauled": 0.0, "down_h": 0.0, "full_h": 0.0})
+        one = days.setdefault(day, {"made": 0.0, "hauled": 0.0, "down_h": 0.0, "full_h": 0.0})
         for k in ("made", "hauled", "down_h", "full_h"):
             p[k] += v[k]
             m[k] += v[k]
+            one[k] += v[k]
         for t, n in v["units"].items():
             p["made_units"][t] = p["made_units"].get(t, 0) + n
         p["since"] = min(p["since"], at)
@@ -870,7 +876,7 @@ def ledger(db: Session, now: datetime | None = None, character_id: int | None = 
             snap = json.loads(s.data or "{}")
             p.update(isk_h=_rate(snap, now), tier=_finished(snap)[1], full=bool(snap.get("full")))
     here = set(db.execute(select(PiColony.character_id, PiColony.planet_id)).tuples())      # a colony given up earns nothing now
-    return {"planets": planets, "months": dict(sorted(months.items(), reverse=True)),
+    return {"planets": planets, "days": days, "months": dict(sorted(months.items(), reverse=True)),
             "isk_h": sum(p["isk_h"] for k, p in planets.items() if k in here),
             "this_month": months.get(now.strftime("%Y-%m"), {}).get("made", 0.0),
             "since": min((p["since"] for p in planets.values()), default=None)}

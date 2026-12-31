@@ -1,0 +1,9 @@
+{# Shared by the Planets views. #}
+{% macro planet(kind, tid, px=34) -%}
+  <span class="pl-wrap"><svg class="pl pl-{{ kind }}" viewBox="0 0 24 24" width="{{ px }}" height="{{ px }}" aria-hidden="true"><circle cx="12" cy="12" r="9.5" class="b"/><path d="M5 9c4 2 10 2 14 0M4.6 14c5 2.4 10 2.4 14.8 0" class="band"/><path d="M7 6.5a8 8 0 0 1 6-2" class="hi"/></svg><img src="/img/types/{{ tid }}/icon?size=64" width="{{ px }}" height="{{ px }}" alt="" loading="lazy" data-img-broken="remove"></span>
+{%- endmacro %}
+{% macro left(end, now, state) -%}
+  {%- if state == 'stopped' %}STOPPED{% elif state == 'off' %}OFF{% elif end %}{{ end | delta(now) }}{% else %}—{% endif -%}
+{%- endmacro %}
+{% macro lasts(h) -%}{% if h is none %}14d+{% elif h < 1 %}now{% elif h < 24 %}{{ h }}h{% else %}{{ h // 24 }}d {{ h % 24 }}h{% endif %}{%- endmacro %}
+{% macro win(c) -%}data-pop="/industry/pi/planet/{{ c.colony.character_id }}/{{ c.colony.planet_id }}/window"{%- endmacro %}

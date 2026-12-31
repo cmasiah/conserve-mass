@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -115,49 +115,89 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
     return out
 
 
-@router.get("/pi")
-def pi_page(request: Request, background: BackgroundTasks, sort: str = "soon", db: Session = Depends(get_db, scope="function")):
-    now = utcnow()
-    chars = list(db.scalars(select(Character).order_by(Character.name)))
+VIEWS = (("today", "Today"), ("planets", "Planets"), ("run", "Reset run"), ("history", "History"))
+GROUPS = (("pilot", "Pilot"), ("system", "System"), ("product", "Product"))
+
+
+def _pilots(db: Session, by_char: dict[int, list[dict]]) -> list[dict]:
+    """Every pilot with colonies or planet skills: what they run and how ready they are."""
     names = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.name.in_(ALL_SKILLS)))}
     for t in db.scalars(select(SdeType).where(SdeType.name.in_(ALL_SKILLS))):
         names.setdefault(t.type_id, t.name)
-    by_name = {v: k for k, v in names.items()}
     levels: dict[int, dict[str, int]] = defaultdict(dict)
-    if by_name:
-        for s in db.scalars(select(CharacterSkill).where(CharacterSkill.skill_id.in_(list(by_name.values())))):
+    if names:
+        for s in db.scalars(select(CharacterSkill).where(CharacterSkill.skill_id.in_(list(names)))):
             levels[s.character_id][names[s.skill_id]] = s.active_level or 0
-    from app.services import pi
-    if pi.missing_schematics(db):
-        background.add_task(pi.resolve_schematics_bg)       # names show on the next visit
-    by_char = pi.colonies(db, now)
-    led = pi.ledger(db, now)
-    for lst in by_char.values():
-        for c in lst:
-            c["value"] = led["planets"].get((c["colony"].character_id, c["colony"].planet_id))
     rows = []
-    for ch in chars:
+    for ch in db.scalars(select(Character).order_by(Character.name)):
         cols = by_char.get(ch.character_id, [])
         if not cols and not levels.get(ch.character_id):
             continue
         lv = levels.get(ch.character_id, {})
-        rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge_readiness(lv), "colonies": cols,
-                     "due": min((x["due"] for x in cols), default=9999),
-                     "attention": sum(1 for x in cols if x["attention"])})
-    if sort == "deluge":
-        rows.sort(key=lambda r: (-r["deluge"]["pct"], -r["ready"]["pct"], r["character"].name))
-    elif sort == "pi":
-        rows.sort(key=lambda r: (-r["ready"]["pct"], -r["deluge"]["pct"], r["character"].name))
-    else:
-        sort = "soon"
-        rows.sort(key=lambda r: (r["due"], r["character"].name))
-    from app.services import sync_info
-    # Pilots with no colonies are only there for their skills: folded away under the others.
-    without = [r for r in rows if not r["colonies"]]
-    rows = [r for r in rows if r["colonies"]]
-    cols = [c for r in rows for c in r["colonies"]]
+        deluge = deluge_readiness(lv)
+        rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge, "colonies": cols,
+                     "hauler": lv.get("Upwell Hauler", 0) if deluge["can_fly"] else 0,
+                     "due": min((x["due"] for x in cols), default=9999), "attention": sum(1 for x in cols if x["attention"])})
+    rows.sort(key=lambda r: (r["due"], r["character"].name))
+    return rows
+
+
+@router.get("/pi")
+def pi_page(request: Request, background: BackgroundTasks, view: str = "today", group: str = "pilot", days: int = 0,
+            db: Session = Depends(get_db, scope="function")):
+    from app.services import pi, pi_page as pp, sync_info
+    now = utcnow()
+    view = view if view in dict(VIEWS) else "today"
+    group = group if group in dict(GROUPS) else "pilot"
+    asked = days
+    if days not in pp.PROGRAMS:                             # the length you picked last, in this browser
+        kept = request.cookies.get("pi_days", "")
+        days = int(kept) if kept.isdigit() and int(kept) in pp.PROGRAMS else 4
+    if pi.missing_schematics(db):
+        background.add_task(pi.resolve_schematics_bg)       # names show on the next visit
+    by_char = pi.colonies(db, now)
+    led = pi.ledger(db, now)
+    everyone = _pilots(db, by_char)
+    rows = [r for r in everyone if r["colonies"]]
+    cols = []
+    for r in rows:
+        for c in r["colonies"]:
+            c["value"] = led["planets"].get((c["colony"].character_id, c["colony"].planet_id))
+            c["pilot"] = r["character"]
+            cols.append(c)
+    made = {t for c in cols if c["fc"] for t in c["fc"]["made"]} | {i["type_id"] for c in cols if not c["fc"] for p in c["pins"] for i in p.get("contents") or []}
+    vol = pp.volumes(db, made)
+    for c in cols:
+        c["lane"] = pp.lane(c, vol, now)
+        c["take"] = pp.goods(c, vol)
     # ISK a day after tax; a planet that can't be played forward counts what it makes now, before tax.
-    day = sum(c["day"]["net"] if c["day"] else (c["value"] or {}).get("isk_h", 0) * 24 for c in cols)
+    ctx = {"day": sum(c["day"]["net"] if c["day"] else (c["value"] or {}).get("isk_h", 0) * 24 for c in cols),
+           "pad": {"isk": sum(g["isk"] for c in cols for g in c["take"]), "m3": sum(g["m3"] for c in cols for g in c["take"])},
+           "first": min((c["due"] for c in cols), default=None), "ahead": sum(1 for c in cols if c["ahead"])}
+    if view == "today":
+        todo = [n for c in cols if (n := pp.needs(c, c["lane"]["best"], days))]
+        ctx["todo"] = sorted(todo, key=lambda n: (bool(n.get("later")), n["h"], -n["loss"]))
+        ctx["ticks"] = [(h, now + timedelta(hours=h)) for h in range(0, pp.SPAN + 1, 24)]
+        ctx["lanes"] = [{k: c["lane"][k] for k in ("isk", "m3", "best", "stop", "ends")} for c in cols]
+        ctx["seg"] = pp.SEG
+    elif view == "planets":
+        packs: dict[str, dict] = {}
+        for c in cols:
+            title = (c["pilot"].name if group == "pilot" else c["system_name"] if group == "system" else
+                     ", ".join(sorted(c["names"].get(t, "") for t in c["fc"]["made"])) if c["fc"] and c["fc"]["made"] else "Other")
+            p = packs.setdefault(title, {"title": title, "pilot": c["pilot"] if group == "pilot" else None, "colonies": []})
+            p["colonies"].append(c)
+        for p in packs.values():
+            p["colonies"].sort(key=lambda c: c["due"])
+            p["net"] = sum(c["day"]["net"] if c["day"] else 0 for c in p["colonies"])
+            p["attention"] = sum(1 for c in p["colonies"] if c["attention"])
+        ctx.update(packs=sorted(packs.values(), key=lambda p: p["colonies"][0]["due"]), group=group, groups=GROUPS, everyone=everyone)
+    elif view == "run":
+        from app.services import planner
+        held = planner.reserved(db) if cols else {}
+        ctx.update(runs=pp.runs(rows, vol, days, pp.destinations(db), held), programs=pp.PROGRAMS)
+    else:
+        ctx["hist"] = pp.history(db, led, now)
     taxes: dict[int, dict] = {}
     typed = pi._json_setting(db, pi.TAX_KEY).get("set") or {}
     for c in cols:
@@ -166,9 +206,39 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "soon", d
         t["n"] += 1
         t["rates"].add(c["tax"])
         t["from"].add(c["tax_from"])
-    return render(request, "pi.html", rows=rows, without=without, day=day, ahead=sum(1 for c in cols if c["ahead"]), check=pi.accuracy(db),
-                  taxes=sorted(taxes.values(), key=lambda t: t["name"]), now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
-                  sync_feeds=sync_info.feeds(db, "industry"))
+    res = render(request, "pi.html", view=view, views=VIEWS, days=days, rows=rows, check=pi.accuracy(db), pilots=len(everyone),
+                 taxes=sorted(taxes.values(), key=lambda t: t["name"]), now=now, scopes=scope_status(db), tot=pi.totals(by_char), led=led,
+                 sync_feeds=sync_info.feeds(db, "industry"), **ctx)
+    if asked in pp.PROGRAMS:
+        res.set_cookie("pi_days", str(asked), max_age=365 * 86400, httponly=True, samesite="lax")
+    return res
+
+
+@router.get("/pi/planet/{character_id}/{planet_id}/window")
+def pi_planet(request: Request, character_id: int, planet_id: int, db: Session = Depends(get_db, scope="function")):
+    """One planet close up, for the pop-up."""
+    from app.services import pi, pi_page as pp
+    now = utcnow()
+    c = next((x for x in pi.colonies(db, now, only=(character_id, planet_id)).get(character_id, [])), None)
+    if c is None:
+        raise HTTPException(404)
+    kept = request.cookies.get("pi_days", "")
+    days = int(kept) if kept.isdigit() and int(kept) in pp.PROGRAMS else 4
+    pilot = db.get(Character, character_id)
+    return render(request, "partials/pi/planet.html", c=c, up=pp.close_up(db, c, now), raws=pp.advice(c, days), bring=pp.bring(c, days), days=days,
+                  pilot=pilot.name if pilot else "", now=now)
+
+
+@router.post("/pi/dest")
+async def pi_dest(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Where a product goes when you haul it home: the sale hangar or the stockpile."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    from app.services import pi_page as pp
+    if str(form.get("type_id", "")).isdigit():
+        pp.set_destination(db, int(str(form["type_id"])), str(form.get("to", "")))
+        db.commit()
+    return RedirectResponse("/industry/pi?view=run", status_code=303)
 
 
 @router.post("/pi/tax")

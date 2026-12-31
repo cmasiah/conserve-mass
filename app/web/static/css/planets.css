@@ -1,0 +1,45 @@
+/* Planets page: timeline, reset run, one planet close up, history. The table itself is in ore-industry.css. */
+.ore-hud .pt-tabs { margin: 0; gap: .35rem; flex-wrap: nowrap; } .ore-hud .pt-tabs a { white-space: nowrap; }
+.ore-hud .ore-head .ore-r { display: inline-flex; align-items: center; gap: .6rem; }
+.ore-hud .pt-lab { font: 600 .9rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); align-self: center; }
+.ore-hud .sg-e { background: var(--green); } .ore-hud .sg-s { background: #3b82f6; } .ore-hud .sg-f { background: #a78bfa; } .ore-hud .sg-x { background: var(--red); }
+.ore-hud .pt-key { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .84rem; color: var(--steel); }
+.ore-hud .pt-key i { display: inline-block; width: 14px; height: 8px; margin-right: .4rem; }
+.ore-hud .pt-lanes { position: relative; }
+.ore-hud .pt-lane { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: .8rem; align-items: center; padding: .4rem 0; border-top: 1px solid var(--line); }
+.ore-hud .pt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92rem; }
+.ore-hud .pt-bars { display: grid; gap: 3px; }
+.ore-hud .pt-bar { position: relative; display: block; width: 100%; height: 10px; min-height: 0; padding: 0; border: 0; border-radius: 0; background: #20232a; cursor: pointer; }
+.ore-hud .pt-bar:hover, .ore-hud .pt-bar:focus-visible { outline: 1px solid var(--amber); outline-offset: 1px; }
+.ore-hud .pt-bar i { position: absolute; top: 0; bottom: 0; }
+.ore-hud .pt-cur { position: absolute; z-index: 1; top: 0; bottom: 0; width: 2px; background: var(--amber); pointer-events: none; left: calc(10.3rem + (100% - 10.3rem) * var(--at, .25)); }
+.ore-hud .pt-axis { padding: .2rem 0 0; font-size: .8rem; color: var(--steel); } .ore-hud .pt-axis div { display: flex; justify-content: space-between; }
+.ore-hud .pt-slide { border: 0; padding: .1rem 0; } .ore-hud .pt-slide label { font: 600 1rem "Rajdhani", sans-serif; color: var(--amber); }
+.ore-hud .pt-slide input { width: 100%; margin: 0; padding: 0; height: 28px; accent-color: var(--amber); background: none; border: 0; }
+.ore-hud .pt-sum { display: flex; flex-wrap: wrap; gap: .3rem 1.7rem; margin-top: .4rem; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--steel); }
+.ore-hud .pt-sum b { font: 700 .95rem "JetBrains Mono", ui-monospace, monospace; color: var(--bone); }
+.ore-hud .pt-sum .neg { color: var(--red); } .ore-hud .pt-sum .pos { color: var(--green); } .ore-hud .pt-sum .warn { color: var(--amber); }
+.ore-hud .pt-two { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
+.ore-hud .pi-who { display: inline-flex; align-items: center; gap: .55rem; } .ore-hud .pi-who img { border-radius: 50%; }
+.ore-hud .pi-who .pl-wrap, .ore-hud .pi-who .pl-wrap img, .ore-hud .pi-who .pl-wrap svg { width: 26px; height: 26px; }
+.ore-hud tr.is-pop, .ore-hud td.is-pop { cursor: pointer; }
+.ore-hud .pill-s.neg { border-color: var(--red); color: var(--red); } .ore-hud .pill-s.warn { color: var(--amber); }
+.ore-hud .pt-prog { width: 7rem; } .ore-hud .pt-facts { display: flex; flex-wrap: wrap; gap: .2rem 1.1rem; font-size: .9rem; color: var(--steel); }
+.ore-hud .pt-facts b { font-family: "JetBrains Mono", ui-monospace, monospace; color: var(--bone); } .ore-hud .pt-facts .pos { color: var(--green); } .ore-hud .pt-facts .neg { color: var(--red); } .ore-hud .pt-facts .warn { color: var(--amber); }
+.ore-hud .pt-run-t td { padding-top: .3rem; padding-bottom: .3rem; vertical-align: middle; white-space: nowrap; } .ore-hud .pt-run-t tr:not(.is-first) td { border-top: 0; }
+.ore-hud .pt-run-t tr.is-first td { border-top: 1px solid var(--line); } .ore-hud .pt-run-t td { border-bottom: 0; }
+.ore-hud .pt-run-t tr.is-done td { opacity: .4; } .ore-hud .pt-tick { width: 19px; height: 19px; accent-color: var(--amber); cursor: pointer; }
+.ore-hud .pt-take { display: flex; align-items: center; gap: .5rem; } .ore-hud .pt-to { background: none; cursor: pointer; } .ore-hud .pt-to.is-sell { color: var(--amber); border-color: var(--amber); } .ore-hud .pt-to.is-stock { color: #7fb0ff; border-color: #3b82f6; }
+.ore-hud .pt-days { display: flex; align-items: flex-end; gap: 4px; height: 170px; border-bottom: 1px solid var(--line); } .ore-hud .pt-days span { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.ore-hud .pt-days i { display: block; width: 100%; min-height: 1px; background: var(--green); } .ore-hud .pt-days span:hover i { background: var(--amber); }
+.ore-hud .pt-days-x { display: flex; justify-content: space-between; font-size: .8rem; color: var(--steel); margin-top: .3rem; }
+.ore-hud .pt-line { margin: .7rem 0; color: var(--steel); } .ore-hud .pt-line b { color: var(--bone); } .ore-hud .pt-line .pos { color: var(--green); } .ore-hud .pt-line .neg { color: var(--red); }
+.ore-hud .pt-chain { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 1.2rem; align-items: center; } .ore-hud .pt-chain > div { display: grid; gap: .5rem; }
+.ore-hud .pt-box { padding: .45rem .6rem; border: 1px solid var(--line); background: var(--canvas); font-size: .88rem; } .ore-hud .pt-box > * { display: block; } .ore-hud .pt-box small { color: var(--steel); }
+.ore-hud .pt-box.is-short { border-color: var(--red); } .ore-hud .pt-box.is-short small { color: var(--red); }
+.ore-hud .pt-curve { display: block; width: 100%; height: auto; margin: .3rem 0; } .ore-hud .pt-curve polyline { fill: none; stroke-width: 2; } .ore-hud .pt-curve .is-off { opacity: .35; }
+.ore-hud polyline.cv-0 { stroke: var(--green); } .ore-hud polyline.cv-1 { stroke: #3b82f6; } .ore-hud i.cv-0 { background: var(--green); } .ore-hud i.cv-1 { background: #3b82f6; } .ore-hud .cv-now { stroke: var(--amber); stroke-dasharray: 3 3; }
+.ore-hud .pt-win .ore-pop-sec { margin: 1rem 0 .3rem; }
+@media (max-width: 1100px) { .ore-hud .pt-two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .ore-hud .pt-lane { grid-template-columns: 5rem minmax(0, 1fr); } .ore-hud .pt-cur { left: calc(5.8rem + (100% - 5.8rem) * var(--at, .25)); } }
+.ore-hud .pt-nw { white-space: nowrap; }

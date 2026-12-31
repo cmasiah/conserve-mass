@@ -35,7 +35,7 @@ def test_planets_show_what_each_colony_is_doing(client, db):
             db.add(CharacterSkill(character_id=c, skill_id=2400 + i, trained_level=l, active_level=l))
     db.commit()
     from app.services.pi import program
-    html = client.get("/industry/pi").text
+    html = client.get("/industry/pi?view=planets").text
     assert "STOPPED" in html and "IDLE" in html and "Rocket Fuel" in html and "100%" in html          # a stopped extractor, an idle factory, a full storage
     assert ">{:,.0f}/h<".format(sum(program(5000, 1800, 96)) / 48) in html and 'data-tags="stopped attn"' in html and 'data-tags="ok"' in html and "pl-lava" in html
     body = html[html.index('id="live"'):html.index("</main>")] if "</main>" in html else html[html.index('id="live"'):]
@@ -296,7 +296,7 @@ def test_a_colony_is_played_once_and_the_page_only_looks_up_the_hour(client, db)
     assert c["day"]["net"] == n * 11_000 - n * 360 and not c["day"]["missing"]             # 5% of 7,200 is 360 a unit
     later = pi.colonies(db, now + timedelta(hours=30))[PILOT][0]
     assert later["state"] == "stopped" and later["attention"] and later["runs"] == 0
-    page = client.get("/industry/pi").text
+    page = client.get("/industry/pi?view=planets").text
     assert "ISK / day, after tax" in page and "QZ-09 IV" in page and "Forecast unchecked" in page
     # your own rate for the system goes before the wallet's; an empty field takes it back
     from tests.test_manufacturing import _csrf
@@ -433,3 +433,82 @@ def test_planet_recipes_and_sizes_come_from_ccps_data(db, monkeypatch):
     assert pi._json_setting(db, sde.PI_KEY)["pins"]["2544"] == ["launchpad", 10000.0]
     p = db.get(SdePlanet, 40_000_001)
     assert (p.number, p.radius) == (7, 5_060_000.0) and pi.roman(7) == "VII"
+
+
+# ------------------------------------------------------------------ the views
+
+def test_the_views_show_the_days_ahead_what_to_do_and_the_history(client, db):
+    from app.services import pi
+    now = utcnow().replace(microsecond=0)
+    _playable(db)
+    for i, n in enumerate(("Aldois", "Nyxx")):
+        _add_char(db, PILOT + i, n, ALL_SCOPES + MORE)
+    _colony(db, now - timedelta(hours=46), coolant=100, who=PILOT)            # stops within hours
+    _colony(db, now, raw=1_000_000, planet=10, who=PILOT + 1)                 # three and a half days of raw
+    pi.forecast_all(db)
+    pi.record_samples(db, now)
+    db.commit()
+    today = client.get("/industry/pi").text
+    assert "Next four days" in today and "Needs you" in today and today.count('class="pt-bar"') == 2
+    todo = today[today.index('id="pi-todo"'):today.index("Ready to haul")]
+    assert "QZ-09 IV" in todo and "Restart Aqueous Liquids + Ionic Solutions" in todo and "Nyxx" not in todo      # the other one can wait
+    assert "sg-x" in today and "sg-s" in today
+    history = client.get("/industry/pi?view=history").text
+    assert "Made per day" in history and history.count("<i style=\"height:") == 30 and "Customs tax" in history
+    for group in ("pilot", "system", "product"):
+        assert "QZ-09" in client.get(f"/industry/pi?view=planets&group={group}").text
+    assert "Pilot skills" not in today and client.get("/industry/pi?view=nonsense").status_code == 200
+    win = client.get(f"/industry/pi/planet/{PILOT}/9/window").text
+    assert "Water" in win and "Coolant" in win and "Reset for 4 days" in win and "Export tax 5%" in win
+    assert client.get(f"/industry/pi/planet/{PILOT}/999/window").status_code == 404
+
+
+def test_the_aim_for_a_raw_uses_up_the_stock_and_no_more(db):
+    """12,000 an hour are used. With nothing in store and four days to go the aim is just that;
+    two days in store halve it; four days or more in store: leave it off."""
+    from app.services import pi, pi_page
+    now = utcnow()
+    _playable(db)
+
+    def raw(stock):
+        c = {"pins": [_ecu(now, 1, 100, 0, 70)], "names": {100: "Aqueous Liquids"},
+             "raws": [{"name": "Aqueous Liquids", "uses": 12_000, "stock": stock, "pull": 0, "lasts": None, "brought": False}]}
+        return pi_page.advice(c, 4)[0]
+    assert (raw(0)["do"], raw(0)["aim"], raw(0)["fit"]) == ("Restart", 12_000, "ok")           # base 7,000 over four days: 11,870
+    assert raw(576_000)["aim"] == 6_000 and raw(576_000)["fit"] == "over"
+    assert raw(1_152_000)["do"] == "Leave off"
+    week = pi_page.advice({"pins": [_ecu(now, 1, 100, 0, 70)], "names": {100: "Aqueous Liquids"},
+                           "raws": [{"name": "Aqueous Liquids", "uses": 12_000, "stock": 0}]}, 7)[0]
+    assert week["fit"] == "under" and 8_400 < week["gives"] < 8_900
+    assert [pi_page.cycle_for(h) for h in (24, 48, 70, 96, 168, 336)] == [900, 1800, 3600, 3600, 7200, 14_400]
+    assert pi.program(7000, 3600, 96)
+
+
+def test_a_reset_run_is_one_list_a_pilot_with_their_own_deluge(client, db, monkeypatch):
+    """Each pilot flies their own planets' goods home. What a committed build still needs goes
+    to the stockpile, the rest is for sale, and a click changes either for good."""
+    from app.services import pi, planner
+    from tests.test_manufacturing import _csrf
+    now = utcnow().replace(microsecond=0)
+    _playable(db)
+    for i, n in enumerate(("Aldois", "Nyxx")):
+        _add_char(db, PILOT + i, n, ALL_SCOPES + MORE)
+    for i, n in enumerate(("Upwell Hauler", "Transport Ships", "Spaceship Command", "Industry")):
+        db.add(EntityName(entity_id=2500 + i, name=n, category="inventory_type"))
+        db.add(CharacterSkill(character_id=PILOT, skill_id=2500 + i, trained_level=5, active_level=5))
+    _colony(db, now - timedelta(minutes=5), coolant=1000, who=PILOT)
+    _colony(db, now - timedelta(minutes=5), coolant=400, planet=10, who=PILOT + 1)
+    pi.forecast_all(db)
+    db.commit()
+    page = client.get("/industry/pi?view=run").text
+    first, second = page.split('class="ore-panel pi-char pt-run"')[1:]
+    assert "Coolant\t1000" in first and "45,000" in first
+    assert "Coolant\t400" in second and "no Deluge" in second
+    assert "For sale" in first and "Copy stockpile" not in page and "Leave off" not in first
+    monkeypatch.setattr(planner, "reserved", lambda _db, *_a, **_k: {300: 50})
+    assert "Copy stockpile" in client.get("/industry/pi?view=run").text
+    client.post("/industry/pi/dest", data={"csrf": _csrf(client), "type_id": "300", "to": "sell"})
+    assert "Copy stockpile" not in client.get("/industry/pi?view=run").text
+    # the visit length you picked is kept
+    client.get("/industry/pi?view=run&days=3")
+    assert 'days=3" aria-pressed="true"' in client.get("/industry/pi?view=run").text
