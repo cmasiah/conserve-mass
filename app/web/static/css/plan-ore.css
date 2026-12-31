@@ -105,6 +105,12 @@
 /* how far it is covered: stock, then what running jobs will add */
 .ore-hud .pn-m { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; background: #20232a; }
 .ore-hud .pn-m i { display: block; height: 100%; }
+/* jobs in the slots: their part of the bar is a dim track that fills as they run */
+.ore-hud .pn-m.is-run { height: 5px; }
+.ore-hud .pn-m.is-run .m-jobs { background: rgba(96, 165, 250, .28); }
+.ore-hud .pn-m.is-run .m-jobs b { display: block; height: 100%; background: #60a5fa; }
+.ore-hud .pn-m.is-run .m-jobs.is-part { background: rgba(245, 158, 11, .25); }
+.ore-hud .pn-m.is-run .m-jobs.is-part b { background: var(--amber); }
 /* set by you */
 .ore-hud .pn-tile.is-set::after { content: ""; position: absolute; top: .4rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .pn-dots { position: absolute; right: 0; bottom: 3px; width: 1.5rem; height: 1.6rem; padding: 0; border: 0 !important; border-radius: 0 !important; background: none !important;

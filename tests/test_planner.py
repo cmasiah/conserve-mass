@@ -2107,3 +2107,27 @@ def test_a_part_says_what_is_still_to_start_under_it():
              "stocked": t(ins=["gel"]), "gel": t(short=2, act="reaction", ins=["fuel", "fibre"]), "fibre": t(coming=9, act="reaction", ins=["hidden"]),
              "fuel": t(short=1), "done": t(ins=["hidden"]), "hidden": t(short=3, act="reaction"), "ore": t("buy", short=7)}
     assert planner.work_below(tiles) == {"part": {"react": 1, "build": 1, "run": 1}, "gel": {"react": 0, "build": 1, "run": 1}}
+
+
+def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seeded, monkeypatch):
+    """The tile gets start and end of its running jobs, soonest first and only as many as its
+    need takes; the page turns them into the filling bar, the countdown and the local time."""
+    import json
+    import re
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    assert csrf
+    for jid, runs in ((701, 15), (702, 15), (703, 30)):
+        _job(seeded, jid, PART, runs)
+    now = utcnow().replace(microsecond=0)
+    for jid, hours in ((701, 9), (702, 3), (703, 30)):
+        j = seeded.get(IndustryJob, jid)
+        j.start_date, j.end_date = now - timedelta(hours=1), now + timedelta(hours=hours)
+    seeded.commit()
+    page = client.get("/industry/build/plan").text
+    tile = json.loads(re.search(r'id="pn-model">(.*?)</script>', page, re.S).group(1))["tiles"][str(PART)]
+    t = lambda h: int((now + timedelta(hours=h)).timestamp())      # noqa: E731
+    assert tile["coming"] == 20 and tile["run"] == [[t(-1), t(3)], [t(-1), t(9)]]      # the third job is not needed for the twenty
+    assert "/static/times.js" in page

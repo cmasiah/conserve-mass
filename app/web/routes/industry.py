@@ -131,8 +131,11 @@ def group_jobs(view: list[dict]) -> list[dict]:
         g["ready"] = sum(1 for v in jobs if v["done"])
         g["first_end"] = jobs[0]["j"].end_date
         g["last_end"] = jobs[-1]["j"].end_date
+        # the next to finish: what is ready already is said by its own badge
+        g["next_end"] = next((v["j"].end_date for v in jobs if not v["done"]), g["last_end"])
         g["pct"] = sum(v["pct"] for v in jobs) / len(jobs)
         g["who"] = sorted({v["who"] for v in jobs})
+        g["by"] = [[w, sum(v["who"] == w for v in jobs), "jobs"] for w in g["who"]]
         g["owners"] = sorted({v["owner"] for v in jobs})
         out.append(g)
     out.sort(key=lambda g: (g["ready"] == 0, g["first_end"]))
@@ -160,7 +163,7 @@ def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "", show: s
         total = (j.end_date - j.start_date).total_seconds() or 1
         done = j.end_date <= now or j.status == "ready"
         pct = 100 if done else max(0, min(100, (now - j.start_date).total_seconds() / total * 100))
-        every.append({"j": j, "pct": pct, "done": done,
+        every.append({"j": j, "pct": pct, "done": done, "takes": _left(j.end_date - j.start_date),
                       "soon": not done and j.end_date - now < timedelta(hours=6),
                       "cat": industry.ACTIVITY_CATEGORY.get(j.activity_id),
                       "what": names.get(j.product_type_id or j.blueprint_type_id,

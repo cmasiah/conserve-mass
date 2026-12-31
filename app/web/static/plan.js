@@ -73,12 +73,14 @@
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
     el.setAttribute('role', 'button'); el.setAttribute('aria-expanded', st.open.has(path) ? 'true' : 'false');
     el.dataset.tipHead = t.name; el.dataset.tipRows = JSON.stringify(rows);
+    const run = t.run && t.run.length ? JSON.stringify(t.run) : '';           // the jobs it waits for: [[start, end], ...]
+    if (run) el.dataset.tipTime = run;
     el.innerHTML = `<img class="ore-ic" src="/img/types/${t.id}/icon?size=64" width="32" height="32" alt="" loading="lazy" data-img-broken="hide">
       ${t.below ? `<i class="pn-b">▾${t.below.react + t.below.build + t.below.run}</i>` : ''}
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
-      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s">${esc(text)}</span></span>
-      ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}" style="width:${jobs}%"></i></span>`}
+      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span></span>
+      ${t.kind === 'final' ? '' : `<span class="pn-m${run ? ' is-run' : ''}"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}" style="width:${jobs}%">${run ? `<b data-job-bar="${run}"></b>` : ''}</i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     return el;
   }
@@ -97,6 +99,7 @@
     if (covered(t)) out.push(fact('Already covered', n(covered(t))));
     out.push(fact('In stock', n(t.have)));
     if (t.coming) out.push(fact('Building', n(t.coming)));
+    if (t.run && t.run.length) out.push(`<span>Done <b data-job-at="${Math.max(...t.run.map(j => j[1]))}"></b></span>`);
     out.push(fact(t.kind === 'buy' ? 'To buy' : 'To make', n(t.short)));
     if (t.kind === 'buy') out.push(fact('Price', isk(t.price) + ' · ' + t.src), fact('Costs', isk(t.price * t.short)));
     if (t.where) out.push(fact(t.act === 'reaction' ? 'Reacted in' : 'Built in', t.where));
@@ -145,6 +148,7 @@
     waiting.length = 0;
     paint(animate);
     settle();
+    if (window.cmassTimes) window.cmassTimes.apply(tree);          // countdowns and the filling bars
   }
   function paint(animate) {
     for (const b of document.querySelectorAll('#pn-view [data-view]')) b.setAttribute('aria-pressed', b.dataset.view === st.view ? 'true' : 'false');

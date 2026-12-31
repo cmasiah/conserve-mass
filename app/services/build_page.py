@@ -394,11 +394,40 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
                       "idx": ix[0], "no_idx": ix[1] == "missing"}      # no index known: not "0.00%"
                      for o in (hub["options"] if hub else [])
                      for ix in [mfg.cost_index(db, o["system_id"], act)]]}
+    times = job_times(db, res, data, tiles, rec)
     below = planner.work_below(tiles)
     for key, t in tiles.items():
         t["below"] = below.get(key)
+        t["run"] = times.get(key)
         t.update(planner.says(t))
     return {"finals": [t["key"] for t in tree["levels"][0]], "tiles": tiles}
+
+
+def job_times(db: Session, res: mfg.Result, data: dict, tiles: dict[str, dict], rec: dict) -> dict[str, list[list[int]]]:
+    """When the jobs a tile waits for started and end: {tile: [[start, end], ...]} in epoch
+    seconds, soonest first and only as many jobs as its need takes. The page works out the
+    percentage, the countdown and the local time itself, so none of them can go stale."""
+    waits = {k: t for k, t in tiles.items() if t["coming"] > 0}
+    if not waits:
+        return {}
+    lent = {int(j) for j in data.get("_reserved_jobs") or {}}          # older builds' jobs
+    mine = {int(j) for j in (planner.own(db, data) or {}).get("seen", {})}
+    free = {j.job_id for jobs in res.jobs_running.values() for j in jobs}
+    by_type: dict[int, list] = {}
+    for j in db.scalars(select(IndustryJob).where(IndustryJob.product_type_id.in_({t["id"] for t in waits.values()}),
+                                                  IndustryJob.status.in_(supply.RUNNING)).order_by(IndustryJob.end_date)):
+        by_type.setdefault(j.product_type_id, []).append(j)
+    out = {}
+    for key, t in waits.items():
+        ids = mine if t["kind"] == "final" else free | lent if t["lent"] else free
+        per, got, span = rec[t["id"]].units_per_run if t["id"] in rec else 1, 0, []
+        for j in by_type.get(t["id"], ()):
+            if j.job_id in ids and got < t["coming"]:
+                got += (j.runs or 0) * per
+                span.append([int(j.start_date.timestamp()), int(j.end_date.timestamp())])
+        if span:
+            out[key] = span
+    return out
 
 
 def own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:
