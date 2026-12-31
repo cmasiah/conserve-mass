@@ -2135,3 +2135,4 @@ def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seed
     assert all(r[2] == "" for r in tile["card"])                                       # a name and a value, nothing beside them
     # the bar's front is the time run, inside a track as wide as what the jobs cover; no badge
     assert "data-job-bar" in js and "data-job-left" in js and "pn-bd" not in js
+    assert "if (run && window.cmassTimes) window.cmassTimes.apply(el)" in js             # a tile drawn by opening its parent has it at once

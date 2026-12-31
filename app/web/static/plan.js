@@ -82,6 +82,7 @@
       <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span></span>
       ${t.kind === 'final' ? '' : `<span class="pn-m${run && jobs ? ' is-run' : ''}"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}${run ? ' is-run' : ''}" style="width:${jobs}%">${run ? `<b data-job-bar="${run}"></b><s></s>` : ''}</i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
+    if (run && window.cmassTimes) window.cmassTimes.apply(el);          // at once, also on a tile drawn later by opening its parent
     return el;
   }
 
@@ -130,6 +131,7 @@
       <button type="button" class="ore-chip pn-sub-x" data-change>Change</button><button type="button" class="ore-chip dim pn-sub-c" data-close aria-label="Close ${esc(t.name)}">Close</button>
       <span class="pn-facts">${facts(t)}</span></div><div data-kids></div></div></div>`;
     mates[mates.length - 1].after(box);
+    if (window.cmassTimes) window.cmassTimes.apply(box);
     // a notch on the panel's top edge, under the tile it belongs to
     box.style.setProperty('--at', (el.offsetLeft + el.offsetWidth / 2 - box.offsetLeft) + 'px');
     const kids = $('[data-kids]', box);
@@ -397,6 +399,11 @@
   // Where to build: an item moved by you takes the same menu (right-click, or its dots)
   const where = document.getElementById('pl-where');
   if (where) {
+    where.addEventListener('click', e => {                 // a long "Moved by you": the rest of it
+      const b = e.target.closest('.pl-w-all'); if (!b) return;
+      where.querySelectorAll('.pl-w-more').forEach(r => { r.hidden = false; });
+      b.closest('tr').remove();
+    });
     const at = e => {
       const el = e.target.closest('.pl-mv[data-item]');
       if (!el || (e.type === 'click' && !e.target.closest('.pl-mv-m'))) return;

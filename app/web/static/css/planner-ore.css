@@ -127,11 +127,6 @@
 
 /* Where to build: the whole build per hub above, item by item under it. */
 .ore-hud .pl-hubs { margin-bottom: 1rem; }
-.ore-hud .pl-hubs tr.is-now td { color: var(--steel); }
-.ore-hud .pl-hubs tr.is-now td:first-child { color: var(--text); }
-.ore-hud .pl-hubs td:first-child { white-space: nowrap; }
-.ore-hud #pl-where tr.is-eaten td { color: var(--steel); }
-.ore-hud #pl-where tr.is-eaten td.neg { color: var(--red); }
 
 /* The tree's key, and the bar under a
    tile: green is what needs nothing more; what is in running jobs fills in after it, like a
@@ -196,8 +191,18 @@
 .ore-hud .pl-ship-br { border-color: var(--green); color: var(--green); }
 .ore-hud .pl-fuel { border-color: #3a3e47; color: var(--bone); }
 .ore-hud .pl-trade { border-color: #60a5fa; color: #60a5fa; }
-.ore-hud .pl-moved { display: flex; flex-wrap: wrap; gap: .4rem .6rem; margin-bottom: .8rem; }
-.ore-hud .pl-mv { display: inline-flex; align-items: center; gap: .45rem; padding: .25rem .5rem; border: 1px solid var(--line); background: #0f1114; font-size: .88rem; }
+/* Where to build: one set of columns for the plans, what you moved and what could move */
+.ore-hud .pl-w { table-layout: fixed; width: 100%; }
+.ore-hud .pl-w .c-hb { width: 13rem; } .ore-hud .pl-w .c-jb { width: 8.6rem; } .ore-hud .pl-w .c-ha { width: 9.6rem; } .ore-hud .pl-w .c-fu { width: 7rem; } .ore-hud .pl-w .c-sv { width: 7rem; } .ore-hud .pl-w .c-ac { width: 9rem; }
+.ore-hud .pl-w td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.ore-hud .pl-w td em { margin-left: .3rem; color: var(--steel); font: 400 .8rem system-ui, sans-serif; }
+.ore-hud .pl-w .pl-w-s { font-weight: 700; }
+.ore-hud .pl-w tr.is-now td { color: var(--steel); }
+.ore-hud .pl-w tr.is-eaten td { opacity: .7; }
+.ore-hud .pl-w tbody:first-of-type .pl-hl-h th { padding-top: .5rem; }
+.ore-hud .pl-w tr.pl-mv.is-menu td { background: rgba(245, 158, 11, .08); }
+.ore-hud .pl-w .pl-w-undo { float: right; }
+.ore-hud .pl-w .pl-hl-a .pl-mv-m { margin-left: .35rem; }
 
 /* The build list: what you are building reads as the thing itself, in the stock green. */
 .ore-hud .pl-list tbody td:first-child { color: var(--green); font-weight: 600; }
@@ -220,3 +225,5 @@
 .ore-hud .pl-fd-groups .ore-chip, .ore-hud .pl-fd-on .ore-chip { margin-left: 0; }
 .ore-hud .pl-fd-groups .ore-chip[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: rgba(245, 158, 11, .14); }
 .ore-hud .pl-fd-on { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+/* the item search hangs out of its panel (a panel scrolls sideways, which would cut the list off) */
+.ore-hud .ore-panel:has(.pl-add) { overflow: visible; position: relative; z-index: 5; }

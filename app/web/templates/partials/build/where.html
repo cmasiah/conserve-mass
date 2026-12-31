@@ -1,49 +1,62 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic, item_rows, fb_rows, fc_rows with context %}
+{#- Where to build, in one set of columns: the whole build in one hub, what you moved, and
+    (folded) the parts that could move. Every ISK figure is what it saves against now: + saves,
+    − costs more, and jobs + fuel = saves. "As planned" alone shows plain amounts. -#}
+{% macro sv(v) -%}{% if v is none %}<span class="dim">not priced</span>{% elif v | abs > 0.5 %}<span class="{{ 'pos' if v > 0 else 'neg' }}">{{ ('+' if v > 0 else '−') ~ (v | abs | isk) }}</span>{% else %}<span class="dim">—</span>{% endif %}{%- endmacro %}
+{% macro carried(m3, trips) -%}{% if m3 and m3 >= 1 %}{{ m3 | m3 }}{% if trips %} <em>{{ trips }} trip{{ 's' if trips != 1 }}</em>{% endif %}{% else %}<span class="dim">—</span>{% endif %}{%- endmacro %}
+{% macro cols() %}<colgroup><col class="c-nm"><col class="c-hb"><col class="c-jb"><col class="c-ha"><col class="c-fu"><col class="c-sv"><col class="c-ac"></colgroup>{% endmacro %}
+{% macro stage(n, title, tag) %}<tr class="pl-hl-h"><th colspan="7"><b>{{ n }}</b><span class="pl-hl-ht">{{ title }}</span>{% if tag %}<span class="ore-tag">{{ tag }}</span>{% endif %}{{ caller() if caller }}</th></tr>{% endmacro %}
 {% if elsewhere or moved or hub_plans %}
+{% set worth = elsewhere | selectattr('worth') | list %}
+{% set sn = namespace(n=0) %}
 <section class="ore-panel" id="pl-where">
-  <div class="pl-th"><h2>Where to build{% set worth = elsewhere | selectattr('worth') | list %}{% if worth %} <span class="ore-tag">{{ worth | sum(attribute='save') | isk }} to save</span>{% endif %}</h2>
-    {% if moved %}<form method="post" action="/industry/manufacturing/build-in/reset" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="ore-chip dim">Undo all {{ moved | length }}</button></form>{% endif %}</div>
-  {% if moved %}
-  <div class="pl-moved" aria-label="Moved by you">
-    {% for m in moved %}<form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ m.type_id }}"><input type="hidden" name="system_id" value="">
-      <span class="pl-mv" data-item="{{ m.type_id }}">{{ ic(m.type_id) }} {{ m.name }} <i class="hv-pill hv-pill-front">{{ m.hub }}</i><button class="ore-chip dim" {{ tc('Move back', [['Built in', m.hub ~ ' → automatic', '']]) }}>Move back</button><button type="button" class="ore-chip dim pl-mv-m" aria-label="Other choices for {{ m.name }}" data-tip="Other hubs">⋯</button></span></form>{% endfor %}
-  </div>
-  {% endif %}
-  {% if hub_plans %}
-  <table class="ore-t pl-hubs" data-nosort>
-    <thead><tr><th>Whole build</th><th class="num">Jobs + materials</th><th class="num">Hauled</th><th class="num">Round trips</th><th class="num">Jump fuel</th><th class="num">Against now</th><th></th></tr></thead>
-    <tbody>{% for r in hub_plans %}
-      <tr class="{{ 'is-now' if r.now }}"><td>{% if r.now %}As planned <i class="hv-pill">{{ r.hub }}{% if r.moved %} · {{ r.moved }} elsewhere{% endif %}</i>{% elif r.split %}Products in {{ r.name }}, parts in {{ r.parts_in }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}{% else %}Everything in {{ r.name }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}{% endif %}</td>
-        <td class="num {{ 'dim' if r.now }}">{% if r.now %}{{ r.jobs | isk }}{% else %}{{ ('+' if r.delta > 0 else '−') ~ (r.delta | abs | isk) if r.delta | abs > 0.5 else 'same' }}{% endif %}</td>
-        <td class="num">{{ r.m3 | m3 if r.m3 >= 1 else '—' }}</td>
-        <td class="num">{{ r.trips or ('—' if r.haul is not none else '?') }}</td>
-        <td class="num">{% if r.haul is none %}<span class="dim">not priced</span>{% else %}{{ r.haul | isk if r.haul > 0.5 else '—' }}{% endif %}</td>
-        <td class="num {{ 'pos' if r.net < -0.5 else ('neg' if r.net > 0.5 else 'dim') }}">{% if r.now %}—{% else %}{{ ('+' if r.net > 0 else '−') ~ (r.net | abs | isk) if r.net | abs > 0.5 else 'same' }}{% endif %}</td>
-        <td class="num">{% if not r.now %}<form method="post" action="/industry/manufacturing/hubs" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if r.split %}<input type="hidden" name="build_hub" value="{{ r.parts_in }}"><input type="hidden" name="all_here" value="1"><input type="hidden" name="products_in" value="{{ r.system_id }}"><button class="ore-chip">Do this</button>
-          {% else %}<input type="hidden" name="build_hub" value="{{ r.name }}"><input type="hidden" name="all_here" value="1"><button class="ore-chip">Build it all here</button>{% endif %}</form>{% endif %}</td></tr>{% endfor %}
-    </tbody></table>
+  <div class="pl-th"><h2>Where to build</h2></div>
+  {% if hub_plans or moved %}
+  <table class="ore-t pl-w" data-nosort>
+    {{ cols() }}
+    <thead><tr><th>What</th><th>Build in</th><th class="num">Jobs + materials</th><th class="num">Hauled</th><th class="num">Jump fuel</th><th class="num">Saves</th><th></th></tr></thead>
+    {% if hub_plans %}{% set sn.n = sn.n + 1 %}
+    {% set now = hub_plans | selectattr('now') | first %}
+    <tbody id="pl-w-plans">{{ stage(sn.n, 'Whole build', '') }}
+      {% for r in hub_plans %}<tr class="{{ 'is-now' if r.now }}">
+        <td>{{ 'As planned' if r.now else 'Products only' if r.split else 'Everything' }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}</td>
+        <td><i class="hv-pill">{{ r.hub if r.now else r.name }}</i>{% if r.now and r.moved %} <em>{{ r.moved }} elsewhere</em>{% elif r.split %} <em>parts {{ r.parts_in }}</em>{% endif %}</td>
+        {% if r.now %}<td class="num dim">{{ r.jobs | isk }}</td><td class="num dim">{{ carried(r.m3, r.trips) }}</td><td class="num dim">{{ 'not priced' if r.haul is none else (r.haul | isk if r.haul > 0.5 else '—') }}</td><td class="num dim">Now</td><td></td>
+        {% else %}<td class="num">{{ sv(-r.delta) }}</td><td class="num">{{ carried(r.m3, r.trips) }}</td><td class="num">{{ sv(none if r.haul is none or now.haul is none else now.haul - r.haul) }}</td><td class="num pl-w-s">{{ sv(-r.net) }}</td>
+        <td class="pl-hl-a"><form method="post" action="/industry/manufacturing/hubs" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="all_here" value="1">
+          <input type="hidden" name="build_hub" value="{{ r.parts_in if r.split else r.name }}">{% if r.split %}<input type="hidden" name="products_in" value="{{ r.system_id }}">{% endif %}<button class="ore-chip {{ '' if r.best else 'dim' }}">Use this</button></form></td>{% endif %}</tr>{% endfor %}
+    </tbody>{% endif %}
+    {% if moved %}{% set sn.n = sn.n + 1 %}
+    <tbody id="pl-w-moved">{% call stage(sn.n, 'Moved by you', moved | length) %}<form method="post" action="/industry/manufacturing/build-in/reset" data-post class="pl-inline pl-w-undo"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim">Undo all {{ moved | length }}</button></form>{% endcall %}
+      {% for m in moved %}<tr class="pl-mv{{ ' pl-w-more' if loop.index > 8 }}" data-item="{{ m.type_id }}"{{ ' hidden' if loop.index > 8 }}>
+        <td>{{ ic(m.type_id) }} <span data-copy="{{ m.name }}">{{ m.name }}</span>{% if m.runs %} <em>{{ '{:,}'.format(m.runs) }} run{{ 's' if m.runs != 1 }}</em>{% endif %}</td>
+        <td><i class="hv-pill hv-pill-front">{{ m.hub }}</i></td>
+        {% if m.known %}<td class="num">{{ sv(m.jobs) }}</td><td class="num">{{ carried(m.m3, m.trips) }}</td><td class="num">{{ sv(m.haul) }}</td><td class="num pl-w-s">{{ sv(m.save) }}</td>
+        {% else %}<td class="num dim">—</td><td class="num dim">—</td><td class="num dim">—</td><td class="num dim">—</td>{% endif %}
+        <td class="pl-hl-a"><form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ m.type_id }}"><input type="hidden" name="system_id" value=""><button class="ore-chip dim">Move back</button></form><button type="button" class="ore-chip dim pl-mv-m" aria-label="Other choices for {{ m.name }}" data-tip="Other hubs">⋯</button></td></tr>{% endfor %}
+      {% if moved | length > 8 %}<tr class="pl-w-allr"><td colspan="7"><button type="button" class="ore-chip dim pl-w-all">Show {{ moved | length - 8 }} more</button></td></tr>{% endif %}
+    </tbody>{% endif %}
+  </table>
   {% endif %}
   {% if elsewhere %}
   {#- Every part that could move, one by one: folded away like the covered blueprints. -#}
   <details class="bw-have is-small" id="pl-where-items" data-keep="pl-where-items">
     <summary><span class="bw-have-bar"><i class="bw-chev" aria-hidden="true"></i><span class="bw-have-t"><b>{{ elsewhere | length }}</b> part{{ 's' if elsewhere | length != 1 }} to move{% if worth %} · {{ worth | length }} worth it{% endif %}</span><i class="bw-chev" aria-hidden="true"></i></span></summary>
     <div class="bw-have-drop">
-  <table class="ore-t sortable" data-sort-key="planner-where">
-    <thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Runs</th><th data-sort="text">In</th><th class="num" data-sort="num">Jobs save</th>
-      <th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Jump fuel</th><th class="num" data-sort="num" data-default="desc">After fuel</th><th data-nosort></th></tr></thead>
-    <tbody>{% for r in elsewhere %}
-      <tr class="{{ '' if r.worth else 'is-eaten' }}"><td data-v="{{ r.name }}" {{ tc(r.name, [['Fee here', r.fee_here | isk, ''], ['Fee in ' ~ r.hub, r.fee_there | isk, ''], ['Materials', (('+' if r.mats > 0 else '−') ~ (r.mats | abs | isk)) if r.mats | abs > 0.5 else 'same', 'rigs']]) }}>{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td><td class="num" data-v="{{ r.runs }}">{{ '{:,}'.format(r.runs) }}</td>
-        <td data-v="{{ r.hub }}"><i class="hv-pill {{ 'hv-pill-ok' if r.worth }}">{{ r.hub }}</i></td>
-        <td class="num" data-v="{{ r.jobs }}">{{ r.jobs | isk }}</td>
-        <td class="num dim" data-v="{{ r.m3 }}">{{ r.m3 | m3 if r.m3 >= 1 else '—' }}</td>
-        <td class="num {{ 'neg' if r.haul and r.haul > 0.5 }}" data-v="{{ r.haul or 0 }}">{% if r.haul is none %}<span class="dim">not priced</span>{% elif r.haul | abs > 0.5 %}{{ ('+' if r.haul > 0 else '−') ~ (r.haul | abs | isk) }}{% else %}—{% endif %}</td>
-        <td class="num {{ 'pos' if r.worth else 'neg' }}" data-v="{{ r.save }}">{{ ('−' if r.save < 0 else '') ~ (r.save | abs | isk) }}</td>
-        <td class="num"><form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="system_id" value="{{ r.system_id }}"><button class="ore-chip {{ '' if r.worth else 'dim' }}">Move</button></form></td></tr>{% endfor %}
-    </tbody></table>
+    <table class="ore-t sortable pl-w" data-sort-key="planner-where">
+      {{ cols() }}
+      <thead><tr><th data-sort="text">What</th><th data-sort="text">Build in</th><th class="num" data-sort="num">Jobs + materials</th><th class="num" data-sort="num">Hauled</th><th class="num" data-sort="num">Jump fuel</th><th class="num" data-sort="num" data-default="desc">Saves</th><th data-nosort></th></tr></thead>
+      <tbody>{% for r in elsewhere %}
+        <tr class="pl-mv{{ '' if r.worth else ' is-eaten' }}" data-item="{{ r.type_id }}"><td data-v="{{ r.name }}" {{ tc(r.name, [['Fee here', r.fee_here | isk, ''], ['Fee in ' ~ r.hub, r.fee_there | isk, '']]) }}>{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span> <em>{{ '{:,}'.format(r.runs) }} run{{ 's' if r.runs != 1 }}</em></td>
+          <td data-v="{{ r.hub }}"><i class="hv-pill">{{ r.hub }}</i></td>
+          <td class="num" data-v="{{ r.jobs }}">{{ sv(r.jobs) }}</td>
+          <td class="num" data-v="{{ r.m3 }}">{{ carried(r.m3, r.trips) }}</td>
+          <td class="num" data-v="{{ -(r.haul or 0) }}">{{ sv(none if r.haul is none else -r.haul) }}</td>
+          <td class="num pl-w-s" data-v="{{ r.save }}">{{ sv(r.save) }}</td>
+          <td class="pl-hl-a"><form method="post" action="/industry/manufacturing/build-in" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="type_id" value="{{ r.type_id }}"><input type="hidden" name="system_id" value="{{ r.system_id }}"><button class="ore-chip {{ '' if r.worth else 'dim' }}">Move</button></form></td></tr>{% endfor %}
+      </tbody></table>
     </div>
   </details>
   {% endif %}
