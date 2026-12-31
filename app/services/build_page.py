@@ -374,7 +374,7 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
         away = next((o for o in (hub["options"] if hub else []) if o["current"] and not o["default"]), None)
         tiles[t["key"]] = {
             "key": t["key"], "id": tid, "name": t["name"], "kind": t["kind"], "act": t["activity"],
-            "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"], "more": t["more"],
+            "qty": t["qty"], "have": t["have"], "used": t["used"], "short": t["short"], "more": t["more"], "ready": t["ready"],
             "spare": (t.get("spare") or {}).get("how"), "spare_isk": (t.get("spare") or {}).get("isk"),
             "coming": int(res.plan.from_jobs.get(tid, 0)) if t["kind"] != "final" else t.get("coming", 0),
             # ...of them, what an older build makes on top of its own need ("How many")

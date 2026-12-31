@@ -314,6 +314,7 @@ class Plan:
     from_jobs: dict[int, int] = field(default_factory=dict)  # covered by jobs already running
     demand: dict[int, int] = field(default_factory=dict)     # made items: needed before stock (with any extra asked for)
     more: dict[int, int] = field(default_factory=dict)       # made items: units made on top of what the build needs, kept as stock
+    more_done: dict[int, int] = field(default_factory=dict)  # of those, already turned out by the build's own jobs
     row_started: dict[int, int] = field(default_factory=dict)  # build-list items: units the build's own jobs made or are making
 
 
@@ -324,7 +325,8 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
          reaction_runs: int = 250, skills: dict[str, int] | None = None,
          stock: dict[int, int] | None = None, in_production: dict[int, int] | None = None,
          split_days: dict[str, float] | None = None, row_buy: set[int] | None = None,
-         make_total: dict[int, int] | None = None, rows_started: dict[int, tuple[int, int]] | None = None) -> Plan:
+         make_total: dict[int, int] | None = None, rows_started: dict[int, tuple[int, int]] | None = None,
+         parts_done: dict[int, tuple[int, int]] | None = None) -> Plan:
     """Expand the build list into steps, all the way down.
 
     rows: [{"type_id", "units", "me", "te", "bpo", "runs_per_job"}] (the build list; each
@@ -345,6 +347,9 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
     many of those are still in a job)}. A committed build's product is not asked for again
     once its job is in: those units leave the row (Plan.row_started), the ones still in a job
     show as running (Plan.from_jobs).
+    parts_done: {part: (units its build's own jobs already turned out, units made on top of the
+    whole build's need)}. A committed build that made its forty does not make the spare of
+    them again: what is delivered comes off the number asked for in all (Plan.more_done).
     """
     default = default or Settings()
     levels = skills if skills is not None else PLAN_SKILLS
@@ -438,10 +443,19 @@ def plan(rows: list[dict], recipes: dict[int, Recipe], settings: dict[int, Setti
             continue
         done.add(tid)
         extra = max(0, int((make_total or {}).get(tid, 0)) - demand[tid])
+        ready = (parts_done or {}).get(tid)
+        if ready:
+            extra = min(extra, ready[1])                 # (hulls already installed took their parts: that is no extra)
         out.demand[tid] = demand[tid] + extra
+        in_stock = min(left.get(tid, 0), demand[tid])
         units = cover(tid, demand[tid])                  # stock covers the build's own need; the extra is made on top
+        if ready and extra:                              # less what its own jobs have already delivered
+            still = max(0, int(make_total[tid]) - ready[0] - (demand[tid] - in_stock))
+            out.more_done[tid] = max(0, extra - still)
+            extra = min(extra, still)
+        if extra or out.more_done.get(tid):
+            out.more[tid] = extra + out.more_done.get(tid, 0)
         if extra:
-            out.more[tid] = extra
             # ... but a job already making it IS the making: what it turns out beyond the
             # build's need counts toward the extra, so a job for the whole number leaves nothing to install.
             running = min(coming.get(tid, 0), extra)
