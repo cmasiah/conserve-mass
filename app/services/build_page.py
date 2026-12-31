@@ -254,8 +254,20 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
         # what the Plan step draws
         ctx.update(units=units, fountain_saves=sum(f["saves"] for f in res.fountain_bought or []),
                    jobs_n=sum(len(x.jobs) for x in res.plan.steps), made_n=len({x.type_id for x in res.plan.steps}))
-        ctx["moved"] = [{"type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?")}
-                        for t, sid in (res.build_in or {}).items() if t not in (res.auto_in or set())]
+        # What you moved, and what each move saves: the change if that one item went back.
+        ctx["moved"] = []
+        cmp = {} if lean else hub_cmp
+        for t, sid in (res.build_in or {}).items():
+            if t in (res.auto_in or set()):
+                continue
+            c = cmp.get(t) or {}
+            back = c.get("home") if c.get("moved") else None
+            at = next((x for x in c.get("options", []) if x["current"]), None) or {}      # what it carries where it is now
+            ctx["moved"].append({
+                "type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?"), "runs": c.get("runs"), "known": bool(back),
+                "jobs": back["delta"] if back else None, "haul": back["haul"] if back else None,
+                "m3": at.get("haul_m3", 0), "trips": at.get("haul_trips", 0), "save": back["net"] if back else None})
+        ctx["moved"].sort(key=lambda m: (-(m["save"] or 0), m["name"]))
         ctx["hub_names"] = {h.system_id: h.name for h in mfg.hub_systems(db)}
         lap("model")
         from datetime import timedelta

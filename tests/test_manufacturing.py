@@ -1262,10 +1262,13 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
     assert r3w["best"] and r3w["haul"] == 0 and r3w["trips"] == 0 and 0 < r3w["m3"] < 9_000
     assert r3w["net"] == pytest.approx(r3w["delta"]) and r3w["delta"] < there["delta"] < 0
     page = _steps(client)
-    assert "Where to build" in page and "Everything in R3W-XU" in page and "Build it all here" in page
-    assert "Products in R3W-XU, parts in AC2E-3" in page and 'name="products_in" value="30000002"' in page
-    assert 'class="is-eaten"' in page and "After fuel" in page                 # the hull row: greyed, with its fuel
-    assert "Everything in R3W-XU" in _steps(client)
+    assert "Where to build" in page and "<td>Everything" in page and "<td>Products only" in page and "Use this" in page
+    assert "parts AC2E-3</em>" in page and 'name="products_in" value="30000002"' in page
+    assert "pl-mv is-eaten" in page                                            # the hull row: greyed
+    # every figure says what it saves: the hull's cheaper jobs are a plus, its fuel and the sum a minus
+    from app.utils import fmt_isk
+    row = page.split("pl-mv is-eaten")[1].split("</tr>")[0]
+    assert f'pos">+{fmt_isk(-there["delta"])}<' in row and f'neg">−{fmt_isk(trip)}<' in row and f'neg">−{fmt_isk(there["net"])}<' in row
     model = json.loads(re.search(r'id="pn-model">(.*?)</script>', _steps(client, "plan"), re.S).group(1))
     opt = next(o for o in next(x for x in model["tiles"].values() if x["id"] == HULL)["hubs"] if o["name"] == "R3W-XU")
     assert opt["haul"] == trip and opt["net"] > 0 > opt["delta"] and opt["trips"] == 1
@@ -1304,8 +1307,10 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
     res, data = now()
     assert data["build_in"] == {str(HULL): 30000002} and res.haul_cost == trip
     page = _steps(client)
-    assert 'class="pl-moved"' in page and "Move back" in page and "Undo all 1" in page      # each move is listed, with its own way back
-    assert "Jump fuel" in _steps(client)
+    assert 'id="pl-w-moved"' in page and "Move back" in page and "Undo all 1" in page      # each move is listed, with its own way back
+    # ...and says what it does against going back: cheaper jobs, dearer fuel, a loss in all.
+    row = page.split('id="pl-w-moved"')[1].split("</tbody>")[0]
+    assert f'neg">−{fmt_isk(trip)}<' in row and 'pos">+' in row and "200,019 m³" in row
     # Where things stand now: moving it back saves the fuel, and the plans say so.
     plans = mfg.hub_plans(seeded, res, data)
     assert plans[0]["moved"] == 1 and plans[0]["haul"] == trip and plans[0]["trips"] == 1
