@@ -1346,7 +1346,7 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
 
     async def corp_id_of(name):
         return 98555001 if name == "Alt Corp Holdings" else None
-    monkeypatch.setattr(orchard, "corp_id_of", corp_id_of)
+    monkeypatch.setattr(orchard, "contract_to_id", corp_id_of)
     # With several characters and none chosen yet, nothing is asked.
     r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"})
     assert "Pick the character to ask the Orchard as" in r.text and "wanted" not in asked

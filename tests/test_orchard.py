@@ -317,7 +317,7 @@ def test_contract_to_an_alt_corp_is_carried_copied_and_matched(portal, client, d
 
     async def corp_of(name):
         return 98111222 if name == "Mate Alt Corp" else None
-    monkeypatch.setattr(orchard, "corp_id_of", corp_of)
+    monkeypatch.setattr(orchard, "contract_to_id", corp_of)
     page = portal.get("/").text
     assert 'id="or-to"' in page and "Remembered in this browser only" in page
     csrf = re.search(r'data-csrf="([^"]+)"', page).group(1)
@@ -771,3 +771,43 @@ def test_copiers_sets_copies_made_against_copies_requested(client, db):
     page = client.get("/cherry?tab=copiers").text
     assert "One Copy" in page and 'data-v="-39"' in page and ">-39<" in page and "Made − requested" in page
     assert 'href="/cherry?tab=copiers&days=90"' in page and 'href="/cherry?tab=copiers"' in client.get("/cherry").text
+
+
+def test_contract_to_can_be_a_character(client, db, monkeypatch):
+    """A name that is a character is found too, not only a corporation: no "?" beside it, and a
+    contract to that character fills the order. An order saved before is looked up at the next
+    sync; the "?" is only for a name EVE says it does not know."""
+    import asyncio
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.esi import client as esi
+    from app.models import CherryContract, CherryContractItem, OrchardOrder, OrchardOrderLine
+    from app.services import orchard
+    known = {"Mate Alt": {"characters": [{"id": 95000123, "name": "Mate Alt"}]}, "Mate Corp": {"corporations": [{"id": 98000123, "name": "Mate Corp"}]}}
+    asked = []
+
+    async def post(path, body, **kw):
+        asked.append(body[0])
+        if body[0] == "Down":
+            raise esi.EsiError("no answer")
+        return known.get(body[0], {})
+    monkeypatch.setattr(esi, "post", post)
+    for n, name in enumerate(("Mate Alt", "Mate Corp", "Nobody Atall", "Down")):
+        db.add(OrchardOrder(character_id=500 + n, name=f"Mate {n}", contract_to=name, created_at=utcnow() - timedelta(minutes=5),
+                            lines=[OrchardOrderLine(type_id=9002, name="Thing", runs=1, copies=2, asked=2)]))
+    db.commit()
+    assert client.get("/cherry?tab=requests").text.count("Name not found in EVE") == 0           # none checked yet: no claim made
+    assert asyncio.run(orchard.settle_names()) == 3
+    db.expire_all()
+    assert {o.contract_to: o.contract_to_id for o in db.scalars(select(OrchardOrder))} == \
+        {"Mate Alt": 95000123, "Mate Corp": 98000123, "Nobody Atall": 0, "Down": None}
+    assert client.get("/cherry?tab=requests").text.count("Name not found in EVE") == 1
+    asked.clear()
+    asyncio.run(orchard.settle_names())
+    assert asked == ["Down"]                                                                        # only what was never answered
+    c = CherryContract(contract_id=78, status="outstanding", date_issued=utcnow(), assignee_id=95000123, relevant=True)
+    c.items = [CherryContractItem(type_id=9002, quantity=2, kind="bpc")]
+    db.add(c)
+    db.commit()
+    assert orchard.auto_fill(db) == 1
+    assert db.scalars(select(OrchardOrder).where(OrchardOrder.contract_id == 78)).one().contract_to == "Mate Alt"

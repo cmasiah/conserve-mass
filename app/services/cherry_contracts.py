@@ -446,6 +446,11 @@ async def sync_contracts() -> None:
     from app.esi import resolver
     from app.models import SyncState
     try:
+        from app.services import orchard
+        await orchard.settle_names()
+    except Exception as e:  # noqa: BLE001 — asked again at the next sync
+        log.info("Orchard names skipped: %s", e)
+    try:
         await _from_corp()
     except Exception as e:  # noqa: BLE001 — the personal list below still counts
         log.warning("Cherry: corp contracts skipped: %s: %s", type(e).__name__, e)

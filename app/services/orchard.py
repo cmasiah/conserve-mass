@@ -541,7 +541,7 @@ def auto_fill(db: Session) -> int:
         for ln in o.lines:
             want[ln.type_id] = want.get(ln.type_id, 0) + ln.copies
             asked[ln.type_id] = asked.get(ln.type_id, 0) + ln.asked
-        to = {o.character_id, o.contract_to_id} - {None}
+        to = {o.character_id, o.contract_to_id} - {None, 0}
         for c in contracts:
             if c.contract_id in used or c.assignee_id not in to or _n(c.date_issued) < _n(o.created_at):
                 continue
@@ -699,18 +699,39 @@ async def set_corp(db: Session, name: str) -> str | None:
     return None
 
 
-async def corp_id_of(name: str) -> int | None:
-    """The corporation called exactly that (EVE's name lookup), or None."""
+async def contract_to_id(name: str) -> int | None:
+    """Who a "Contract to" name is (EVE's exact-name lookup): a corporation or a character.
+    0 when EVE answered that nobody is called that; None when it could not be asked."""
     from app.esi import client as esi
     name = " ".join((name or "").split())
     if not name:
         return None
     try:
         found = await esi.post("/universe/ids", [name])
-    except Exception:  # noqa: BLE001 — unknown: kept as typed
+    except Exception:  # noqa: BLE001 — not checked: settle_names asks again
         return None
-    hit = next(iter((found or {}).get("corporations") or []), None)
-    return int(hit["id"]) if hit else None
+    for kind in ("corporations", "characters"):
+        hit = next(iter((found or {}).get(kind) or []), None)
+        if hit:
+            return int(hit["id"])
+    return 0
+
+
+async def settle_names() -> int:
+    """Look up the "Contract to" names of waiting orders that were never checked. Run with the
+    contract sync; a name is asked about until EVE has answered once. Returns how many it settled."""
+    from app.db import session_scope
+    with session_scope() as db:
+        names = sorted(set(db.scalars(select(OrchardOrder.contract_to).where(
+            OrchardOrder.status == "pending", OrchardOrder.contract_to != "", OrchardOrder.contract_to_id.is_(None)))))
+    found = {n: await contract_to_id(n) for n in names[:20]}
+    n = 0
+    with session_scope() as db:
+        for o in db.scalars(select(OrchardOrder).where(OrchardOrder.contract_to.in_([k for k, v in found.items() if v is not None]),
+                                                       OrchardOrder.contract_to_id.is_(None))):
+            o.contract_to_id = found[o.contract_to]
+            n += 1
+    return n
 
 
 async def corp_now(character_id: int) -> int | None:
