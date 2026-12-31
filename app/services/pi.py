@@ -17,7 +17,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.esi import client as esi
-from app.models import MapSystem, PiColony, PiDay, PiSample, SdeType, Setting
+from app.models import (MapSystem, PiColony, PiDay, PiSample, PiVisit, SdeGroup, SdePlanet, SdeType, Setting,
+                        WalletJournal)
 
 log = logging.getLogger(__name__)
 
@@ -164,7 +165,23 @@ def schematics(db: Session) -> dict[int, dict]:
         raw = json.loads(row.value) if row and row.value else {}
     except ValueError:
         raw = {}
-    return {int(k): v for k, v in raw.items()}
+    return {**{int(k): v for k, v in raw.items()}, **recipes(db)}
+
+
+def _json_setting(db: Session, key: str) -> dict:
+    row = db.get(Setting, key)
+    try:
+        return json.loads(row.value) if row and row.value else {}
+    except ValueError:
+        return {}
+
+
+def recipes(db: Session) -> dict[int, dict]:
+    """{schematic: {name, cycle, out, qty, in: {item: units}}} from CCP's static data; {} before
+    its first import."""
+    from app.services.sde import PI_KEY
+    return {int(k): {**v, "in": {int(t): n for t, n in v["in"].items()}}
+            for k, v in (_json_setting(db, PI_KEY).get("schematics") or {}).items()}
 
 
 def schematic_ids(db: Session) -> set[int]:
@@ -261,12 +278,30 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
         MapSystem.system_id.in_({c.solar_system_id for c in rows})))}
     sch = schematics(db)
     known = {i: str(n) for i, n in names.items()}
+    ahead = {(c.character_id, c.planet_id): forecast(c) for c in rows}
+    goods = {t for f in ahead.values() if f for t in (*f["made"], *f["need"])}
+    from app.services import prices
+    price, tiers = (prices.jita_buy(db, goods), tiers_of(db, goods)) if goods else ({}, {})
+    names.update({t: n for t, n in type_names(db, goods - set(names)).items()} if goods - set(names) else {})
+    known.update({t: str(names[t]) for t in goods if t in names})
+    tax = _json_setting(db, TAX_KEY)
+    numbers = dict(db.execute(select(SdePlanet.planet_id, SdePlanet.number).where(SdePlanet.planet_id.in_({c.planet_id for c in rows}))).tuples().all())
     out: dict[int, list[dict]] = {}
     for c in rows:
         ext, fac, store = [], [], []
         seen = _aware(c.last_update)
         raw = raws(pins_by[c], known, sch, seen, now)
         fed = _fed(pins_by[c], raw, now)
+        fc = ahead[(c.character_id, c.planet_id)]
+        k = _hour(c, now) if fc else 0
+        rate, rate_from = tax_rate(tax, c.planet_id, c.solar_system_id)
+        halted = bool(fc and fc["stop"] is not None and k >= fc["stop"])
+        if fc:                                    # played forward: every good the factories take, not raw alone
+            by_name = {r["name"]: r for r in raw}
+            raw = [{"name": n, "pull": by_name.get(n, {}).get("pull", 0), "uses": need, "stock": fc["stock"][t][k],
+                    "lasts": max(0, fc["short"][t] - k) if t in fc["short"] else None, "live": by_name.get(n, {}).get("live", False),
+                    "pct": round(by_name.get(n, {}).get("pull", 0) * 100 / need)}
+                   for t, need in fc["need"].items() if tiers.get(t, 0) == 0 or t in fc["brought"] for n in (known.get(t, str(t)),)]
         for p in pins_by[c]:
             kind = pin_kind(names.get(p.get("type_id"), ""), p)
             if kind == "extractor":
@@ -290,17 +325,18 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
                 s = sch.get(p["schematic_id"]) or {}
                 cycle = s.get("cycle") or 0
                 started = _dt(p.get("last_cycle_start"))
-                running = factory_running(cycle, started, now, seen, fed)
+                running = factory_running(cycle, started, now, seen, fed) and not halted
                 fac.append({"name": s.get("name") or "", "cycle": cycle,
                             "running": running, "known": bool(cycle and started)})
             elif kind in CAPACITY:
                 vol = sum((sde[i["type_id"]].volume or 0) * i["amount"] for i in p.get("contents") or []
                           if i["type_id"] in sde)
                 cap = CAPACITY[kind]
-                goods = sorted(p.get("contents") or [], key=lambda x: -x["amount"])
-                store.append({"kind": kind, "used": vol, "cap": cap, "pct": _bar(vol, cap),
-                              "rows": [["Used", f"{vol:,.0f} m³", ""], ["Holds", f"{cap:,.0f} m³", ""],
-                                       *([names.get(i["type_id"], str(i["type_id"])), f"{i['amount']:,}", ""] for i in goods)]})
+                inside = sorted(p.get("contents") or [], key=lambda x: -x["amount"])
+                pct = fc["fill"][p["pin_id"]][k] if fc and p.get("pin_id") in fc["fill"] else _bar(vol, cap)
+                store.append({"kind": kind, "used": vol, "cap": cap, "pct": pct,
+                              "rows": [["Now", f"≈ {pct}%" if fc else f"{pct}%", ""], ["Last seen", f"{vol:,.0f} of {cap:,.0f} m³", ""],
+                                       *([names.get(i["type_id"], str(i["type_id"])), f"{i['amount']:,}", ""] for i in inside)]})
         ext.sort(key=lambda e: (e["state"] == "off", e["end"] or now + timedelta(days=999)))
         # One line a raw: its extractor and what the factories need of it. A second extractor on
         # the same raw is a line of its own; a raw nothing pulls (stock only) comes last.
@@ -315,16 +351,25 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             g["running"] += f["running"]
             g["idle"] += f["known"] and not f["running"]
         idle = sum(1 for f in fac if f["known"] and not f["running"])
-        full = any(s["pct"] >= 99 for s in store if s["kind"] != "command")
+        full = any(s["pct"] >= 99 for s in store if s["kind"] != "command") or bool(fc and fc["full"] is not None and fc["full"] <= k)
         first = ext[0] if ext and ext[0]["state"] != "off" else None
         # No program running and none that ran out behind your back: it works from what it has.
-        state = ("stopped" if any(e["state"] == "stopped" for e in ext) else
+        ended = any(e["state"] == "stopped" for e in ext)              # ran out behind your back
+        runs = None if not fc or fc["stop"] is None else max(0, fc["stop"] - k)      # hours until it makes nothing
+        state = ("stopped" if (halted if fc else ended) else
+                 "soon" if ended or (runs is not None and runs <= SOON.total_seconds() / 3600) else
                  "stock" if first is None else
                  "soon" if first["state"] == "soon" else "ok")
-        silent = bool(fac) and all(f["known"] and not f["running"] for f in fac)      # it makes nothing at all
+        silent = halted or bool(fac) and all(f["known"] and not f["running"] for f in fac)      # it makes nothing at all
         sysrow = systems.get(c.solar_system_id)
         out.setdefault(c.character_id, []).append({
-            "colony": c, "system": sysrow.name if sysrow else str(c.solar_system_id),
+            "colony": c, "system": (sysrow.name if sysrow else str(c.solar_system_id)) + (f" {roman(numbers[c.planet_id])}" if numbers.get(c.planet_id) else ""),
+            "system_name": sysrow.name if sysrow else str(c.solar_system_id),
+            "day": _day(fc, k, price, tiers, rate) if fc else None, "names": known, "tax": rate, "tax_from": rate_from,
+            "tax_isk": {t: BASE_COST[tiers.get(t, 0)] * rate / 100 for t in fc["made"]} if fc else {},
+            # hours until it costs you: when it stops making anything, or (not played forward) its program ends
+            "due": (runs if runs is not None else 9999) if fc else (first["end"] - now).total_seconds() / 3600 if first else 9999,
+            "runs": runs, "ahead": fc is not None, "loses": bool(fc and fc["full"] is not None and fc["full"] <= k + 24),
             "planet": c.planet_type if c.planet_type in PLANET_TYPES else "barren",
             "planet_id": PLANET_TYPE_ID.get(c.planet_type, 2016),
             "extractors": ext, "factories": fac, "fac_groups": sorted(groups.values(), key=lambda g: (g["name"] == "", g["name"])),
@@ -334,7 +379,7 @@ def colonies(db: Session, now: datetime) -> dict[int, list[dict]]:
             "next_end": first["end"] if first else None, "state": state,
             "attention": state in ("stopped", "soon") or full or silent})
     for lst in out.values():
-        lst.sort(key=lambda x: (x["next_end"] is None, x["next_end"] or now))
+        lst.sort(key=lambda x: x["due"])
     return out
 
 
@@ -344,6 +389,217 @@ def totals(by_char: dict[int, list[dict]]) -> dict:
             "soon": sum(1 for c in cols if c["state"] == "soon"),
             "idle": sum(c["idle"] for c in cols), "full": sum(1 for c in cols if c["full"]),
             "per_hour": sum(c["per_hour"] for c in cols), "heads": sum(c["heads"] for c in cols)}
+
+
+# ------------------------------------------------------------------ forecast, visits and tax
+
+BASE_COST = {0: 5, 1: 400, 2: 7200, 3: 60_000, 4: 1_200_000}      # what customs tax is a share of, by tier; imports pay half
+TAX_KEY = "pi:tax"                    # {"set": {system: percent you typed}, "seen": {planet: percent the wallet shows}}
+TAX_ASSUMED = 5.0
+VISIT_WAIT = timedelta(hours=8)       # how long a visit waits for its customs tax to reach the wallet
+CHECKED_ENOUGH = 10                   # visits before the forecast is called checked
+
+
+def forecast_all(db: Session) -> int:
+    """Play every colony forward that has not been since it was last read (one that changed, or
+    all of them after CCP's data came in or the forecast itself changed). Returns how many."""
+    from app.services import pi_sim
+    from app.services.sde import PI_KEY
+    sch = recipes(db)
+    if not sch:
+        return 0
+    kinds = {int(k): (v[0], float(v[1])) for k, v in (_json_setting(db, PI_KEY).get("pins") or {}).items()}
+    todo = [c for c in db.scalars(select(PiColony)) if c.layout and c.last_update
+            and not (c.forecast or "").startswith(f'{{"v": {pi_sim.VERSION},') and c.forecast != f"none {pi_sim.VERSION}"]
+    if not todo:
+        return 0
+    ids = {i["type_id"] for c in todo for p in json.loads(c.pins or "[]") for i in p.get("contents") or []}
+    ids |= {t for s in sch.values() for t in (s["out"], *s["in"])}
+    kit = {p["type_id"] for c in todo for p in json.loads(c.pins or "[]") if p.get("type_id")}
+    for t, name in db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(kit))):
+        if not kinds.get(t, ("", 0))[1]:                # CCP's data has no size for it: go by its name
+            kind = pin_kind(name, {})
+            if kind in CAPACITY:
+                kinds[t] = (kind, CAPACITY[kind])
+    volumes = {t: v or 0.0 for t, v in db.execute(select(SdeType.type_id, SdeType.volume).where(SdeType.type_id.in_(ids)))}
+    for c in todo:
+        seen = _aware(c.last_update)
+        pins = json.loads(c.pins or "[]")
+        for p in pins:
+            if p.get("schematic_id") and p.get("last_cycle_start"):
+                p["_began"] = (_dt(p["last_cycle_start"]) - seen).total_seconds()
+        programs = {p["pin_id"]: pr for p in pins if p.get("product_type_id") and (pr := pull(p))}
+        f = pi_sim.play(pins, json.loads(c.layout).get("routes") or [], sch, kinds, volumes, programs, seen)
+        c.forecast = json.dumps(f) if f else f"none {pi_sim.VERSION}"
+    db.flush()
+    return len(todo)
+
+
+def forecast(c: PiColony) -> dict | None:
+    """A colony's stored forecast with items as numbers, or None."""
+    if not (c.forecast or "").startswith("{"):
+        return None
+    f = json.loads(c.forecast)
+    for k in ("made", "stock", "fill", "need", "short", "brought"):
+        f[k] = {int(t): v for t, v in f[k].items()}
+    return f
+
+
+def _hour(c: PiColony, at: datetime) -> int:
+    from app.services import pi_sim
+    return max(0, min(pi_sim.HOURS, int((at - _aware(c.last_update)).total_seconds() // 3600)))
+
+
+def note_visit(db: Session, was: PiColony, pins: list[dict], seen: datetime | None) -> None:
+    """A colony was opened in game: put down what the forecast said beside what is there now.
+    What it really made is known once the customs tax for the goods taken off is in the wallet
+    (close_visits). Only planets with one finished product, seen again within the forecast."""
+    f, before = forecast(was), _aware(was.last_update)
+    seen = _aware(seen)
+    if not f or not seen or not before or len(f["made"]) != 1 or not timedelta(hours=6) <= seen - before <= timedelta(days=14):
+        return
+    (t, made), = f["made"].items()
+    key = (was.character_id, was.planet_id, seen)
+    if db.get(PiVisit, key):
+        return
+
+    def there(ps: list[dict]) -> float:
+        return float(sum(i["amount"] for p in ps for i in p.get("contents") or [] if i["type_id"] == t))
+    db.add(PiVisit(character_id=was.character_id, planet_id=was.planet_id, seen_at=seen, before_at=before, type_id=t,
+                   had=there(json.loads(was.pins or "[]")), forecast=made[_hour(was, seen)], remained=there(pins)))
+    db.flush()
+
+
+def _export_rate(lines: list[float], base: float, about: float, known: float | None) -> float | None:
+    """The tax rate (percent) that makes every payment a whole number of units and comes nearest
+    to the number expected; the rate already known for the planet when that one fits."""
+    def fits(rate: float) -> float | None:
+        each = base * rate / 100
+        if any(abs(a / each - round(a / each)) > 0.02 for a in lines):
+            return None
+        ratio = sum(lines) / each / max(1.0, about)
+        return abs(math.log(ratio)) if 0.5 <= ratio <= 2 else None
+    if known and fits(known) is not None:
+        return known
+    ranked = sorted((d, r) for r in (i / 2 for i in range(1, 201)) if (d := fits(r)) is not None)
+    return ranked[0][1] if ranked else None
+
+
+def close_visits(db: Session, now: datetime) -> int:
+    """Finish the visits whose customs tax has reached the wallet: units taken off = tax paid /
+    (the item's fixed value x the rate). A visit nothing was paid for within a few hours, though
+    goods are gone, is closed without a figure: they left another way. Returns how many closed."""
+    open_ = list(db.scalars(select(PiVisit).where(PiVisit.closed.is_(False)).order_by(PiVisit.seen_at)))
+    if not open_:
+        return 0
+    tax = _json_setting(db, TAX_KEY)
+    rates = tax.setdefault("seen", {})
+    tiers = tiers_of(db, {v.type_id for v in open_})
+    called = {pid: f"{sys} {roman(num)}" for pid, num, sys in db.execute(
+        select(PiColony.planet_id, SdePlanet.number, MapSystem.name).join(SdePlanet, SdePlanet.planet_id == PiColony.planet_id)
+        .join(MapSystem, MapSystem.system_id == PiColony.solar_system_id))}
+    n = 0
+    for v in open_:
+        seen, before = _aware(v.seen_at), _aware(v.before_at)
+        lines = [abs(j.amount) for j in db.scalars(select(WalletJournal).where(
+            WalletJournal.owner_type == "character", WalletJournal.owner_id == v.character_id,
+            WalletJournal.ref_type == "planetary_export_tax",
+            WalletJournal.date > before + timedelta(minutes=30), WalletJournal.date <= seen + timedelta(minutes=30)))
+            if j.amount and (j.context_id == v.planet_id or f"{j.description or ''} ".replace(".", " ").find(
+                f"{called.get(v.planet_id) or '?'} ") >= 0)]
+        about = v.had + v.forecast - v.remained
+        if lines:
+            v.rate = _export_rate(lines, BASE_COST[tiers.get(v.type_id, 0)], about, rates.get(str(v.planet_id)))
+            if v.rate:
+                off = round(sum(lines) / (BASE_COST[tiers.get(v.type_id, 0)] * v.rate / 100))
+                # (read between opening the planet and taking the goods: they are in both figures)
+                v.made = min((off + v.remained, v.remained) if off <= v.remained else (off + v.remained,),
+                             key=lambda n: abs(n - v.had - v.forecast)) - v.had
+                rates[str(v.planet_id)] = v.rate
+            v.closed = True
+        elif now - seen > VISIT_WAIT:
+            if v.remained >= v.had:                                     # nothing was taken off: it is all there
+                v.made = v.remained - v.had
+            v.closed = True
+        n += v.closed
+    row = db.get(Setting, TAX_KEY) or Setting(key=TAX_KEY, value="")
+    row.value = json.dumps(tax)
+    db.add(row)
+    db.flush()
+    return n
+
+
+def accuracy(db: Session) -> dict:
+    """How the last visits compare with their forecast: {visits, pct (made as a share of what
+    was forecast, over them all), off (the middle miss, percent), checked}."""
+    rows = list(db.scalars(select(PiVisit).where(PiVisit.made.is_not(None), PiVisit.forecast > 0).order_by(PiVisit.seen_at.desc()).limit(60)))
+    if not rows:
+        return {"visits": 0, "pct": None, "off": None, "checked": False}
+    miss = sorted(abs(v.made - v.forecast) * 100 / v.forecast for v in rows)
+    return {"visits": len(rows), "pct": round(sum(v.made for v in rows) * 100 / sum(v.forecast for v in rows)),
+            "off": round(miss[len(miss) // 2]), "checked": len(rows) >= CHECKED_ENOUGH}
+
+
+def tiers_of(db: Session, ids: set[int]) -> dict[int, int]:
+    """0 for raw, 1 to 4 for the goods made of it."""
+    return {t: _tier(g) for t, g in db.execute(select(SdeType.type_id, SdeGroup.name).join(SdeGroup, SdeGroup.group_id == SdeType.group_id)
+                                               .where(SdeType.type_id.in_(ids)))} if ids else {}
+
+
+def tax_rate(tax: dict, planet_id: int, system_id: int) -> tuple[float, str]:
+    """(percent, where it comes from): what you typed for the system, else what your wallet
+    shows for the planet, else five."""
+    mine = (tax.get("set") or {}).get(str(system_id))
+    if mine is not None:
+        return float(mine), "set"
+    seen = (tax.get("seen") or {}).get(str(planet_id))
+    return (float(seen), "wallet") if seen else (TAX_ASSUMED, "assumed")
+
+
+def set_tax(db: Session, system_id: int, value: str) -> None:
+    """Your own rate for a system; blank goes back to what the wallet shows."""
+    tax = _json_setting(db, TAX_KEY)
+    mine = tax.setdefault("set", {})
+    try:
+        rate = max(0.0, min(100.0, float(str(value).replace("%", "").replace(",", ".").strip())))
+        if not math.isfinite(rate):
+            raise ValueError
+        mine[str(system_id)] = rate
+    except ValueError:
+        mine.pop(str(system_id), None)
+    row = db.get(Setting, TAX_KEY) or Setting(key=TAX_KEY, value="")
+    row.value = json.dumps(tax)
+    db.add(row)
+
+
+def roman(n: int) -> str:
+    out = ""
+    for v, r in ((50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+        while n >= v:
+            out, n = out + r, n - v
+    return out
+
+
+def _day(f: dict, k: int, price: dict[int, float], tiers: dict[int, int], rate: float) -> dict:
+    """The next 24 hours in ISK: what is made at Jita buy, less customs tax going out, less the
+    goods brought in (at Jita buy, with half the tax going in). missing: goods without a price."""
+    from app.services import pi_sim
+    units, value, tax, brought, missing = {}, 0.0, 0.0, 0.0, []
+    end = min(pi_sim.HOURS, k + 24)
+    for t, row in f["made"].items():
+        n = row[end] - row[k]
+        units[t] = n
+        if n and not price.get(t):
+            missing.append(t)
+        value += n * price.get(t, 0)
+        tax += n * BASE_COST[tiers.get(t, 0)] * rate / 100
+    running = sum(units.values()) > 0
+    for t, n in f["brought"].items():
+        if running and tiers.get(t, 0):                 # (raw is never brought: it was dug here before its extractor went)
+            if not price.get(t):
+                missing.append(t)
+            brought += n * 24 * (price.get(t, 0) + BASE_COST[tiers.get(t, 0)] * rate / 200)
+    return {"units": units, "value": value, "tax": tax, "brought": brought, "net": value - tax - brought, "missing": missing}
 
 
 # ------------------------------------------------------------------ real output, from snapshots

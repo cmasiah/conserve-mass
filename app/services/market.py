@@ -582,8 +582,17 @@ def _trim_pin(p: dict) -> dict:
         "last_cycle_start": p.get("last_cycle_start"),
         "product_type_id": ex.get("product_type_id"), "qty_per_cycle": ex.get("qty_per_cycle"),
         "cycle_time": ex.get("cycle_time"), "heads": len(ex.get("heads") or []) or None,
+        "at": [round(p["latitude"], 4), round(p["longitude"], 4)] if p.get("latitude") is not None and p.get("longitude") is not None else None,
         "contents": [{"type_id": c["type_id"], "amount": c["amount"]} for c in p.get("contents") or []] or None,
     }.items() if v is not None}
+
+
+def _layout(detail: dict) -> str:
+    """How a colony is wired: who sends what where, and the links it goes over."""
+    return json.dumps({"routes": [[r.get("source_pin_id"), r.get("destination_pin_id"), r.get("content_type_id"), r.get("quantity")]
+                                  for r in detail.get("routes") or []],
+                       "links": [[x.get("source_pin_id"), x.get("destination_pin_id"), x.get("link_level") or 0]
+                                 for x in detail.get("links") or []]})
 
 
 async def sync_planets() -> None:
@@ -603,14 +612,27 @@ async def sync_planets() -> None:
                 etag, expires = state.etag, state.expires_at
                 state.etag, state.expires_at = None, None
                 db.commit()
+                # Only the planets opened in game since the last read: nothing else can have changed.
+                was = {c.planet_id: c for c in db.scalars(select(PiColony).where(PiColony.character_id == cid))}
+                listed = res.data or []
+                todo = [p for p in listed if (c := was.get(p["planet_id"])) is None or not c.layout or not c.last_update
+                        or c.last_update != _dt(p.get("last_update")) or c.num_pins != (p.get("num_pins") or 0)
+                        or c.upgrade_level != (p.get("upgrade_level") or 0)]
+                db.commit()
                 colonies = []
-                for p in res.data or []:
-                    detail = await esi.get(f"/characters/{cid}/planets/{p['planet_id']}", token=token)
-                    colonies.append((p, [_trim_pin(x) for x in (detail or {}).get("pins") or []]))
-                db.execute(delete(PiColony).where(PiColony.character_id == cid))
+                for p in todo:
+                    detail = await esi.get(f"/characters/{cid}/planets/{p['planet_id']}", token=token) or {}
+                    colonies.append((p, [_trim_pin(x) for x in detail.get("pins") or []], _layout(detail)))
+                from app.services import pi
+                for p, pins, _l in colonies:
+                    if p["planet_id"] in was:
+                        pi.note_visit(db, was[p["planet_id"]], pins, _dt(p.get("last_update")))
+                gone = [i for i in was if i not in {p["planet_id"] for p in listed}] + [p["planet_id"] for p in todo]
+                db.execute(delete(PiColony).where(PiColony.character_id == cid, PiColony.planet_id.in_(gone)))
+                db.expire_all()
                 now = utcnow()
-                for p, pins in colonies:
-                    db.add(PiColony(character_id=cid, planet_id=p["planet_id"],
+                for p, pins, layout in colonies:
+                    db.add(PiColony(character_id=cid, planet_id=p["planet_id"], layout=layout,
                                     planet_type=p.get("planet_type") or "", solar_system_id=p["solar_system_id"],
                                     upgrade_level=p.get("upgrade_level") or 0, num_pins=p.get("num_pins") or 0,
                                     last_update=_dt(p.get("last_update")), pins=json.dumps(pins), updated_at=now))
@@ -618,12 +640,11 @@ async def sync_planets() -> None:
                 state.etag, state.expires_at = etag, expires
                 db.commit()
                 from app.esi import resolver
-                await resolver.resolve_names(db, {i for _c, pins in colonies for p in pins
+                await resolver.resolve_names(db, {i for _c, pins, _l in colonies for p in pins
                                                   for i in [p.get("product_type_id"), p.get("type_id"),
                                                             *[x["type_id"] for x in p.get("contents") or []]] if i})
                 db.commit()
-                from app.services import pi
-                await pi.resolve_schematics(db, {p.get("schematic_id") for _c, pins in colonies
+                await pi.resolve_schematics(db, {p.get("schematic_id") for _c, pins, _l in colonies
                                                  for p in pins if p.get("schematic_id")})
             except (esi.EsiError, esi.NoValidToken) as e:
                 log.warning("Planet sync failed for %s: %s", cid, e)
@@ -631,6 +652,13 @@ async def sync_planets() -> None:
         # Factory names: also for colonies ESI didn't resend (unchanged since the last sync).
         from app.services import pi, prices
         await pi.resolve_schematics(db, pi.schematic_ids(db))
+        try:
+            pi.forecast_all(db)
+            pi.close_visits(db, utcnow())
+            db.commit()
+        except Exception:  # noqa: BLE001 — a page without a forecast still shows what EVE last said
+            log.exception("PI forecast failed")
+            db.rollback()
         try:                                   # real output is read from these snapshots
             await prices.ensure(pi.valued_ids(db))
             pi.record_samples(db)

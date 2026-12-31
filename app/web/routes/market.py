@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,7 +13,7 @@ from app.db import get_db, utcnow
 from app.esi.sso import MORE_SCOPES
 from app.models import (Character, CharacterSkill, Corporation, EntityName, EsiToken, Location,
                         MarketBest, MarketOrder, SdeType, WalletTransaction)
-from app.security import require_user
+from app.security import require_csrf, require_user
 from app.services.assets import type_names
 from app.web.templating import render
 
@@ -141,7 +142,7 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "soon", d
             continue
         lv = levels.get(ch.character_id, {})
         rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge_readiness(lv), "colonies": cols,
-                     "next_end": min((x["next_end"] for x in cols if x["next_end"]), default=None),
+                     "due": min((x["due"] for x in cols), default=9999),
                      "attention": sum(1 for x in cols if x["attention"])})
     if sort == "deluge":
         rows.sort(key=lambda r: (-r["deluge"]["pct"], -r["ready"]["pct"], r["character"].name))
@@ -149,10 +150,35 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "soon", d
         rows.sort(key=lambda r: (-r["ready"]["pct"], -r["deluge"]["pct"], r["character"].name))
     else:
         sort = "soon"
-        rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
+        rows.sort(key=lambda r: (r["due"], r["character"].name))
     from app.services import sync_info
     # Pilots with no colonies are only there for their skills: folded away under the others.
     without = [r for r in rows if not r["colonies"]]
     rows = [r for r in rows if r["colonies"]]
-    return render(request, "pi.html", rows=rows, without=without, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
+    cols = [c for r in rows for c in r["colonies"]]
+    # ISK a day after tax; a planet that can't be played forward counts what it makes now, before tax.
+    day = sum(c["day"]["net"] if c["day"] else (c["value"] or {}).get("isk_h", 0) * 24 for c in cols)
+    taxes: dict[int, dict] = {}
+    typed = pi._json_setting(db, pi.TAX_KEY).get("set") or {}
+    for c in cols:
+        sid = c["colony"].solar_system_id
+        t = taxes.setdefault(sid, {"id": sid, "name": c["system_name"], "n": 0, "rates": set(), "from": set(), "set": typed.get(str(sid))})
+        t["n"] += 1
+        t["rates"].add(c["tax"])
+        t["from"].add(c["tax_from"])
+    return render(request, "pi.html", rows=rows, without=without, day=day, ahead=sum(1 for c in cols if c["ahead"]), check=pi.accuracy(db),
+                  taxes=sorted(taxes.values(), key=lambda t: t["name"]), now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
                   sync_feeds=sync_info.feeds(db, "industry"))
+
+
+@router.post("/pi/tax")
+async def pi_tax(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Your own export tax for each system; an empty field goes by the wallet again."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    from app.services import pi
+    for k, v in form.items():
+        if k.startswith("tax_") and k[4:].isdigit():
+            pi.set_tax(db, int(k[4:]), str(v))
+    db.commit()
+    return RedirectResponse("/industry/pi", status_code=303)

@@ -233,3 +233,203 @@ def test_isk_an_hour_is_never_more_than_the_raw_allows(db):
     assert round(pi._supply(raw, 1, 1)) == 133
     snap = {"factories": {"200": [10, 10, 1, 1800]}, "price": {"200": 100.0}, "supply": pi._supply(raw, 1, 1)}
     assert round(pi._rate(snap, now)) == 13_333
+
+
+# ------------------------------------------------------------------ played forward
+
+PI_SDE = {"schematics": {"1": {"name": "Water", "cycle": 1800, "out": 200, "qty": 20, "in": {"100": 3000}},
+                         "2": {"name": "Electrolytes", "cycle": 1800, "out": 201, "qty": 20, "in": {"101": 3000}},
+                         "3": {"name": "Coolant", "cycle": 3600, "out": 300, "qty": 5, "in": {"200": 40, "201": 40}}},
+          "pins": {"1": ["launchpad", 10000], "2": ["storage", 12000]}}
+SYSTEM = 30_009_001
+
+
+def _playable(db, jbv=11_000.0):
+    from app.models import MarketPrice, SdeGroup, SdePlanet
+    _types(db)
+    db.add(Setting(key="pi:sde", value=json.dumps(PI_SDE)))
+    for g, n in ((90, "Basic Commodities - Tier 1"), (91, "Refined Commodities - Tier 2")):
+        db.add(SdeGroup(group_id=g, name=n, category_id=43))
+    db.flush()
+    for t, g in ((200, 90), (201, 90), (300, 91)):
+        db.get(SdeType, t).group_id = g
+    db.add(MarketPrice(type_id=300, jita_buy=jbv, jita_sell=jbv * 1.1, source="fuzzwork"))
+    db.add(SdePlanet(planet_id=9, number=4, radius=5e6))
+    db.add(MapSystem(system_id=SYSTEM, name="QZ-09", security=-.4, region_id=1, constellation_id=1, region_name="Somewhere", x=0, y=0, z=0))
+    db.commit()
+
+
+def _stock_planet(raw=600_000, coolant=0):
+    """Two raws in store, two factories on each, two Coolant factories, nothing extracted."""
+    pins = [{"pin_id": 3, "type_id": 2, "contents": [{"type_id": 100, "amount": raw}, {"type_id": 101, "amount": raw}]},
+            {"pin_id": 4, "type_id": 1, "contents": [{"type_id": 300, "amount": coolant}]}]
+    routes, pid = [], 50
+    for s, takes, gives, to in ((1, (100,), 200, 3), (2, (101,), 201, 3), (3, (200, 201), 300, 4)):
+        for _ in range(2):
+            pins.append({"pin_id": pid, "type_id": 5, "schematic_id": s})
+            routes += [[3, pid, t, 1] for t in takes] + [[pid, to, gives, 1]]
+            pid += 1
+    return pins, routes
+
+
+def _colony(db, now, raw=600_000, coolant=0, planet=9, who=1):
+    pins, routes = _stock_planet(raw, coolant)
+    db.add(PiColony(character_id=who, planet_id=planet, planet_type="gas", solar_system_id=SYSTEM, upgrade_level=5, num_pins=len(pins),
+                    last_update=now, pins=json.dumps(pins), layout=json.dumps({"routes": routes, "links": []})))
+    db.commit()
+
+
+def test_a_colony_is_played_once_and_the_page_only_looks_up_the_hour(client, db):
+    """600,000 of each raw feed two Coolant factories for about fifty hours. A day later the page
+    says so without anyone opening the planet, in ISK a day after tax; two days on it has stopped."""
+    from app.services import pi
+    now = utcnow().replace(microsecond=0)
+    _playable(db)
+    _add_char(db, PILOT, "Aldois", ALL_SCOPES + MORE)
+    _colony(db, now - timedelta(hours=24), who=PILOT)
+    assert pi.forecast_all(db) == 1 and pi.forecast_all(db) == 0            # once, until it is read again
+    db.commit()
+    c = pi.colonies(db, now)[PILOT][0]
+    assert c["system"] == "QZ-09 IV" and c["ahead"] and 24 <= c["runs"] <= 28 and c["state"] in ("ok", "stock")
+    assert 230 <= c["day"]["units"][300] <= 240 and c["tax_from"] == "assumed"
+    n = c["day"]["units"][300]
+    assert c["day"]["net"] == n * 11_000 - n * 360 and not c["day"]["missing"]             # 5% of 7,200 is 360 a unit
+    later = pi.colonies(db, now + timedelta(hours=30))[PILOT][0]
+    assert later["state"] == "stopped" and later["attention"] and later["runs"] == 0
+    page = client.get("/industry/pi").text
+    assert "ISK / day, after tax" in page and "QZ-09 IV" in page and "Forecast unchecked" in page
+    # your own rate for the system goes before the wallet's; an empty field takes it back
+    from tests.test_manufacturing import _csrf
+    token = _csrf(client)
+    client.post("/industry/pi/tax", data={"csrf": token, f"tax_{SYSTEM}": "12.5"})
+    db.expire_all()
+    assert (pi.colonies(db, now)[PILOT][0]["tax"], pi.colonies(db, now)[PILOT][0]["tax_from"]) == (12.5, "set")
+    client.post("/industry/pi/tax", data={"csrf": token, f"tax_{SYSTEM}": ""})
+    db.expire_all()
+    assert pi.colonies(db, now)[PILOT][0]["tax_from"] == "assumed"
+
+
+def test_a_visit_is_checked_against_what_the_customs_tax_says_was_taken_off(db):
+    """Forty hours after a visit with 100 Coolant on the pad: the goods are flown off and 40 are
+    left. The tax paid at 5% gives the units to the last one, and the rate itself is learned."""
+    from app.models import PiVisit, WalletJournal
+    from app.services import pi
+    now = utcnow().replace(microsecond=0)
+    _playable(db)
+    before, seen = now - timedelta(hours=49), now - timedelta(hours=9)
+    _colony(db, before, coolant=100)
+    pi.forecast_all(db)
+    was = db.get(PiColony, (1, 9))
+    said = pi.forecast(was)["made"][300][40]
+    pi.note_visit(db, was, _stock_planet(100_000, 40)[0], seen)
+    off = 100 + said - 6 - 40                                                # six fewer than forecast
+    db.add(WalletJournal(id=1, owner_type="character", owner_id=1, date=seen - timedelta(minutes=3), ref_type="planetary_export_tax",
+                         amount=-360.0 * off, context_id=9, context_id_type="planet_id"))
+    db.commit()
+    assert pi.close_visits(db, now) == 1
+    v = db.query(PiVisit).one()
+    assert (v.made, v.rate, v.closed) == (said - 6, 5.0, True)
+    assert pi.tax_rate(pi._json_setting(db, pi.TAX_KEY), 9, SYSTEM) == (5.0, "wallet")
+    a = pi.accuracy(db)
+    assert a["visits"] == 1 and 97 <= a["pct"] <= 99 and a["off"] <= 3 and not a["checked"]
+
+
+def test_a_visit_without_a_tax_line_is_never_a_made_up_figure(db):
+    from app.models import PiVisit
+    from app.services import pi
+    now = utcnow().replace(microsecond=0)
+    _playable(db)
+    _colony(db, now - timedelta(hours=49), coolant=300)
+    pi.forecast_all(db)
+    was = db.get(PiColony, (1, 9))
+    pi.note_visit(db, was, _stock_planet(100_000, 0)[0], now - timedelta(hours=9))
+    assert pi.close_visits(db, now - timedelta(hours=8)) == 0                # the wallet may still be behind
+    assert pi.close_visits(db, now) == 1 and db.query(PiVisit).one().made is None and pi.accuracy(db)["visits"] == 0
+
+
+def test_the_tax_rate_is_the_one_that_gives_whole_units():
+    from app.services import pi
+    assert pi._export_rate([360.0 * 1057, 360.0 * 736], 7200, 1800, None) == 5.0
+    assert pi._export_rate([720.0 * 1057], 7200, 1000, None) == 10.0
+    assert pi._export_rate([20.0 * 14_928], 400, 15_000, None) == 5.0
+    assert pi._export_rate([360.0 * 1057], 7200, 1000, 5.0) == 5.0
+    assert pi._export_rate([1234.567], 7200, 10, None) is None
+
+
+def test_only_the_planets_opened_in_game_are_read_again(db, monkeypatch):
+    import asyncio
+    from app.esi import client as esi
+    from app.models import EsiToken, SyncState
+    from app.services import market, pi, prices
+    _add_char(db, 11, "Planeteer", "esi-planets.manage_planets.v1")
+    db.commit()
+    stamp = {1: "2026-12-01T00:00:00Z", 2: "2026-12-01T00:00:00Z"}
+    read = []
+
+    async def token(_db, _cid):
+        return "tok"
+
+    async def listing(db, key, path, **_k):
+        state = db.get(SyncState, key) or SyncState(key=key)
+        db.add(state)
+        state.etag, state.expires_at = "E", utcnow() + timedelta(minutes=10)
+        return esi.EsiResult(data=[{"planet_id": i, "solar_system_id": SYSTEM, "planet_type": "gas", "last_update": at, "num_pins": 1,
+                                    "upgrade_level": 5} for i, at in stamp.items()], not_modified=False, expires_at=state.expires_at)
+
+    async def get(path, **_k):
+        read.append(int(path.rsplit("/", 1)[1]))
+        return {"pins": [{"pin_id": 7, "type_id": 1, "latitude": 1.23456, "longitude": 2.0}],
+                "routes": [{"source_pin_id": 7, "destination_pin_id": 8, "content_type_id": 300, "quantity": 5, "route_id": 1}],
+                "links": [{"source_pin_id": 7, "destination_pin_id": 8, "link_level": 2}]}
+
+    async def nothing(*_a, **_k):
+        return None
+    monkeypatch.setattr(market, "_tokens_with", lambda db, scope: [db.get(EsiToken, 11)])
+    for mod, name, fn in ((esi, "access_token", token), (esi, "get_cached_paged", listing), (esi, "get", get),
+                          (pi, "resolve_schematics", nothing), (prices, "ensure", nothing)):
+        monkeypatch.setattr(mod, name, fn)
+    asyncio.run(market.sync_planets())
+    assert sorted(read) == [1, 2]
+    db.expire_all()
+    c = db.get(PiColony, (11, 1))
+    assert json.loads(c.layout) == {"routes": [[7, 8, 300, 5]], "links": [[7, 8, 2]]} and json.loads(c.pins)[0]["at"] == [1.2346, 2.0]
+    read.clear()
+    stamp[2] = "2026-12-02T00:00:00Z"
+    asyncio.run(market.sync_planets())
+    assert read == [2]
+    stamp.pop(1)                                                             # a colony given up goes
+    asyncio.run(market.sync_planets())
+    db.expire_all()
+    assert [x.planet_id for x in db.query(PiColony).all()] == [2]
+
+
+def test_planet_recipes_and_sizes_come_from_ccps_data(db, monkeypatch):
+    import asyncio
+    import io
+    import zipfile
+    from app.models import SdePlanet
+    from app.services import pi, sde
+    from tests.test_manufacturing import _fake_http, _sde_zip
+    data = io.BytesIO(_sde_zip())
+    with zipfile.ZipFile(data) as z:
+        files = {n: z.read(n).decode() for n in z.namelist()}
+
+    def line(r):
+        return "\n" + json.dumps(r)
+    files["sde/groups.jsonl"] += line({"_key": 1030, "name": {"en": "Spaceports"}, "categoryID": 41})
+    files["sde/types.jsonl"] += line({"_key": 2544, "name": {"en": "Gas Launchpad"}, "groupID": 1030, "capacity": 10000.0, "volume": 0, "published": True})
+    files["sde/planetSchematics.jsonl"] = json.dumps({"_key": 66, "cycleTime": 3600, "name": {"en": "Coolant"}, "pins": [2480], "types": [
+        {"_key": 9832, "isInput": False, "quantity": 5}, {"_key": 2390, "isInput": True, "quantity": 40}, {"_key": 3645, "isInput": True, "quantity": 40}]})
+    files["sde/mapPlanets.jsonl"] = json.dumps({"_key": 40_000_001, "celestialIndex": 7, "radius": 5_060_000.0, "solarSystemID": 1, "typeID": 13})
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, t in files.items():
+            z.writestr(n, t)
+    _fake_http(monkeypatch, out.getvalue())
+    got = asyncio.run(sde.import_sde(force=True))
+    assert "error" not in got, got
+    db.expire_all()
+    assert pi.recipes(db) == {66: {"name": "Coolant", "cycle": 3600, "out": 9832, "qty": 5, "in": {2390: 40, 3645: 40}}}
+    assert pi._json_setting(db, sde.PI_KEY)["pins"]["2544"] == ["launchpad", 10000.0]
+    p = db.get(SdePlanet, 40_000_001)
+    assert (p.number, p.radius) == (7, 5_060_000.0) and pi.roman(7) == "VII"
