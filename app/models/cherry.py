@@ -115,8 +115,8 @@ class OrchardOrder(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     contract_id: Mapped[int | None] = mapped_column(BigInteger)          # the contract that filled it, if seen
-    contract_to: Mapped[str] = mapped_column(String(100), default="")   # "Contract to:" an alt corp, typed by them
-    contract_to_id: Mapped[int | None] = mapped_column(BigInteger)      # that corp, when EVE knows the name
+    contract_to: Mapped[str] = mapped_column(String(100), default="")   # "Contract to:" an alt corp or character, typed by them
+    contract_to_id: Mapped[int | None] = mapped_column(BigInteger)      # who that is; 0 = EVE knows no such name; None = not checked yet
     member_hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # taken off their own history (you still see it)
     lines: Mapped[list["OrchardOrderLine"]] = relationship(cascade="all, delete-orphan")
 

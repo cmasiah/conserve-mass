@@ -218,6 +218,9 @@ def test_jobs_filters_are_slots_style_boxes_with_counts(db):
         assert re.search(r'>Ready now <span class="tab-n">1</span>', page)
         assert re.search(r'>Ending &lt; 6h <span class="tab-n">1</span>', page)
         assert re.search(r'>Personal <span class="tab-n">2</span>', page)
+        # each row: a countdown, and the finish for the page to write in local time
+        assert ">Time left</th>" in page and ">Done</th>" in page and page.count("data-job-at=") == 3 and page.count("data-job-left=") == 2
+        assert f'data-job-at="{int((now + timedelta(hours=3)).timestamp())}"' in page
         ready = c.get("/industry/jobs?show=ready").text
         assert ready.count('<tbody class="grp"') == 1
         assert 'href="?" data-live class="active">Ready now' in ready          # clicking it again clears it

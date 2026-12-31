@@ -283,7 +283,7 @@
 .ore-hud .ch-req-st { text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; font-weight: 700; color: var(--amber); }
 .ore-hud .ch-req-st.filled { color: var(--green); } .ore-hud .ch-req-st.declined { color: var(--red); }
 .ore-hud .ch-req-f { display: flex; gap: .35rem; align-items: center; }
-.ore-hud .ch-req-f input[name="reply"] { width: 150px; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .25rem .4rem; }
+.ore-hud .ch-req input[name="reply"] { width: 100%; max-width: 15rem; box-sizing: border-box; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .25rem .5rem; font: 400 .84rem/1.4 system-ui, sans-serif; letter-spacing: 0; }
 
 .ore-hud .ch-req-l i { font-style: normal; color: var(--steel); font-size: .8rem; }
 .ore-hud .ch-req-n { display: inline-block; min-width: 2.4em; margin-right: .3rem; color: var(--ch-yellow); font-weight: 700; font-size: 1rem; text-align: right; font-variant-numeric: tabular-nums; }
@@ -305,7 +305,6 @@
 .ore-hud .ch-req td { vertical-align: top; }
 .ore-hud .ch-req table { table-layout: auto; }
 .ore-hud .ch-req .ch-req-f { flex-wrap: wrap; max-width: 17rem; }
-.ore-hud .ch-req .ch-req-f input[name="reply"] { width: 100%; }
 .ore-hud .ch-req td:nth-child(2), .ore-hud .ch-req td:nth-child(3) { white-space: nowrap; }
 
 /* Copies cooking: "+10" beside the count, growing stronger as the job nears its end (--p 0..1),

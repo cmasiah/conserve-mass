@@ -970,15 +970,15 @@ def test_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monke
     part = next(t for t in model.values() if t["id"] == PART)
     assert (part["qty"], part["have"], part["used"], part["coming"], part["short"]) == (20, 12, 12, 8, 0)
     assert (part["state"], part["says"], part["bar"], part["covered"]) == ("jobs", "Building", [60.0, 40.0], 0)
-    assert ["Building", "8", "running jobs"] in part["card"]
+    assert ["Building", "8", ""] in part["card"]
     # Tritanium: the whole build takes 2,752 (the hull's 1,898 and the plates' 854). The plates
     # are made or being made, so only the hull's 1,898 is used and 854 is never needed.
     trit = next(t for t in model.values() if t["id"] == TRIT)
     assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
     assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
     assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
-    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "parts already made"],
-                                ["In stock", "2,000", "uses 1,898"]]
+    assert trit["card"][:3] == [["Need", "2,752", ""], ["Already covered", "854", ""],
+                                ["In stock", "2,000", ""]]
     # Something really short says how much, and its bar stops there.
     seeded.get(Asset, 2).quantity = 1000
     seeded.commit()
@@ -1257,7 +1257,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
     assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
-    assert tile["card"][0] == ["Need", "30", "20 for the build"]
+    assert tile["card"][0] == ["Need", "30", ""]
     # The spare are made to be sold: to a corp mate at Jita buy unless you say otherwise, and the profit counts it.
     from app.models import MarketPrice
     from app.services import planner
@@ -1268,13 +1268,13 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.spare_sold == [{"type_id": PART, "units": 10, "how": "jbv", "each": jbv, "isk": 10 * jbv}]
     assert res.profit == pytest.approx(res.sell_net + 10 * jbv - res.total_before)
     assert planner.ladder(res, data)["sale"] == pytest.approx(res.sell_gross + 10 * jbv)
-    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}", "note-pos"] in tile["card"] and tile["spare"] == "jbv"
+    assert ["Spare", "10", ""] in tile["card"] and ["Sold at JBV", fmt_isk(10 * jbv), ""] in tile["card"] and tile["spare"] == "jbv"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
     kept, _ = now()
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
     page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
-    assert ["Spare", "10", "kept as stock"] in tile["card"] and tile["spare"] == "keep"
+    assert ["Spare", "10", ""] in tile["card"] and not [r for r in tile["card"] if r[0].startswith("Sold")] and tile["spare"] == "keep"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "jsv"})
     sold, _ = now()
     jsv = float(seeded.get(MarketPrice, PART).jita_sell)
@@ -1346,7 +1346,7 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
 
     async def corp_id_of(name):
         return 98555001 if name == "Alt Corp Holdings" else None
-    monkeypatch.setattr(orchard, "corp_id_of", corp_id_of)
+    monkeypatch.setattr(orchard, "contract_to_id", corp_id_of)
     # With several characters and none chosen yet, nothing is asked.
     r = client.post("/industry/build/orchard-request", data={"csrf": csrf, "lines": "Naglfar\t2\n"})
     assert "Pick the character to ask the Orchard as" in r.text and "wanted" not in asked
@@ -2107,3 +2107,31 @@ def test_a_part_says_what_is_still_to_start_under_it():
              "stocked": t(ins=["gel"]), "gel": t(short=2, act="reaction", ins=["fuel", "fibre"]), "fibre": t(coming=9, act="reaction", ins=["hidden"]),
              "fuel": t(short=1), "done": t(ins=["hidden"]), "hidden": t(short=3, act="reaction"), "ore": t("buy", short=7)}
     assert planner.work_below(tiles) == {"part": {"react": 1, "build": 1, "run": 1}, "gel": {"react": 0, "build": 1, "run": 1}}
+
+
+def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seeded, monkeypatch):
+    """The tile gets start and end of its running jobs, soonest first and only as many as its
+    need takes; the page turns them into the filling bar, the countdown and the local time."""
+    import json
+    import re
+    from datetime import timedelta
+    from app.db import utcnow
+    from app.models import IndustryJob
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    assert csrf
+    for jid, runs in ((701, 15), (702, 15), (703, 30)):
+        _job(seeded, jid, PART, runs)
+    now = utcnow().replace(microsecond=0)
+    for jid, hours in ((701, 9), (702, 3), (703, 30)):
+        j = seeded.get(IndustryJob, jid)
+        j.start_date, j.end_date = now - timedelta(hours=1), now + timedelta(hours=hours)
+    seeded.commit()
+    page = client.get("/industry/build/plan").text
+    tile = json.loads(re.search(r'id="pn-model">(.*?)</script>', page, re.S).group(1))["tiles"][str(PART)]
+    t = lambda h: int((now + timedelta(hours=h)).timestamp())      # noqa: E731
+    assert tile["coming"] == 20 and tile["run"] == [[t(-1), t(3)], [t(-1), t(9)]]      # the third job is not needed for the twenty
+    assert "/static/times.js" in page
+    js = client.get("/static/plan.js").text
+    assert all(r[2] == "" for r in tile["card"])                                       # a name and a value, nothing beside them
+    # the bar's front is the time run, inside a track as wide as what the jobs cover; no badge
+    assert "data-job-bar" in js and "data-job-left" in js and "pn-bd" not in js

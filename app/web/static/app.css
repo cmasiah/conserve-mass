@@ -862,7 +862,7 @@ a.ext-site:hover .ext-ico .ch-sway { animation: ch-ring 1.7s ease-in-out infinit
 .sec-tabs a[aria-current="page"], .ore-hud .ore-seg-b[aria-pressed="true"] { color: #0b0c0e !important; }
 
 /* Every search field in the app says "Search.." in one quiet look: small, italic, dim, in the plain UI font. */
-input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: #6b7280 !important; opacity: 1 !important; }
+input[placeholder="Search.."]::placeholder, input[placeholder="Reply.."]::placeholder { font: italic 400 .78rem/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: #6b7280 !important; opacity: 1 !important; }
 
 /* The title row of the Assets pages, laid out as the Build, Command Center and Wallet headers
    are: title, what the page holds, then the tabs and the page's buttons on the right. */

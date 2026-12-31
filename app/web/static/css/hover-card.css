@@ -37,3 +37,8 @@ html.ftips .wb:hover .wb-tip, html.ftips .pi-ready:hover .wb-tip { display: none
   font: 600 .72rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .06em; text-transform: uppercase; line-height: 1.4; }
 .ftip .ftip-pill.is-set { border-color: #f59e0b; color: #f59e0b; }
 .ftip .ftip-rows i.pos { color: #10b981; }      /* a note that is money coming in (spare parts sold) */
+
+/* A hover about running jobs ends in their bar, the time left on it (tips.js, data-tip-time). */
+.ftip-bar { position: relative; height: 1.25rem; margin-top: .5rem; background: rgba(96, 165, 250, .18); }
+.ftip-bar i { display: block; height: 100%; background: #2563eb; }
+.ftip-bar b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 600 .78rem/1 "JetBrains Mono", ui-monospace, monospace; }

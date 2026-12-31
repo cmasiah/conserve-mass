@@ -181,7 +181,7 @@ async def orchard_request(request: Request, db: Session = Depends(get_db, scope=
     to = " ".join(str(form.get("contract_to", "")).split())[:100]
     if to.lower() == (char.name or "").lower():
         to = ""                                    # itself: the default anyway
-    to_id = await orchard.corp_id_of(to) if to else None       # the network first, the writes after
+    to_id = await orchard.contract_to_id(to) if to else None       # the network first, the writes after
     # Remembered whatever comes of the request: the choice itself was made.
     change_json(db, build_page.ORCHARD_ASK_KEY, {}, lambda cur: {**cur, me: {"character_id": char.character_id, "contract_to": to}})
     db.commit()

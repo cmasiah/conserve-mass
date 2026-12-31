@@ -43,12 +43,14 @@
   </div>
   <input class="ore-find job-find" data-search type="search" placeholder="Search.." autocomplete="off" aria-label="Search jobs">
 </div>
+{#- Times: the page (times.js) writes the countdown and the finish in the reader's own time zone. -#}
+{% macro ts(t) %}{{ t.timestamp() | int }}{% endmacro %}
 {% macro progress(pct, done) -%}
-  <div class="meter {{ 'done' if done }}"><span style="width: {{ pct | round(0) }}%"></span></div>
-  <span class="dim">{{ pct | round(0) | int }}%</span>
+  <span class="jb-bar"><span class="meter {{ 'done' if done }}"><span style="width: {{ pct | round(0) }}%"></span></span><b>{{ pct | round(0, 'floor') | int }}%</b></span>
 {%- endmacro %}
 {% if groups %}
 <table class="slots-table sortable jobs-table">
+  <colgroup><col class="c-n"><col class="c-it"><col class="c-ac"><col class="c-rn"><col class="c-wh"><col class="c-ow"><col class="c-pr"><col class="c-lf"><col class="c-dn"></colgroup>
   <thead><tr>
     <th class="num" data-sort="num" data-default="desc">Count</th>
     <th data-sort="text">Item</th>
@@ -57,37 +59,37 @@
     <th data-sort="text">Installer</th>
     <th data-sort="text">Owner</th>
     <th data-sort="num">Progress</th>
-    <th data-sort="num" data-default="asc">Ends</th>
+    <th data-sort="num" data-default="asc">Time left</th>
+    <th data-sort="num" data-default="asc">Done</th>
   </tr></thead>
   {% for g in groups %}
   {% set multi = g.count > 1 %}
+  {% set span = ts(g.next_end) ~ (',' ~ ts(g.last_end) if g.last_end != g.next_end else '') %}
   <tbody class="grp" data-find>
     <tr class="grp-row {{ 'multi' if multi }}">
       <td class="num" data-v="{{ g.count }}">
         {% if multi %}<span class="grp-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span><span class="bp-count">×{{ g.count }}</span>
         {% else %}<span class="bp-count one">1</span>{% endif %}</td>
-      <td data-v="{{ g.what }}" {{ tc(g.what, [['Activity', g.activity, ''], ['Jobs', g.count, (g.ready ~ ' ready') if g.ready else ''], ['Runs', g.runs, ''], ['Installed by', g.who | join(', '), ''], ['Owner', g.owners | join(', '), ''], ['Progress', '%d%%' | format(g.pct), ''], ['First done', g.first_end.strftime('%Y-%m-%d %H:%M'), g.first_end | delta(now)], ['Last done', g.last_end.strftime('%Y-%m-%d %H:%M'), g.last_end | delta(now)]]) }}><img src="/img/{{ g.icon }}?size=32" width="24" height="24" class="ore-ic" alt="" loading="lazy"> {{ g.what }}</td>
+      <td data-v="{{ g.what }}"><span class="jb-it"><img src="/img/{{ g.icon }}?size=32" width="24" height="24" class="ore-ic" alt="" loading="lazy"><span data-clip="{{ g.what }}">{{ g.what }}</span></span></td>
       <td data-v="{{ g.activity }}">{{ g.activity }}</td>
-      <td class="num" data-v="{{ g.runs }}">{{ g.runs }}</td>
-      <td data-v="{{ g.who[0] }}">{{ g.who[0] }}{% if g.who | length > 1 %} <i class="hv-pill" data-tip="{{ g.who | join(', ') }}">+{{ g.who | length - 1 }}</i>{% endif %}</td>
+      <td class="num" data-v="{{ g.runs }}">{{ '{:,}'.format(g.runs) }}</td>
+      <td data-v="{{ g.who[0] }}"><span class="jb-who"><span>{{ g.who[0] }}</span>{% if g.who | length > 1 %} <i class="hv-pill" {{ tc('Installers', g.by) }}>+{{ g.who | length - 1 }}</i>{% endif %}</span></td>
       <td class="dim" data-v="{{ g.owners | join(', ') }}">{{ g.owners | join(', ') }}</td>
-      <td style="min-width:140px" data-v="{{ g.pct }}">{{ progress(g.pct, g.ready == g.count) }}</td>
-      <td class="dim" data-v="{{ g.first_end.timestamp() }}">
-        {% if g.ready == g.count %}<i class="hv-pill hv-pill-ok">{{ 'all ' if multi }}ready</i>
-        {% elif g.ready %}<i class="hv-pill hv-pill-ok">{{ g.ready }} ready</i> rest {{ g.last_end | delta(now) }}
-        {% elif multi and g.first_end != g.last_end %}{{ g.first_end | delta(now) }} – {{ g.last_end | delta(now) }}
-        {% else %}{{ g.first_end | delta(now) }}{% endif %}</td>
+      <td data-v="{{ g.pct }}">{{ progress(g.pct, g.ready == g.count) }}</td>
+      <td class="jb-t" data-v="{{ g.next_end.timestamp() }}">{% if g.ready %}<i class="hv-pill hv-pill-ok">{{ 'All ready' if multi and g.ready == g.count else 'Ready' if g.ready == g.count else g.ready ~ ' ready' }}</i> {% endif %}{% if g.ready != g.count %}<b data-job-left="{{ ts(g.last_end) if g.ready else span }}">{{ (g.next_end | delta(now)).removeprefix('in ') }}</b>{% endif %}</td>
+      <td class="jb-t dim" data-v="{{ g.last_end.timestamp() }}" {% if not multi %}{{ tc(g.what, [['Started', g.jobs[0].j.start_date | dt, ''], ['Ends', g.jobs[0].j.end_date | dt, ''], ['Takes', g.jobs[0].takes, '']]) }}{% endif %}><span data-job-at="{{ ts(g.last_end) }}"></span></td>
     </tr>
     {% if multi %}{% for v in g.jobs %}
     <tr class="grp-item">
       <td></td>
-      <td class="dim" {{ tc(g.what ~ ' · job ' ~ loop.index, [['Activity', v.activity, ''], ['Runs', v.j.runs, ''], ['Installed by', v.who, ''], ['Owner', v.owner, ''], ['Started', v.j.start_date.strftime('%Y-%m-%d %H:%M') if v.j.start_date else '—', ''], ['Ends', v.j.end_date.strftime('%Y-%m-%d %H:%M'), 'ready' if v.done else (v.j.end_date | delta(now))]]) }}>job {{ loop.index }} of {{ g.count }}</td>
+      <td class="dim">Job {{ loop.index }} of {{ g.count }}</td>
       <td class="dim">{{ v.activity }}</td>
-      <td class="num">{{ v.j.runs }}</td>
+      <td class="num">{{ '{:,}'.format(v.j.runs) }}</td>
       <td>{{ v.who }}</td>
       <td class="dim">{{ v.owner }}</td>
-      <td style="min-width:140px">{{ progress(v.pct, v.done) }}</td>
-      <td class="dim">{% if v.done %}<i class="hv-pill hv-pill-ok">ready</i>{% else %}{{ v.j.end_date | delta(now) }}{% endif %}</td>
+      <td>{{ progress(v.pct, v.done) }}</td>
+      <td class="jb-t">{% if v.done %}<i class="hv-pill hv-pill-ok">Ready</i>{% else %}<b data-job-left="{{ ts(v.j.end_date) }}">{{ (v.j.end_date | delta(now)).removeprefix('in ') }}</b>{% endif %}</td>
+      <td class="jb-t dim" {{ tc(g.what ~ ' · job ' ~ loop.index, [['Started', v.j.start_date | dt, ''], ['Ends', v.j.end_date | dt, ''], ['Takes', v.takes, '']]) }}><span data-job-at="{{ ts(v.j.end_date) }}"></span></td>
     </tr>
     {% endfor %}{% endif %}
   </tbody>

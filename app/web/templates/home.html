@@ -118,7 +118,7 @@
     <div class="sub">Next 24h</div>
     {% for j in jobs_24h %}
       <div class="line">
-        <span {{ tc(j.what, [['Runs', j.runs, ''], ['Installer', j.who, ''], ['Progress', '%d%%' | format(j.pct), ''], ['Done', j.end.strftime('%Y-%m-%d %H:%M'), j.end | delta(now)]]) }}>{{ j.what }}{% if j.runs > 1 %} <span class="dim">×{{ j.runs }}</span>{% endif %} <span class="dim">{{ j.who }}</span></span>
+        <span {{ tc(j.what, [['Runs', j.runs, ''], ['Installer', j.who, '']]) }} data-tip-time="[[{{ j.job.start_date.timestamp() | int }},{{ j.end.timestamp() | int }}]]">{{ j.what }}{% if j.runs > 1 %} <span class="dim">×{{ j.runs }}</span>{% endif %} <span class="dim">{{ j.who }}</span></span>
         <span class="job-end"><span class="meter"><span style="width: {{ j.pct }}%"></span></span>
           <span class="dim">{{ j.end | delta(now) }}</span></span>
       </div>

@@ -280,7 +280,7 @@ async def order(request: Request, m: OrchardMember = Depends(member), db: Sessio
     to = " ".join(str(data.get("contract_to") or "").split())[:100]
     if to.lower() == m.name.lower():
         to = ""                                    # themselves: the default anyway
-    to_id = await svc.corp_id_of(to) if to else None
+    to_id = await svc.contract_to_id(to) if to else None
     try:
         lines = data.get("lines")
         o = svc.place_order(db, m, lines if isinstance(lines, list) else [], str(data.get("note") or ""), to, to_id)

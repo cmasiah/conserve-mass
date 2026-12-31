@@ -228,31 +228,33 @@ def says(t: dict) -> dict:
     jobs = min(100.0, coming * 100 / qty) if qty else 0.0
     stock = max(0.0, min(100.0 - jobs, (qty - short - coming) * 100 / qty)) if qty and not final else 0.0
     more = t.get("more", 0)
-    rows = [["Need", f"{qty:,}", f"{qty - more:,} for the build" if more else "whole build"]]
+    # The hover: a name and a value a row, nothing beside them. (A fourth entry draws the value
+    # as the tile's own badge: amber when the hub is your choice.)
+    rows = [["Need", f"{qty:,}", ""]]
     if more:
         sp = t.get("spare") or {}                    # the tree's tile: {how, isk}; the model's: how, with spare_isk beside it
         how, got = (sp.get("how"), sp.get("isk")) if isinstance(sp, dict) else (sp, t.get("spare_isk"))
-        sold = {"jbv": f"sold at JBV · {fmt_isk(got or 0)}", "jsv": f"sold at JSV · {fmt_isk(got or 0)}",
-                "fountain": f"sold in Fountain · {fmt_isk(got or 0)}"}.get(how)
-        rows.append(["Spare", f"{more:,}", sold, "note-pos"] if sold else ["Spare", f"{more:,}", "kept as stock"])
+        sold = {"jbv": "Sold at JBV", "jsv": "Sold at JSV", "fountain": "Sold in Fountain"}.get(how)
+        rows.append(["Spare", f"{more:,}", ""])
+        if sold:
+            rows.append([sold, fmt_isk(got or 0), ""])
     if covered:
-        rows.append(["Already covered", f"{covered:,}", "parts already made"])
-    rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
-             ["Building", f"{coming - lent:,}", "running jobs"],
-             *([["Earlier build", f"{lent:,}", "its spare"]] if lent else []),
-             ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
-             ["Price each", fmt_isk(t.get("price") or 0), t.get("src") or ""]]
+        rows.append(["Already covered", f"{covered:,}", ""])
+    rows += [["In stock", f"{have:,}", ""],
+             ["Building", f"{coming - lent:,}", ""],
+             *([["Earlier build", f"{lent:,}", ""]] if lent else []),
+             ["Still short", f"{short:,}", ""],
+             ["Price each", fmt_isk(t.get("price") or 0) + (f" · {t['src']}" if t["kind"] == "buy" and t.get("src") else ""), ""]]
     if t.get("below"):
         w = t["below"]
-        rows += [[label, w[k], "items below"] for k, label in (("react", "To react"), ("build", "To build"), ("run", "Running")) if w[k]]
+        rows += [[label, f"{w[k]:,}", ""] for k, label in (("react", "React below"), ("build", "Build below"), ("run", "Running below")) if w[k]]
     f = t.get("fountain")
     if f and f.get("top"):
-        rows.append(["Fountain market", fmt_isk(f["top"]),
-                     f"saves {fmt_isk(f['saves'])}" if (f.get("saves") or 0) >= 1 else f"{f.get('listed', 0):,} listed"])
+        rows.append(["Fountain market", fmt_isk(f["top"]), ""])
+        if (f.get("saves") or 0) >= 1:
+            rows.append(["Fountain saves", fmt_isk(f["saves"]), ""])
     if t.get("at"):
-        # (a fourth entry draws the value as the tile's own badge: amber when it is your choice)
-        rows.append(["Reacted in" if t.get("act") == "reaction" else "Built in", t["at"],
-                     "your choice" if t.get("moved") else "automatic", "is-set" if t.get("moved") else "is-at"])
+        rows.append(["Reacted in" if t.get("act") == "reaction" else "Built in", t["at"], "", "is-set" if t.get("moved") else "is-at"])
     return {"covered": covered, "state": state, "face": amount(qty), "says": whole, "says_part": part,
             "bar": [round(stock, 2), round(jobs, 2)], "part": bool(coming and short), "card": rows}
 

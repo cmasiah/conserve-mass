@@ -955,6 +955,9 @@ def test_every_search_field_says_search_in_one_look():
     assert not bad, bad
     for css in ("static/app.css", "static/orchard/orchard.css"):
         assert 'input[placeholder="Search.."]::placeholder' in (root / css).read_text()
+    # the reply box on a request wears the same look
+    assert 'input[placeholder="Reply.."]::placeholder' in (root / "static/app.css").read_text()
+    assert 'placeholder="Reply.."' in (root / "templates/cherry.html").read_text()
 
 
 def test_a_contracts_copies_show_as_one_line_per_blueprint():
