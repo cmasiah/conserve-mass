@@ -105,12 +105,11 @@
 /* how far it is covered: stock, then what running jobs will add */
 .ore-hud .pn-m { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; background: #20232a; }
 .ore-hud .pn-m i { display: block; height: 100%; }
-/* jobs in the slots: their part of the bar is a dim track that fills as they run */
-.ore-hud .pn-m.is-run { height: 5px; }
-.ore-hud .pn-m.is-run .m-jobs { background: rgba(96, 165, 250, .28); }
-.ore-hud .pn-m.is-run .m-jobs b { display: block; height: 100%; background: #60a5fa; }
-.ore-hud .pn-m.is-run .m-jobs.is-part { background: rgba(245, 158, 11, .25); }
-.ore-hud .pn-m.is-run .m-jobs.is-part b { background: var(--amber); }
+/* "Building" is a badge that fills as the jobs run: how much of their time is behind them */
+.ore-hud .pn-tile .pn-s.pn-bd { position: relative; display: inline-block; vertical-align: bottom; max-width: 100%; box-sizing: border-box; padding: 0 .4rem; border: 1px solid rgba(96, 165, 250, .6); border-radius: 2px;
+  color: #dbeafe; font-size: .74rem; line-height: 1.35; white-space: nowrap; }
+.ore-hud .pn-bd i { position: absolute; inset: 0 auto 0 0; background: rgba(59, 130, 246, .6); }
+.ore-hud .pn-tile .pn-bd b { position: relative; color: inherit; font: inherit; font-weight: 600; }
 /* set by you */
 .ore-hud .pn-tile.is-set::after { content: ""; position: absolute; top: .4rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .pn-dots { position: absolute; right: 0; bottom: 3px; width: 1.5rem; height: 1.6rem; padding: 0; border: 0 !important; border-radius: 0 !important; background: none !important;

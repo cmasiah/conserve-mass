@@ -49,12 +49,12 @@
     const text = t.dataset.tip || '', head = t.dataset.tipHead || '';
     let rows = [];
     if (t.dataset.tipRows) { try { rows = JSON.parse(t.dataset.tipRows) || []; } catch (_) { rows = []; } }
-    // data-tip-time='[[start,end],...]': the card opens with those jobs' bar, percentage and finish
+    // data-tip-time='[[start,end],...]': the card opens with those jobs' percentage and finish, and ends in their bar and the time left
     let bar = '';
     if (t.dataset.tipTime && window.cmassTimes) {
       const jobs = JSON.parse(t.dataset.tipTime);
       rows = window.cmassTimes.rows(jobs).concat(rows);
-      bar = `<div class="ftip-bar"><i style="width:${window.cmassTimes.pct(jobs).toFixed(1)}%"></i></div>`;
+      bar = `<div class="ftip-bar"><i style="width:${window.cmassTimes.pct(jobs).toFixed(1)}%"></i><b>${window.cmassTimes.rest(jobs)}</b></div>`;
     }
     if (!text && !head && !rows.length) return hideLabel();
     into(label, hostOf(t));
@@ -62,10 +62,10 @@
     if (head || rows.length) {
       const esc = window.cmassEsc || (v => String(v));
       const notes = rows.some(r => r[2] != null && r[2] !== '');
-      label.innerHTML = (head ? `<div class="ftip-head">${esc(head)}</div>` : '') + bar +
+      label.innerHTML = (head ? `<div class="ftip-head">${esc(head)}</div>` : '') +
         (rows.length ? `<div class="ftip-rows${notes ? ' has-notes' : ''}">${rows.map(r => `<span>${esc(r[0])}</span><b>${r[3] && r[3] !== 'note-pos' ? `<i class="ftip-pill ${esc(r[3])}">${esc(r[1] == null ? '' : r[1])}</i>` : esc(r[1] == null ? '' : r[1])}</b>` +
           (notes ? `<i${r[3] === 'note-pos' ? ' class="pos"' : ''}>${esc(r[2] == null ? '' : r[2])}</i>` : '')).join('')}</div>` : '') +
-        (text ? `<div class="ftip-foot">${esc(text)}</div>` : '');
+        (text ? `<div class="ftip-foot">${esc(text)}</div>` : '') + bar;
       label.classList.add('ftip-rich');
     } else {
       label.textContent = text;

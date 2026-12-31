@@ -2131,3 +2131,5 @@ def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seed
     t = lambda h: int((now + timedelta(hours=h)).timestamp())      # noqa: E731
     assert tile["coming"] == 20 and tile["run"] == [[t(-1), t(3)], [t(-1), t(9)]]      # the third job is not needed for the twenty
     assert "/static/times.js" in page
+    js = client.get("/static/plan.js").text
+    assert "pn-bd" in js and "data-job-word" in js and "data-job-left" not in js      # "Building" stays the word, on a badge that fills

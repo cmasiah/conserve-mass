@@ -79,8 +79,8 @@
       ${t.below ? `<i class="pn-b">▾${t.below.react + t.below.build + t.below.run}</i>` : ''}
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
-      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span></span>
-      ${t.kind === 'final' ? '' : `<span class="pn-m${run ? ' is-run' : ''}"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}" style="width:${jobs}%">${run ? `<b data-job-bar="${run}"></b>` : ''}</i></span>`}
+      <span class="pn-l num"><b>${amt(qty)}</b>${run && cls === 'jobs' ? `<span class="pn-s pn-bd"><i data-job-bar="${run}"></i><b data-job-word="${run}">${esc(text)}</b></span>` : `<span class="pn-s">${esc(text)}</span>`}</span>
+      ${t.kind === 'final' ? '' : `<span class="pn-m"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}" style="width:${jobs}%"></i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     return el;
   }
