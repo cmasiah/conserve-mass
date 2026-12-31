@@ -31,8 +31,8 @@
   };
   const rows = jobs => {
     const ends = jobs.map(j => j[1]).sort((a, b) => a - b), first = ends[0], last = ends[ends.length - 1];
-    const out = [['Progress', Math.floor(pct(jobs)) + '%', jobs.length > 1 ? `${jobs.length} jobs` : '']];
-    if (at(first) !== at(last)) out.push(['First done', at(first), left(first)]);
+    const out = [['Progress', Math.floor(pct(jobs)) + '%', '']];
+    if (at(first) !== at(last)) out.push(['First done', at(first), '']);
     out.push([at(first) !== at(last) ? 'All done' : 'Done', at(last), '']);
     return out;
   };

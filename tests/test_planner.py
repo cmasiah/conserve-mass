@@ -977,8 +977,8 @@ def test_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monke
     assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
     assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
     assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
-    assert trit["card"][:3] == [["Need", "2,752", ""], ["Already covered", "854", "parts already made"],
-                                ["In stock", "2,000", "uses 1,898"]]
+    assert trit["card"][:3] == [["Need", "2,752", ""], ["Already covered", "854", ""],
+                                ["In stock", "2,000", ""]]
     # Something really short says how much, and its bar stops there.
     seeded.get(Asset, 2).quantity = 1000
     seeded.commit()
@@ -1257,7 +1257,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
     assert (tile["qty"], tile["more"], tile["face"]) == (30, 10, "30")
-    assert tile["card"][0] == ["Need", "30", "20 for the build"]
+    assert tile["card"][0] == ["Need", "30", ""]
     # The spare are made to be sold: to a corp mate at Jita buy unless you say otherwise, and the profit counts it.
     from app.models import MarketPrice
     from app.services import planner
@@ -1268,13 +1268,13 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
     assert res.spare_sold == [{"type_id": PART, "units": 10, "how": "jbv", "each": jbv, "isk": 10 * jbv}]
     assert res.profit == pytest.approx(res.sell_net + 10 * jbv - res.total_before)
     assert planner.ladder(res, data)["sale"] == pytest.approx(res.sell_gross + 10 * jbv)
-    assert ["Spare", "10", f"sold at JBV · {fmt_isk(10 * jbv)}", "note-pos"] in tile["card"] and tile["spare"] == "jbv"
+    assert ["Spare", "10", ""] in tile["card"] and ["Sold at JBV", fmt_isk(10 * jbv), ""] in tile["card"] and tile["spare"] == "jbv"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "keep"})
     kept, _ = now()
     assert kept.spare_sale == 0 and kept.profit == pytest.approx(res.profit - 10 * jbv)
     page = _steps(client, "plan")
     tile = next(t for t in _model(page)["tiles"].values() if t["id"] == PART)
-    assert ["Spare", "10", "kept as stock"] in tile["card"] and tile["spare"] == "keep"
+    assert ["Spare", "10", ""] in tile["card"] and not [r for r in tile["card"] if r[0].startswith("Sold")] and tile["spare"] == "keep"
     client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "spare": "jsv"})
     sold, _ = now()
     jsv = float(seeded.get(MarketPrice, PART).jita_sell)
@@ -2132,5 +2132,6 @@ def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seed
     assert tile["coming"] == 20 and tile["run"] == [[t(-1), t(3)], [t(-1), t(9)]]      # the third job is not needed for the twenty
     assert "/static/times.js" in page
     js = client.get("/static/plan.js").text
+    assert all(r[2] == "" for r in tile["card"])                                       # a name and a value, nothing beside them
     # the bar's front is the time run, inside a track as wide as what the jobs cover; no badge
     assert "data-job-bar" in js and "data-job-left" in js and "pn-bd" not in js
