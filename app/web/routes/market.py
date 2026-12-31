@@ -115,7 +115,7 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
 
 
 @router.get("/pi")
-def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db: Session = Depends(get_db, scope="function")):
+def pi_page(request: Request, background: BackgroundTasks, sort: str = "soon", db: Session = Depends(get_db, scope="function")):
     now = utcnow()
     chars = list(db.scalars(select(Character).order_by(Character.name)))
     names = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.name.in_(ALL_SKILLS)))}
@@ -151,5 +151,8 @@ def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db:
         sort = "soon"
         rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
     from app.services import sync_info
-    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
+    # Pilots with no colonies are only there for their skills: folded away under the others.
+    without = [r for r in rows if not r["colonies"]]
+    rows = [r for r in rows if r["colonies"]]
+    return render(request, "pi.html", rows=rows, without=without, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
                   sync_feeds=sync_info.feeds(db, "industry"))

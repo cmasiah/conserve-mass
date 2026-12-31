@@ -139,3 +139,18 @@ class PiSample(Base):
     planet_id: Mapped[int] = mapped_column(BigInteger, index=True)
     taken_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     data: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class PiDay(Base):
+    """What one planet made on one day, added up from its snapshots (pi.roll_up). These lines
+    stay; the snapshots behind them go after two weeks."""
+    __tablename__ = "pi_days"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    planet_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    made: Mapped[float] = mapped_column(Float, default=0.0)
+    hauled: Mapped[float] = mapped_column(Float, default=0.0)
+    down_h: Mapped[float] = mapped_column(Float, default=0.0)
+    full_h: Mapped[float] = mapped_column(Float, default=0.0)
+    units: Mapped[str] = mapped_column(Text, default="{}")     # {type_id: units made}
