@@ -228,7 +228,7 @@ def says(t: dict) -> dict:
     jobs = min(100.0, coming * 100 / qty) if qty else 0.0
     stock = max(0.0, min(100.0 - jobs, (qty - short - coming) * 100 / qty)) if qty and not final else 0.0
     more = t.get("more", 0)
-    rows = [["Need", f"{qty:,}", f"{qty - more:,} for the build" if more else "whole build"]]
+    rows = [["Need", f"{qty:,}", f"{qty - more:,} for the build" if more else ""]]
     if more:
         sp = t.get("spare") or {}                    # the tree's tile: {how, isk}; the model's: how, with spare_isk beside it
         how, got = (sp.get("how"), sp.get("isk")) if isinstance(sp, dict) else (sp, t.get("spare_isk"))
@@ -238,9 +238,9 @@ def says(t: dict) -> dict:
     if covered:
         rows.append(["Already covered", f"{covered:,}", "parts already made"])
     rows += [["In stock", f"{have:,}", f"uses {used:,}" if used < have else ""],
-             ["Building", f"{coming - lent:,}", "running jobs"],
+             ["Building", f"{coming - lent:,}", ""],
              *([["Earlier build", f"{lent:,}", "its spare"]] if lent else []),
-             ["Still short", f"{short:,}", "to buy" if t["kind"] == "buy" else "to make"],
+             ["Still short", f"{short:,}", ""],
              ["Price each", fmt_isk(t.get("price") or 0), t.get("src") or ""]]
     if t.get("below"):
         w = t["below"]

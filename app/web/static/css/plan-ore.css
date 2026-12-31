@@ -105,11 +105,16 @@
 /* how far it is covered: stock, then what running jobs will add */
 .ore-hud .pn-m { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 3px; background: #20232a; }
 .ore-hud .pn-m i { display: block; height: 100%; }
-/* "Building" is a badge that fills as the jobs run: how much of their time is behind them */
-.ore-hud .pn-tile .pn-s.pn-bd { position: relative; display: inline-block; vertical-align: bottom; max-width: 100%; box-sizing: border-box; padding: 0 .4rem; border: 1px solid rgba(96, 165, 250, .6); border-radius: 2px;
-  color: #dbeafe; font-size: .74rem; line-height: 1.35; white-space: nowrap; }
-.ore-hud .pn-bd i { position: absolute; inset: 0 auto 0 0; background: rgba(59, 130, 246, .6); }
-.ore-hud .pn-tile .pn-bd b { position: relative; color: inherit; font: inherit; font-weight: 600; }
+/* Jobs in the slots: their part of the bar is a light track as wide as what they cover, the
+   bright front is the time they have run, and the pulse goes from there to the track's end. */
+.ore-hud .pn-m.is-run { height: 5px; }
+.ore-hud .m-jobs.is-run { --run: #3b82f6; --track: rgba(96, 165, 250, .32); --pulse: #93c5fd; display: flex; background: var(--track); animation: none; }
+.ore-hud .m-jobs.is-run.is-part { --run: var(--amber); --track: rgba(245, 158, 11, .28); --pulse: #fcd34d; background: var(--track); }
+.ore-hud .m-jobs.is-run::after { content: none; }
+.ore-hud .m-jobs.is-run b { flex: 0 0 auto; height: 100%; background: var(--run); }
+.ore-hud .m-jobs.is-run s { flex: 1 1 0; position: relative; height: 100%; overflow: hidden; }
+.ore-hud .m-jobs.is-run s::after { content: ""; position: absolute; inset: 0; background: var(--pulse); transform-origin: left center; transform: scaleX(0); animation: pn-fill 11s cubic-bezier(.35, 0, .25, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .ore-hud .m-jobs.is-run s::after { animation: none; } }
 /* set by you */
 .ore-hud .pn-tile.is-set::after { content: ""; position: absolute; top: .4rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .pn-dots { position: absolute; right: 0; bottom: 3px; width: 1.5rem; height: 1.6rem; padding: 0; border: 0 !important; border-radius: 0 !important; background: none !important;

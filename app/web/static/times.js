@@ -2,7 +2,7 @@
 //   data-job-left="end[,last end]"   text: "17h 7m", or "10h 52m – 14h 51m" ("Ready" once over)
 //   data-job-at="end[,last end]"     text: "Tomorrow 1:03 PM", or a range
 //   data-job-bar="[[start,end],...]" width: how far the jobs are, together
-//   data-job-word="[[start,end],...]" a word ("Building") that turns into "Ready" when all of them are over
+//   data-job-note                    what follows a countdown (" left"), dropped once it says Ready
 // Times are epoch seconds. tips.js asks rows(), pct() and rest() for the hover of a [data-tip-time].
 (() => {
   const now = () => Date.now() / 1000;
@@ -41,10 +41,9 @@
   function apply(root) {
     root.querySelectorAll('[data-job-left]').forEach(el => {
       const [a, b] = nums(el.dataset.jobLeft), text = span(a, b, left);
-      put(el, text);
+      put(el, text === 'Ready' ? text : text + (el.dataset.jobNote || ''));
     });
     root.querySelectorAll('[data-job-at]').forEach(el => { const [a, b] = nums(el.dataset.jobAt); put(el, span(a, b, at)); });
-    root.querySelectorAll('[data-job-word]').forEach(el => { if (JSON.parse(el.dataset.jobWord).every(j => j[1] <= now())) put(el, 'Ready'); });
     root.querySelectorAll('[data-job-bar]').forEach(el => { el.style.width = pct(JSON.parse(el.dataset.jobBar)).toFixed(1) + '%'; });
   }
   window.cmassTimes = { apply, rows, pct, rest };

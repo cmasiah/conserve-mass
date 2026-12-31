@@ -970,14 +970,14 @@ def test_a_tile_is_only_short_when_something_is_left_to_do(client, seeded, monke
     part = next(t for t in model.values() if t["id"] == PART)
     assert (part["qty"], part["have"], part["used"], part["coming"], part["short"]) == (20, 12, 12, 8, 0)
     assert (part["state"], part["says"], part["bar"], part["covered"]) == ("jobs", "Building", [60.0, 40.0], 0)
-    assert ["Building", "8", "running jobs"] in part["card"]
+    assert ["Building", "8", ""] in part["card"]
     # Tritanium: the whole build takes 2,752 (the hull's 1,898 and the plates' 854). The plates
     # are made or being made, so only the hull's 1,898 is used and 854 is never needed.
     trit = next(t for t in model.values() if t["id"] == TRIT)
     assert (trit["qty"], trit["have"], trit["used"], trit["short"], trit["coming"]) == (2752, 2000, 1898, 0, 0)
     assert res.plan.buy.get(TRIT, 0) == 0 and res.before.need[TRIT] == 2752
     assert (trit["covered"], trit["state"], trit["says"], trit["bar"]) == (854, "stock", "In stock", [100.0, 0.0])
-    assert trit["card"][:3] == [["Need", "2,752", "whole build"], ["Already covered", "854", "parts already made"],
+    assert trit["card"][:3] == [["Need", "2,752", ""], ["Already covered", "854", "parts already made"],
                                 ["In stock", "2,000", "uses 1,898"]]
     # Something really short says how much, and its bar stops there.
     seeded.get(Asset, 2).quantity = 1000
@@ -2132,4 +2132,5 @@ def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seed
     assert tile["coming"] == 20 and tile["run"] == [[t(-1), t(3)], [t(-1), t(9)]]      # the third job is not needed for the twenty
     assert "/static/times.js" in page
     js = client.get("/static/plan.js").text
-    assert "pn-bd" in js and "data-job-word" in js and "data-job-left" not in js      # "Building" stays the word, on a badge that fills
+    # the bar's front is the time run, inside a track as wide as what the jobs cover; no badge
+    assert "data-job-bar" in js and "data-job-left" in js and "pn-bd" not in js
