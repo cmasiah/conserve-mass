@@ -1,0 +1,7 @@
+{#- JBV, JSV and Fountain beside each other on a shopping list, and the Janice link. -#}
+{% from "partials/tipcard.html" import tc %}
+{% macro px(v) -%}{{ '—' if not v else '{:,.2f}'.format(v) if v < 10000 else v | isk }}{%- endmacro %}
+{% macro heads() -%}<th class="num" data-sort="num">JBV</th><th class="num" data-sort="num">JSV</th><th class="num" data-sort="num">FTN</th>{%- endmacro %}
+{% macro cells(name, q, qty=0) %}{% set q = q or {} %}<td class="num dim" data-v="{{ q.jbv or 0 }}">{{ px(q.jbv) }}</td><td class="num dim" data-v="{{ q.jsv or 0 }}">{{ px(q.jsv) }}</td>
+  <td class="num {{ 'pos' if q.best == 'ftn' else 'dim' }}" data-v="{{ q.ftn or 0 }}" {% if q.ftn %}{{ tc(name, [['Cheapest order', px(q.ftn), ''], ['Listed there', '{:,}'.format(q.listed or 0), ''], ['To buy', '{:,}'.format(qty), '']] + ([['Under JBV', '%.1f%%' | format((q.jbv - q.ftn) * 100 / q.jbv), '']] if q.best == 'ftn' and q.jbv else [])) }}{% endif %}>{% if q.best == 'ftn' %}<i class="hv-pill hv-pill-ok bw-ftn">FTN</i> {% endif %}{{ px(q.ftn) }}</td>{% endmacro %}
+{% macro janice(csrf, text) %}<button type="button" class="ore-chip" data-janice="{{ text }}" data-csrf="{{ csrf }}">Create Janice link</button>{% endmacro %}

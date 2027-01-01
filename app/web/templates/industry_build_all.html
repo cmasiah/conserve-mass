@@ -4,6 +4,7 @@
 {% from "partials/build/track.html" import track %}
 {% from "partials/planner_nav.html" import planner_nav %}
 {% from "partials/cherry_icon.html" import cherry %}
+{% import "partials/build/quotes.html" as quote %}
 {% block title %}All builds · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/planner-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/plan-ore.css?v={{ ASSET_V }}"><link rel="stylesheet" href="/static/css/build-ore.css?v={{ ASSET_V }}">{% endblock %}
 {% block content %}
@@ -27,17 +28,19 @@
 {% if step == 'buy' %}
 <section class="ore-panel" id="bw-buy">
   <div class="pl-th"><h2>Buying plan</h2>{% if A.buy.n %}<i class="hv-pill">{{ A.buy.isk | isk }}</i><i class="hv-pill">{{ A.buy.n }} item{{ 's' if A.buy.n != 1 }}</i>
-    <button type="button" class="ore-chip" data-copy="{{ A.buy.text }}" {{ tc('Copy everything', [['Items', A.buy.n, ''], ['Builds', B | length, 'added up']]) }}>Copy everything</button>{% else %}<i class="hv-pill hv-pill-ok">Nothing to buy</i>{% endif %}</div>
+    <button type="button" class="ore-chip" data-copy="{{ A.buy.text }}" {{ tc('Copy everything', [['Items', A.buy.n, ''], ['Builds', B | length, 'added up']]) }}>Copy everything</button>
+    {{ quote.janice(csrf, A.buy.text) }}{% else %}<i class="hv-pill hv-pill-ok">Nothing to buy</i>{% endif %}</div>
   {% for sec in A.buy.sections %}
   <details class="pl-gx" open>
     <summary class="pl-g"><i class="hv-pill {{ 'hv-pill-ok' if sec.key == 'fountain' else 'hv-pill-front' }}">{{ 'Keepstar' if sec.key == 'fountain' else 'Buy' }}</i>
       <span>{{ sec.label }} · {{ sec.n }} item{{ 's' if sec.n != 1 }} · <b class="num">{{ sec.isk | isk }}</b></span>
       <button type="button" class="ore-chip" data-copy="{{ sec.text }}">Copy list</button></summary>
-    <table class="ore-t sortable bw-all-t" data-sort-key="build-all-buy">
-      <thead><tr><th data-sort="text">Item</th>{% for b in B %}<th class="num" data-sort="num" {{ tc('Build ' ~ b.n, [['Name', b.name, '']]) }}>{{ b.n }}</th>{% endfor %}<th class="num" data-sort="num" data-default="desc">To buy</th></tr></thead>
-      <tbody>{% for r in sec.rows %}<tr><td class="pl-gx-n" data-v="{{ r.name }}">{% if r.type_id %}{{ ic(r.type_id) }} {% endif %}<span data-copy="{{ r.name }}">{{ r.name }}</span></td>
+    <div class="bw-buy-w"><table class="ore-t sortable bw-all-t bw-all-buy" data-sort-key="build-all-buy">
+      <thead><tr><th data-sort="text">Item</th>{% for b in B %}<th class="num" data-sort="num" {{ tc('Build ' ~ b.n, [['Name', b.name, '']]) }}>{{ b.n }}</th>{% endfor %}{{ quote.heads() }}<th class="num" data-sort="num" data-default="desc">To buy</th></tr></thead>
+      <tbody>{% for r in sec.rows %}{% set q = A.buy.quotes.get(r.type_id) or {} %}<tr><td class="pl-gx-n" data-v="{{ r.name }}" {{ tc(r.name, [['To buy', '{:,}'.format(r.total), ''], ['In stock', '{:,}'.format(r.have), ''], ['JBV', quote.px(q.jbv) | trim, ''], ['JSV', quote.px(q.jsv) | trim, ''], ['Fountain market', quote.px(q.ftn) | trim, '']] + ([['Listed there', '{:,}'.format(q.listed), '']] if q.listed else []) + [['All at JBV', (q.jbv * r.total) | isk if q.jbv else '—', '']]) }}>{% if r.type_id %}{{ ic(r.type_id) }} {% endif %}<span data-copy="{{ r.name }}">{{ r.name }}</span></td>
         {% for q in r.per %}<td class="num dim" data-v="{{ q }}">{{ '{:,}'.format(q) if q else '—' }}</td>{% endfor %}
-        <td class="num" data-v="{{ r.total }}"><b>{{ '{:,}'.format(r.total) }}</b></td></tr>{% endfor %}</tbody></table>
+        {{ quote.cells(r.name, A.buy.quotes.get(r.type_id), r.total) }}
+        <td class="num" data-v="{{ r.total }}"><b>{{ '{:,}'.format(r.total) }}</b></td></tr>{% endfor %}</tbody></table></div>
   </details>
   {% endfor %}
 </section>
@@ -72,7 +75,7 @@
    Every form that would change the list is switched off; the builds bar, Ask the Orchard and
    the price refresh still work. */
 document.querySelectorAll('#live form[method="post"]').forEach(function (f) {
-  if (f.closest('#bw-builds, dialog#orchard-ask') || /orchard-request|prices\/refresh|hubs-check|planner\/switch/.test(f.getAttribute('action') || '')) return;
+  if (f.closest('#bw-builds, dialog#orchard-ask') || /build\/janice|orchard-request|prices\/refresh|hubs-check|planner\/switch/.test(f.getAttribute('action') || '')) return;
   f.classList.add('is-off');
   f.addEventListener('submit', function (e) { e.preventDefault(); e.stopImmediatePropagation(); }, true);
   f.querySelectorAll('button, select').forEach(function (c) { c.disabled = true; });
@@ -81,5 +84,6 @@ document.querySelectorAll('#live form[method="post"]').forEach(function (f) {
 </script>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
+<script src="/static/janice.js?v={{ ASSET_V }}"></script>
 {% if step == 'blueprints' %}<script src="/static/orchard-ask.js?v={{ ASSET_V }}"></script>{% endif %}
 {% endblock %}

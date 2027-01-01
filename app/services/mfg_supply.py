@@ -252,6 +252,27 @@ def home_levels(db: Session, s: dict, ids) -> dict[int, tuple[list, object, int]
     return out
 
 
+def quotes(db: Session, s: dict, ids) -> dict[int, dict]:
+    """What an item sells for in each place, side by side and before shipping or fees:
+    {type: {jbv, jsv, ftn, listed (units for sale in the home market), best ("ftn" when its
+    cheapest order is under both Jita prices)}}. Prices already kept: nothing is fetched."""
+    ids = {t for t in ids if t}
+    if not ids:
+        return {}
+    rows = {p.type_id: p for p in db.scalars(select(MarketPrice).where(MarketPrice.type_id.in_(ids)))}
+    home = home_levels(db, s, ids)
+    out = {}
+    for t in ids:
+        p, book = rows.get(t), home.get(t)
+        real = p is not None and p.source != "esi"              # (CCP's average is no Jita price)
+        jbv, jsv = (p.jita_buy, p.jita_sell) if real else (None, None)
+        ftn = book[0][0][0] if book and book[0] else None
+        jita = [x for x in (jbv, jsv) if x]
+        out[t] = {"jbv": jbv, "jsv": jsv, "ftn": ftn, "listed": book[2] if book else None,
+                  "best": "ftn" if ftn and jita and ftn < min(jita) else None}
+    return out
+
+
 def depth_levels(db: Session, ids) -> dict[int, tuple[list, object, int]]:
     """{type: (levels, fetched at, units listed)}."""
     import json as _json

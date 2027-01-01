@@ -1,0 +1,28 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/pi/bits.html" import planet, scan_form %}
+{% macro spot(p) %}<span class="pi-who">{{ planet(p.kind, p.type_id, 26) }}<span {{ tc(p.called, [['Planet', p.kind | title, ''], ['Export tax', '%g%%' | format(p.tax), '']] + ([['Owner', p.owner, '']] if p.owner else [])) }}>{{ p.called }}</span></span>{% endmacro %}
+{% macro dens(o) %}{% for raw, v in o.found %}<span class="pf-d">{{ raw }} <b>{{ '%g' | format(v) }}</b></span>{% endfor %}{% endmacro %}
+{% macro money(v) %}{% if v is none %}<span class="warn">no price</span>{% else %}<b class="{{ 'pos' if v > 0 else 'neg' }}">{{ v | isk }}</b>{% endif %}{% endmacro %}
+{% if not sheets %}<section class="ore-panel"><div class="pi-head"><h2>Scan sheet</h2><span class="ore-sub">none read yet</span></div>{{ scan_form(csrf, sheets) }}</section>
+{% else %}
+<div class="ore-bar"><form data-live action="/industry/pi" class="pf-bar"><input type="hidden" name="view" value="find">
+    <label><span class="pt-lab">Near</span><select name="hub">{% for h in a.hubs %}<option{{ ' selected' if a.at and h == a.at.name }}>{{ h }}</option>{% endfor %}</select></label>
+    <label><span class="pt-lab">Within</span><select name="within">{% for j in jumps_to %}<option value="{{ j }}"{{ ' selected' if j == within }}>{{ j }} jumps</option>{% endfor %}</select></label>
+    <label><span class="pt-lab">Make</span><select name="make"><option value="">Best ISK</option>
+      {% if short %}<optgroup label="Builds need">{% for n in short %}<option value="{{ n.id }}"{{ ' selected' if pick and pick.id == n.id }}>{{ n.name }}</option>{% endfor %}</optgroup>{% endif %}
+      {% for t in (2, 1) %}<optgroup label="P{{ t }}">{% for d in a.digs if d.tier == t %}<option value="{{ d.id }}"{{ ' selected' if pick and pick.id == d.id and pick.id not in short | map(attribute='id') }}>{{ d.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <label><span class="pt-lab">Visit every</span><select name="days">{% for d in programs %}<option value="{{ d }}"{{ ' selected' if d == days }}>{{ d }} days</option>{% endfor %}</select></label></form>
+  <span class="ore-spacer"></span><span class="pt-facts"><span>Prices <b>{{ basis }}</b></span><span>Heads <b>{{ a.heads }}</b></span>
+    <span>{% if a.known %}Yield from <b>{{ a.known }}</b> of your extractors{% else %}<b class="warn">Yield not measured yet</b>{% endif %}</span></span><button type="button" class="ore-chip" data-open-dialog="pi-scan">Scan sheets</button></div>
+{% for title, packs, shut in (('Free slots', plan | selectattr('has') | list, False), ('Pilots without planets', plan | rejectattr('has') | list, True)) if packs %}
+<details class="ore-panel pf-slots" data-keep="pf-{{ loop.index }}"{{ '' if shut else ' open' }}><summary>{{ title }} <span class="ore-tag">{{ packs | sum(attribute='free') }} open</span></summary>
+  <table class="ore-t pf-plan" data-nosort><thead><tr><th>Pilot</th><th>Planet</th><th class="num">Jumps</th><th>Make</th><th>Density</th><th class="num">Units / day</th><th class="num">≈ ISK / day</th></tr></thead>
+    <tbody>{% for r in packs %}{% for p in r.picks %}<tr class="{{ 'is-first' if loop.first }}"><td>{% if loop.first %}<span class="pi-who"><img src="/img/characters/{{ r.pilot.character_id }}/portrait?size=64" width="26" height="26" alt="" loading="lazy"><span {{ tc(r.pilot.name, [['Running', r.has, ''], ['Free slots', r.free, ''], ['Flies a Deluge', 'Yes' if r.flies else 'No', ''], ['These add', r.net | isk, 'a day']]) }}>{{ r.pilot.name }}</span></span>{% endif %}</td>
+      <td>{{ spot(p.spot) }}</td><td class="num">{{ p.spot.jumps }}</td><td>{{ p.make.name }}{% if p.why %} <i class="hv-pill hv-pill-ok">{{ p.why }}</i>{% endif %}</td><td>{{ dens(p.make) }}</td>
+      <td class="num">{{ '{:,.0f}'.format(p.make.units) }}</td><td class="num">{{ money(p.make.net) }}</td></tr>{% endfor %}{% endfor %}</tbody></table></details>{% endfor %}
+<section class="ore-panel pt-cmp"><div class="pi-head"><h2>Unused planets</h2><span class="ore-sub">{{ spots | length }}{% if a.at %} within {{ within }} jumps of {{ a.at.name }}{% endif %}</span></div>
+  {% if spots %}<table class="ore-t sortable" id="pi-find" data-sort-key="pi-find" data-page-size="20"><thead><tr><th data-sort="text">Planet</th><th class="num" data-sort="num" data-default="asc">Jumps</th><th data-sort="text">Make</th><th data-sort="num">Density</th><th class="num" data-sort="num">Units / day</th><th class="num" data-sort="num" data-default="desc">≈ ISK / day</th><th class="num" data-sort="num">Tax</th></tr></thead>
+    <tbody>{% for x in spots %}{% set p = x.spot %}{% set o = x.make %}{% set ns = namespace(rows=[]) %}{% for z in p.offers[:6] %}{% set ns.rows = ns.rows + [[z.name, z.net | isk if z.net is not none else '—', '']] %}{% endfor %}
+      <tr><td data-v="{{ p.called }}">{{ spot(p) }}</td><td class="num" data-v="{{ p.jumps if p.jumps is not none else 99 }}">{{ p.jumps if p.jumps is not none else '—' }}</td><td data-v="{{ o.name }}"><span {{ tc('Could make, a day', ns.rows) }}>{{ o.name }}</span></td>
+      <td data-v="{{ o.found | map(attribute=1) | min }}">{{ dens(o) }}</td><td class="num" data-v="{{ o.units }}">{{ '{:,.0f}'.format(o.units) }}</td><td class="num" data-v="{{ o.net if o.net is not none else -1e15 }}">{{ money(o.net) }}</td><td class="num" data-v="{{ p.tax }}">{{ '%g%%' | format(p.tax) }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<span class="ore-empty">None this close</span>{% endif %}</section>{% endif %}

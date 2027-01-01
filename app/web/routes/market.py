@@ -15,7 +15,7 @@ from app.models import (Character, CharacterSkill, Corporation, EntityName, EsiT
                         MarketBest, MarketOrder, SdeType, WalletTransaction)
 from app.security import require_csrf, require_user
 from app.services.assets import type_names
-from app.web.templating import render
+from app.web.templating import flash, render
 
 router = APIRouter(prefix="/industry", dependencies=[Depends(require_user)])
 SELL_WINDOW = timedelta(days=14)
@@ -115,7 +115,7 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
     return out
 
 
-VIEWS = (("today", "Today"), ("planets", "Planets"), ("run", "Reset run"), ("compare", "Compare"), ("history", "History"))
+VIEWS = (("today", "Today"), ("planets", "Planets"), ("run", "Reset run"), ("map", "Map"), ("find", "Find"), ("compare", "Compare"), ("history", "History"))
 TIERS = ((0, "All"), (1, "P1"), (2, "P2"), (3, "P3"), (4, "P4"))
 GROUPS = (("pilot", "Pilot"), ("system", "System"), ("product", "Product"))
 
@@ -143,15 +143,37 @@ def _pilots(db: Session, by_char: dict[int, list[dict]]) -> list[dict]:
     return rows
 
 
+def _around(db: Session, cols: list[dict], days: int, hub: str, within: int, basis: str) -> dict:
+    """The scanned planets near a hub and what they could make: for the Find and Map views."""
+    from app.services import jump, mfg, mfg_supply, pi, pi_compare as cmp, pi_scan
+    from app.services.hauling_v2 import pricing
+    s = pricing.load_settings(db)
+    at = jump.find_system(db, hub) if hub else None
+    at = at or jump.find_system(db, s.home)
+    hubs = sorted({s.home, *s.hubs, *(c["system_name"] for c in cols), *([at.name] if at else [])} - {""})
+    dist = jump.gate_distances(db, at.system_id) if at else {}
+    near = {x for x, d in dist.items() if d <= within}
+    sch, every = pi.recipes(db), pi.all_goods(db)
+    named = dict(db.execute(select(SdeType.type_id, SdeType.name).where(
+        SdeType.type_id.in_(every | {t for x in sch.values() for t in (x["out"], *x["in"])}))).tuples().all())
+    worth, _at = cmp.prices(db, every, basis, mfg_supply.home_market(db, mfg.settings(db))[0])
+    found = pi_scan.scans(db, near | {c["colony"].solar_system_id for c in cols})
+    digs = pi_scan.digs(sch, named, pi.tiers_of(db, every), worth)
+    k, heads, known = pi_scan.per_head(cols, found, days)
+    spots = [p for p in pi_scan.free(db, found, cols, dist, digs, k, heads) if p["system_id"] in near or not near]
+    return {"at": at, "hubs": hubs, "dist": dist, "digs": digs, "spots": spots, "known": known, "heads": heads, "every": every, "named": named}
+
+
 @router.get("/pi")
 def pi_page(request: Request, background: BackgroundTasks, view: str = "today", group: str = "pilot", days: int = 0,
-            price: str = "", tier: int = 0,
+            price: str = "", tier: int = 0, hub: str = "", within: int = 0, make: str = "",
             db: Session = Depends(get_db, scope="function")):
     from app.services import mfg, mfg_supply, pi, pi_compare as cmp, pi_page as pp, sync_info
     now = utcnow()
     view = view if view in dict(VIEWS) else "today"
     group = group if group in dict(GROUPS) else "pilot"
     asked = days
+    within = within if 0 < within <= 12 else 12 if view == "map" else 5
     if days not in pp.PROGRAMS:                             # the length you picked last, in this browser
         kept = request.cookies.get("pi_days", "")
         days = int(kept) if kept.isdigit() and int(kept) in pp.PROGRAMS else 4
@@ -201,6 +223,22 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
         from app.services import planner
         held = planner.reserved(db) if cols else {}
         ctx.update(runs=pp.runs(rows, vol, days, pp.destinations(db), held), programs=pp.PROGRAMS)
+    elif view in ("map", "find"):
+        from app.services import pi_scan
+        basis = request.cookies.get("pi_price", "")
+        basis = basis if basis in dict(cmp.BASES) else "buy"
+        a = _around(db, cols, days, hub, within, basis)
+        ctx.update(a=a, within=within, jumps_to=pi_scan.JUMPS, basis=dict(cmp.BASES)[basis], programs=pp.PROGRAMS)
+        if view == "map":
+            ctx["chart"] = pi_scan.chart(db, cols, a["spots"], a["at"], a["dist"], within)
+        else:
+            needs = [n for n in cmp.build_needs(db, a["every"], cols, a["named"]) if n["left"]]
+            pick = next((d for d in a["digs"] if str(d["id"]) == make), None)
+            rows_ = [{"spot": p, "make": o} for p in a["spots"] for o in [next((o for o in p["offers"] if not pick or o["id"] == pick["id"]), None)] if o]
+            rows_.sort(key=lambda x: pi_scan.rank(x["spot"], x["make"]))
+            dug = {d["id"] for d in a["digs"]}
+            ctx.update(spots=rows_, pick=pick, short=[n for n in needs if n["id"] in dug],
+                       plan=pi_scan.plan(db, everyone, a["spots"], [n["id"] for n in needs if n["id"] in dug], within))
     elif view == "compare":
         bases = dict(cmp.BASES)
         basis = price if price in bases else request.cookies.get("pi_price", "")
@@ -233,7 +271,8 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
         t["n"] += 1
         t["rates"].add(c["tax"])
         t["from"].add(c["tax_from"])
-    res = render(request, "pi.html", view=view, views=VIEWS, days=days, rows=rows, check=pi.accuracy(db), pilots=len(everyone),
+    from app.services import pi_scan
+    res = render(request, "pi.html", view=view, sheets=pi_scan.status(db), agree=pi_scan.agreement(db) if view in ("find", "map") else None, views=VIEWS, days=days, rows=rows, check=pi.accuracy(db), pilots=len(everyone),
                  taxes=sorted(taxes.values(), key=lambda t: t["name"]), now=now, scopes=scope_status(db), tot=pi.totals(by_char), led=led,
                  sync_feeds=sync_info.feeds(db, "industry"), **ctx)
     if asked in pp.PROGRAMS:
@@ -256,6 +295,33 @@ def pi_planet(request: Request, character_id: int, planet_id: int, db: Session =
     pilot = db.get(Character, character_id)
     return render(request, "partials/pi/planet.html", c=c, up=pp.close_up(db, c, now), raws=pp.advice(c, days), bring=pp.bring(c, days), days=days,
                   pilot=pilot.name if pilot else "", now=now)
+
+
+@router.post("/pi/scan")
+async def pi_scan_read(request: Request):
+    """Read a scan sheet: the link you paste, or with none every sheet kept, again. Or forget one."""
+    import asyncio
+    from app.db import session_scope
+    from app.services import pi_scan
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    link, gone = str(form.get("link", "")).strip()[:500], str(form.get("drop", ""))
+    try:
+        if gone:
+            with session_scope() as db:
+                pi_scan.drop(db, gone)
+            return RedirectResponse("/industry/pi?view=find", status_code=303)
+        with session_scope() as db:
+            todo = [pi_scan.link_ids(link)] if link else [(x["id"], x["gid"]) for x in pi_scan.status(db)]
+        if not todo:
+            raise ValueError("Paste the sheet's link first")
+        for sheet, gid in todo:
+            title, planets = await asyncio.to_thread(pi_scan.read, sheet, gid)    # the network first, then one short write
+            with session_scope() as db:
+                pi_scan.store(db, sheet, gid, title, planets, utcnow())
+    except ValueError as e:
+        flash(request, str(e), "error")
+    return RedirectResponse("/industry/pi?view=find", status_code=303)
 
 
 @router.post("/pi/dest")

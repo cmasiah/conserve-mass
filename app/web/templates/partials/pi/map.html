@@ -1,0 +1,10 @@
+{% if chart %}
+<section class="ore-panel pm" id="pm">
+  <div class="pm-bar"><nav class="ore-presets" aria-label="Layout">{% if chart.flat %}<button type="button" class="ore-preset small" data-pm-view="flat">Schematic</button><button type="button" class="ore-preset small" data-pm-view="true">True</button>{% endif %}</nav>
+    <nav class="ore-presets" aria-label="Layers">{% for k, label in (('own', 'Mine'), ('free', 'Unused'), ('gates', 'Gates'), ('names', 'Names')) %}<button type="button" class="ore-preset small" data-pm-layer="{{ k }}">{{ label }}</button>{% endfor %}</nav>
+    <span class="ore-spacer"></span><span class="pt-key"><span><i class="sg-e"></i>Extracting</span><span><i class="sg-s"></i>From stock</span><span><i class="sg-f"></i>Full</span><span><i class="sg-x"></i>Stopped</span>{% if sheets %}<span><i class="pm-k"></i>Unused, by ISK</span>{% endif %}</span>
+    <button type="button" class="ore-chip" data-open-dialog="pi-scan">Scan sheets</button><button type="button" class="ore-chip" data-pm-fit>Fit</button></div>
+  <div class="pm-two"><div class="pm-box"><svg class="pm-svg" role="img" aria-label="Map of the systems around your planets"></svg><div class="pm-tip" hidden></div></div>
+    <aside class="pm-side" aria-live="polite"></aside></div>
+  <script type="application/json" id="pm-data">{{ chart | tojson }}</script>
+</section>{% else %}<div class="ore-panel"><span class="ore-empty">Waiting for the star map</span></div>{% endif %}

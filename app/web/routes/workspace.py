@@ -123,6 +123,26 @@ def overview_page():
     return RedirectResponse("/", status_code=307)
 
 
+@router.post("/janice")
+async def janice_link(request: Request, db: Session = Depends(get_db, scope="function")):
+    """A Janice appraisal of the shopping list on screen. -> {"url"} or {"error"}."""
+    from fastapi.responses import JSONResponse
+
+    from app.security import require_csrf
+    from app.services import prices
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    text = str(form.get("text", "")).strip()
+    key = prices.janice_key(db)
+    db.commit()
+    if not text or len(text) > 60_000:
+        return JSONResponse({"error": "Nothing to send" if not text else "The list is too long"}, status_code=400)
+    try:
+        return {"url": await run_in_threadpool(prices.janice_create, text, key)}
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
+
+
 @router.post("/hubs-check")
 async def hubs_check(request: Request, db: Session = Depends(get_db, scope="function")):
     """Ask Amarr, Dodixie, Rens and Hek what they sell this build's buy list for. Only ever
