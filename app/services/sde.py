@@ -26,7 +26,8 @@ log = logging.getLogger(__name__)
 
 STATUS_KEY = "mfg:sde_status"
 SCHEMA = 5          # bump when the import reads more of CCP's data (2: reprocessing, 3: research times, 4: what everything reprocesses into, 5: planets)
-PI_KEY = "pi:sde"   # {"schematics": {id: {name, cycle, out, qty, in: {item: units}}}, "pins": {type: [kind, m3]}}
+ATTR_POWER_LOAD, ATTR_CPU_LOAD = 15, 49
+PI_KEY = "pi:sde"   # {"schematics": {id: {name, cycle, out, qty, in: {item: units}}}, "pins": {type: [kind, m3, CPU, power]}}
 PIN_KINDS = {"Command Centers": "command", "Spaceports": "launchpad", "Storage Facilities": "storage",
              "Extractor Control Units": "extractor", "Processors": "factory"}
 ACTIVITIES = ("manufacturing", "reaction", "invention", "copying", "research_material", "research_time")
@@ -253,6 +254,10 @@ async def import_sde(force: bool = False) -> dict:
                 await step("decryptors")
                 try:
                     async for r in _rows(z, "typeDogma.jsonl"):
+                        if str(r["_key"]) in pi_pins:            # what the structure takes of a command center
+                            attrs = {a["attributeID"]: a["value"] for a in r.get("dogmaAttributes") or []}
+                            if attrs.get(ATTR_CPU_LOAD) is not None and attrs.get(ATTR_POWER_LOAD) is not None:
+                                pi_pins[str(r["_key"])] += [attrs[ATTR_CPU_LOAD], attrs[ATTR_POWER_LOAD]]
                         if r["_key"] in dec_types:
                             attrs = {a["attributeID"]: a["value"] for a in r.get("dogmaAttributes") or []}
                             decryptors[r["_key"]] = (attrs.get(ATTR_PROB, 1.0), int(attrs.get(ATTR_ME, 0)),

@@ -115,7 +115,8 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
     return out
 
 
-VIEWS = (("today", "Today"), ("planets", "Planets"), ("run", "Reset run"), ("history", "History"))
+VIEWS = (("today", "Today"), ("planets", "Planets"), ("run", "Reset run"), ("compare", "Compare"), ("history", "History"))
+TIERS = ((0, "All"), (1, "P1"), (2, "P2"), (3, "P3"), (4, "P4"))
 GROUPS = (("pilot", "Pilot"), ("system", "System"), ("product", "Product"))
 
 
@@ -144,8 +145,9 @@ def _pilots(db: Session, by_char: dict[int, list[dict]]) -> list[dict]:
 
 @router.get("/pi")
 def pi_page(request: Request, background: BackgroundTasks, view: str = "today", group: str = "pilot", days: int = 0,
+            price: str = "", tier: int = 0,
             db: Session = Depends(get_db, scope="function")):
-    from app.services import pi, pi_page as pp, sync_info
+    from app.services import mfg, mfg_supply, pi, pi_compare as cmp, pi_page as pp, sync_info
     now = utcnow()
     view = view if view in dict(VIEWS) else "today"
     group = group if group in dict(GROUPS) else "pilot"
@@ -180,6 +182,9 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
         ctx["ticks"] = [(h, now + timedelta(hours=h)) for h in range(0, pp.SPAN + 1, 24)]
         ctx["lanes"] = [{k: c["lane"][k] for k in ("isk", "m3", "best", "stop", "ends")} for c in cols]
         ctx["seg"] = pp.SEG
+        every = pi.all_goods(db)
+        ctx["builds"] = cmp.build_needs(db, every, cols, {t: n for t, n in db.execute(
+            select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(every))).tuples()}) if cols else []
     elif view == "planets":
         packs: dict[str, dict] = {}
         for c in cols:
@@ -196,6 +201,28 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
         from app.services import planner
         held = planner.reserved(db) if cols else {}
         ctx.update(runs=pp.runs(rows, vol, days, pp.destinations(db), held), programs=pp.PROGRAMS)
+    elif view == "compare":
+        bases = dict(cmp.BASES)
+        basis = price if price in bases else request.cookies.get("pi_price", "")
+        basis = basis if basis in bases else "buy"
+        sch = pi.recipes(db)
+        ids = {t for s in sch.values() for t in (s["out"], *s["in"])}
+        named = dict(db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(ids))).tuples().all())
+        home, home_name = mfg_supply.home_market(db, mfg.settings(db))
+        worth, at = cmp.prices(db, pi.all_goods(db), basis, home)
+        # Inputs at what buying them costs: nobody fills a day's need at the buy price.
+        pay = worth if basis in ("sell", "home") else cmp.prices(db, pi.all_goods(db), "sell", home)[0]
+        rates = sorted(c["tax"] for c in cols)
+        tax, raw_h = rates[len(rates) // 2] if rates else pi.TAX_ASSUMED, cmp.raw_an_hour(cols, days)
+        lines = cmp.rows(sch, named, pi.tiers_of(db, ids), pp.volumes(db, ids), worth, tax, days, raw_h,
+                         max((c["colony"].upgrade_level for c in cols), default=5), pay)
+        mine: dict[tuple[int, str], int] = defaultdict(int)
+        for c in cols:
+            for t in c["fc"]["made"] if c["fc"] else ():
+                mine[(t, "factory" if any(r.get("brought") for r in c["raws"]) else "dug")] += 1
+        tier = tier if tier in dict(TIERS) else 0
+        ctx.update(lines=[x for x in lines if not tier or x["tier"] == tier], yours=cmp.yours(cols, lines), mine=mine, basis=basis, bases=cmp.BASES,
+                   tier=tier, tiers=TIERS, programs=pp.PROGRAMS, tax=tax, raw_h=raw_h, priced_at=at, home_name=home_name)
     else:
         ctx["hist"] = pp.history(db, led, now)
     taxes: dict[int, dict] = {}
@@ -211,6 +238,8 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
                  sync_feeds=sync_info.feeds(db, "industry"), **ctx)
     if asked in pp.PROGRAMS:
         res.set_cookie("pi_days", str(asked), max_age=365 * 86400, httponly=True, samesite="lax")
+    if view == "compare" and price:
+        res.set_cookie("pi_price", ctx["basis"], max_age=365 * 86400, httponly=True, samesite="lax")
     return res
 
 

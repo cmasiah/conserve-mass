@@ -43,3 +43,9 @@
 @media (max-width: 1100px) { .ore-hud .pt-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) { .ore-hud .pt-lane { grid-template-columns: 5rem minmax(0, 1fr); } .ore-hud .pt-cur { left: calc(5.8rem + (100% - 5.8rem) * var(--at, .25)); } }
 .ore-hud .pt-nw { white-space: nowrap; }
+.ore-hud .pt-gap { margin-top: 1.3rem; }
+.ore-hud .pt-fit { display: grid; grid-template-columns: 6rem 8rem 3.5rem minmax(0, 1fr); gap: .35rem .8rem; align-items: center; font-size: .9rem; color: var(--steel); }
+.ore-hud .pt-fit b { color: var(--bone); text-align: right; } .ore-hud .pt-fit b.warn { color: var(--amber); } .ore-hud .pt-room { grid-column: span 3; color: var(--bone); }
+.ore-hud > .ore-panel + .ore-panel { margin-top: 1rem; }
+.ore-hud .pt-cmp td { padding-top: .35rem; padding-bottom: .35rem; vertical-align: middle; }
+@media (max-width: 1400px) { .ore-hud .ore-head .pt-nw { display: none; } .ore-hud .pt-tabs { gap: .25rem; } .ore-hud .pt-tabs a { padding-left: .5rem; padding-right: .5rem; } }

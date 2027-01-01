@@ -184,6 +184,11 @@ def recipes(db: Session) -> dict[int, dict]:
             for k, v in (_json_setting(db, PI_KEY).get("schematics") or {}).items()}
 
 
+def all_goods(db: Session) -> set[int]:
+    """Every good a planet can make, P1 to P4."""
+    return {s["out"] for s in recipes(db).values()}
+
+
 def schematic_ids(db: Session) -> set[int]:
     """Every factory schematic in the stored colonies."""
     return {p["schematic_id"] for c in db.scalars(select(PiColony))
@@ -288,7 +293,8 @@ def colonies(db: Session, now: datetime, only: tuple[int, int] | None = None) ->
     names.update({t: n for t, n in db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(goods - set(names))))})
     known.update({t: str(names[t]) for t in goods if t in names})
     tax = _json_setting(db, TAX_KEY)
-    numbers = dict(db.execute(select(SdePlanet.planet_id, SdePlanet.number).where(SdePlanet.planet_id.in_({c.planet_id for c in rows}))).tuples().all())
+    sizes = {p.planet_id: p for p in db.scalars(select(SdePlanet).where(SdePlanet.planet_id.in_({c.planet_id for c in rows})))}
+    numbers = {i: p.number for i, p in sizes.items()}
     out: dict[int, list[dict]] = {}
     for c in rows:
         ext, fac, store = [], [], []
@@ -372,6 +378,7 @@ def colonies(db: Session, now: datetime, only: tuple[int, int] | None = None) ->
             "tax_isk": {t: BASE_COST[tiers.get(t, 0)] * rate / 100 for t in fc["made"]} if fc else {},
             # hours until it costs you: when it stops making anything, or (not played forward) its program ends
             "due": (runs if runs is not None else 9999) if fc else (first["end"] - now).total_seconds() / 3600 if first else 9999,
+            "radius": sizes[c.planet_id].radius if c.planet_id in sizes else None,
             "runs": runs, "ahead": fc is not None, "fc": fc, "k": k, "pins": pins_by[c], "price": price, "tiers": tiers, "loses": bool(fc and fc["full"] is not None and fc["full"] <= k + 24),
             "planet": c.planet_type if c.planet_type in PLANET_TYPES else "barren",
             "planet_id": PLANET_TYPE_ID.get(c.planet_type, 2016),

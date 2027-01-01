@@ -392,7 +392,7 @@ def test_only_the_planets_opened_in_game_are_read_again(db, monkeypatch):
     assert sorted(read) == [1, 2]
     db.expire_all()
     c = db.get(PiColony, (11, 1))
-    assert json.loads(c.layout) == {"routes": [[7, 8, 300, 5]], "links": [[7, 8, 2]]} and json.loads(c.pins)[0]["at"] == [1.2346, 2.0]
+    assert json.loads(c.layout) == {"routes": [[7, 8, 300, 5, []]], "links": [[7, 8, 2]]} and json.loads(c.pins)[0]["at"] == [1.23456, 2.0]
     read.clear()
     stamp[2] = "2026-12-02T00:00:00Z"
     asyncio.run(market.sync_planets())

@@ -350,6 +350,9 @@ async def sync_orders() -> None:
     with session_scope() as db:
         from app.services import mfg
         products = mfg.all_products(db)        # every account's builds; never makes a build of its own
+        if db.scalar(select(PiColony.planet_id).limit(1)):       # and planetary goods, for Planets > Compare
+            from app.services import pi
+            products = set(products) | pi.all_goods(db)
     await refresh_home_market(products)
 
 
@@ -582,14 +585,15 @@ def _trim_pin(p: dict) -> dict:
         "last_cycle_start": p.get("last_cycle_start"),
         "product_type_id": ex.get("product_type_id"), "qty_per_cycle": ex.get("qty_per_cycle"),
         "cycle_time": ex.get("cycle_time"), "heads": len(ex.get("heads") or []) or None,
-        "at": [round(p["latitude"], 4), round(p["longitude"], 4)] if p.get("latitude") is not None and p.get("longitude") is not None else None,
+        "at": [round(p["latitude"], 5), round(p["longitude"], 5)] if p.get("latitude") is not None and p.get("longitude") is not None else None,
         "contents": [{"type_id": c["type_id"], "amount": c["amount"]} for c in p.get("contents") or []] or None,
     }.items() if v is not None}
 
 
 def _layout(detail: dict) -> str:
     """How a colony is wired: who sends what where, and the links it goes over."""
-    return json.dumps({"routes": [[r.get("source_pin_id"), r.get("destination_pin_id"), r.get("content_type_id"), r.get("quantity")]
+    return json.dumps({"routes": [[r.get("source_pin_id"), r.get("destination_pin_id"), r.get("content_type_id"), r.get("quantity"),
+                                   r.get("waypoints") or []]
                                   for r in detail.get("routes") or []],
                        "links": [[x.get("source_pin_id"), x.get("destination_pin_id"), x.get("link_level") or 0]
                                  for x in detail.get("links") or []]})
@@ -660,7 +664,7 @@ async def sync_planets() -> None:
             log.exception("PI forecast failed")
             db.rollback()
         try:                                   # real output is read from these snapshots
-            await prices.ensure(pi.valued_ids(db))
+            await prices.ensure(pi.valued_ids(db) | (pi.all_goods(db) if db.scalar(select(PiColony.planet_id).limit(1)) else set()))
             pi.record_samples(db)
         except Exception:  # noqa: BLE001 — a missed snapshot is caught up on the next sync
             log.exception("PI snapshot failed")

@@ -58,7 +58,7 @@ def play(pins: list[dict], routes: list[list], sch: dict[int, dict], kinds: dict
     out: dict[tuple[int, int], list[tuple[int, float]]] = {}       # (source, item) -> [(destination, units)]
     into: dict[int, list[tuple[int, int]]] = {}                    # factory -> [(store, item)]
     fed_by: dict[int, list[int]] = {}                              # store -> factories it feeds
-    for src, dst, tid, qty in routes:
+    for src, dst, tid, qty, *_way in routes:
         if src in stores and dst in fac:
             into.setdefault(dst, []).append((src, tid))
             if dst not in fed_by.setdefault(src, []):

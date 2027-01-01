@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import PiColony, PiVisit, SdeType, Setting, WalletJournal
-from app.services import pi, pi_sim
+from app.services import pi, pi_fit, pi_sim
 
 SPAN = 96                             # hours on the timeline
 SOON_H = 48                           # a planet that stops within this is on the list
@@ -220,4 +220,23 @@ def close_up(db: Session, c: dict, now: datetime) -> dict:
     col: PiColony = c["colony"]
     past = list(db.scalars(select(PiVisit).where(PiVisit.character_id == col.character_id, PiVisit.planet_id == col.planet_id, PiVisit.made.is_not(None))
                            .order_by(PiVisit.seen_at.desc()).limit(5)))
-    return {"steps": steps, "curve": curve(c, now), "visits": past}
+    return {"steps": steps, "curve": curve(c, now), "visits": past, **setup(db, c)}
+
+
+def setup(db: Session, c: dict) -> dict:
+    """What the colony uses of its command center, and the colony as a template to copy."""
+    from app.services.sde import PI_KEY
+    col, sch = c["colony"], pi.recipes(db)
+    listed = {int(k): v for k, v in (pi._json_setting(db, PI_KEY).get("pins") or {}).items()}
+    kinds = {}
+    for p in c["pins"]:
+        name = c["names"].get(p.get("type_id"), "")
+        kind = (listed.get(p.get("type_id")) or [None])[0] or pi.pin_kind(name, p)
+        kinds[p.get("type_id")] = pi_fit.factory_kind(name) if kind == "factory" else "launchpad" if kind == "spaceport" else kind
+    layout = json.loads(col.layout or "{}")
+    fit = pi_fit.load(c["pins"], layout.get("links") or [], col.upgrade_level, c["radius"], kinds,
+                      {t: (v[2], v[3]) for t, v in listed.items() if len(v) >= 4})
+    made = ", ".join(sorted(c["names"].get(t, "") for t in c["fc"]["made"])) if c["fc"] else ""
+    text = pi_fit.template(c["pins"], layout, col.upgrade_level, c["radius"], c["planet_id"], " ".join(x for x in (c["planet"].title(), made) if x),
+                           sch, {t for t, k in kinds.items() if k == "command"}) if layout.get("routes") else None
+    return {"fit": fit, "template": text}

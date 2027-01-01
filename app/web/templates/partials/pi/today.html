@@ -22,5 +22,9 @@
   <section class="ore-panel"><div class="pi-head"><h2>Ready to haul</h2><span class="ore-spacer"></span><a class="ore-chip" data-live href="/industry/pi?view=run">Open run</a></div>
     <table class="ore-t sortable" data-sort-key="pi-ready"><thead><tr><th data-sort="text">Pilot</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num" data-default="desc">ISK</th></tr></thead>
       <tbody>{% for r in rows %}{% set ns = namespace(m3=0, isk=0) %}{% for c in r.colonies %}{% for g in c.take %}{% set ns.m3 = ns.m3 + g.m3 %}{% set ns.isk = ns.isk + g.isk %}{% endfor %}{% endfor %}
-        <tr><td>{{ r.character.name }}</td><td class="num" data-v="{{ ns.m3 }}">{{ '{:,.0f}'.format(ns.m3) }}</td><td class="num pos" data-v="{{ ns.isk }}">{{ ns.isk | isk }}</td></tr>{% endfor %}</tbody></table></section>
+        <tr><td>{{ r.character.name }}</td><td class="num" data-v="{{ ns.m3 }}">{{ '{:,.0f}'.format(ns.m3) }}</td><td class="num pos" data-v="{{ ns.isk }}">{{ ns.isk | isk }}</td></tr>{% endfor %}</tbody></table>
+    {% if builds %}<div class="pi-head pt-gap"><h2>Your builds need</h2></div>
+    <table class="ore-t sortable" data-sort-key="pi-builds"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Need</th><th class="num" data-sort="num" data-default="desc">Short</th></tr></thead>
+      <tbody>{% for b in builds %}<tr><td>{{ b.name }}</td><td class="num" data-v="{{ b.need }}">{{ '{:,}'.format(b.need) }}</td>
+        <td class="num {{ 'neg' if b.left else 'warn' if b.short else 'pos' }}" data-v="{{ b.short }}" {{ tc(b.name, [['In hangars', '{:,}'.format(b.have), ''], ['On your pads', '{:,}'.format(b.pad), ''], ['Made a day', '{:,}'.format(b.day), '']] + ([['Covered in', '%.1f days' | format(b.days), '']] if b.days else [])) }}>{{ '{:,}'.format(b.short) if b.short else 'Have it' }}</td></tr>{% endfor %}</tbody></table>{% endif %}</section>
 </div>

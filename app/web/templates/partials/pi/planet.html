@@ -12,6 +12,10 @@
   <table class="ore-t" data-nosort><thead><tr><th>Raw</th><th>Do</th><th class="num">Aim for /h</th><th class="num">Yours gives</th><th class="num">In stock</th></tr></thead><tbody>
     {% for w in raws %}<tr><td>{{ w.name }}</td><td>{{ w.do }}</td><td class="num">{{ '{:,.0f}'.format(w.aim) if w.do == 'Restart' else '—' }}</td><td class="num {{ {'ok': 'pos', 'over': 'warn', 'under': 'neg'}.get(w.fit, 'dim') }}">{{ '{:,.0f}'.format(w.gives) if w.gives is not none else '—' }}</td><td class="num dim">{{ '%.1f' | format(w.days) }}d</td></tr>{% endfor %}
     {% for b in bring %}<tr><td>{{ b.name }}</td><td>Bring</td><td class="num">{{ '{:,}'.format(b.units) }}</td><td class="num dim">—</td><td class="num dim">—</td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if up.fit %}{% set f = up.fit %}<h4 class="ore-pop-sec">Command center {{ c.colony.upgrade_level }}</h4>
+  <div class="pt-fit">{% for name, used, top, pct, unit in (('CPU', f.cpu, f.cpu_max, f.cpu_pct, 'tf'), ('Powergrid', f.pg, f.pg_max, f.pg_pct, 'MW')) %}<span>{{ name }}</span><span class="pi-bar"><i style="width:{{ [pct, 100] | min }}%"></i></span><b class="num {{ 'warn' if pct >= 97 }}">{{ pct }}%</b><span class="num dim">{{ '{:,}'.format(used) }} of {{ '{:,}'.format(top) }} {{ unit }}</span>{% endfor %}
+    <span>Room for</span><span class="pt-room">{{ f.room.heads }} heads, {{ f.room.basic }} basic or {{ f.room.advanced }} advanced</span></div>{% endif %}
+  {% if up.template %}<p class="pt-line"><button type="button" class="ore-chip" data-copy="{{ up.template }}">Copy setup</button></p>{% endif %}
   {% if c.day %}<h4 class="ore-pop-sec">Next 24 hours</h4>
   <dl class="ore-pop-dl">{% for t, n in c.day.units.items() %}<dt>{{ c.names.get(t, t) }}</dt><dd class="num">{{ '{:,}'.format(n) }}</dd>{% endfor %}<dt>At JBV</dt><dd class="num">{{ c.day.value | isk }}</dd>
     <dt>Export tax {{ '%g%%' | format(c.tax) }}</dt><dd class="num">−{{ c.day.tax | isk }}</dd>{% if c.day.brought %}<dt>Goods brought</dt><dd class="num">−{{ c.day.brought | isk }}</dd>{% endif %}<dt>Net</dt><dd class="num"><b>{{ c.day.net | isk }}</b></dd></dl>{% endif %}
