@@ -3,7 +3,7 @@
 {% macro spot(p) %}<span class="pi-who">{{ planet(p.kind, p.type_id, 26) }}<span {{ tc(p.called, [['Planet', p.kind | title, ''], ['Export tax', '%g%%' | format(p.tax), '']] + ([['Owner', p.owner, '']] if p.owner else [])) }}>{{ p.called }}</span></span>{% endmacro %}
 {% macro dens(o) %}{% for raw, v in o.found %}<span class="pf-d">{{ raw }} <b>{{ '%g' | format(v) }}</b></span>{% endfor %}{% endmacro %}
 {% macro money(v) %}{% if v is none %}<span class="warn">no price</span>{% else %}<b class="{{ 'pos' if v > 0 else 'neg' }}">{{ v | isk }}</b>{% endif %}{% endmacro %}
-{% if not scan.at %}<section class="ore-panel"><div class="pi-head"><h2>Scan sheet</h2><span class="ore-sub">none read yet</span></div>{{ scan_form(csrf, scan) }}</section>
+{% if not sheets %}<section class="ore-panel"><div class="pi-head"><h2>Scan sheet</h2><span class="ore-sub">none read yet</span></div>{{ scan_form(csrf, sheets) }}</section>
 {% else %}
 <div class="ore-bar"><form data-live action="/industry/pi" class="pf-bar"><input type="hidden" name="view" value="find">
     <label><span class="pt-lab">Near</span><select name="hub">{% for h in a.hubs %}<option{{ ' selected' if a.at and h == a.at.name }}>{{ h }}</option>{% endfor %}</select></label>
@@ -13,7 +13,7 @@
       {% for t in (2, 1) %}<optgroup label="P{{ t }}">{% for d in a.digs if d.tier == t %}<option value="{{ d.id }}"{{ ' selected' if pick and pick.id == d.id and pick.id not in short | map(attribute='id') }}>{{ d.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
     <label><span class="pt-lab">Visit every</span><select name="days">{% for d in programs %}<option value="{{ d }}"{{ ' selected' if d == days }}>{{ d }} days</option>{% endfor %}</select></label></form>
   <span class="ore-spacer"></span><span class="pt-facts"><span>Prices <b>{{ basis }}</b></span><span>Heads <b>{{ a.heads }}</b></span>
-    <span>{% if a.known %}Yield from <b>{{ a.known }}</b> of your extractors{% else %}<b class="warn">Yield not measured yet</b>{% endif %}</span></span><button type="button" class="ore-chip" data-open-dialog="pi-scan">Scan sheet</button></div>
+    <span>{% if a.known %}Yield from <b>{{ a.known }}</b> of your extractors{% else %}<b class="warn">Yield not measured yet</b>{% endif %}</span></span><button type="button" class="ore-chip" data-open-dialog="pi-scan">Scan sheets</button></div>
 {% for title, packs, shut in (('Free slots', plan | selectattr('has') | list, False), ('Pilots without planets', plan | rejectattr('has') | list, True)) if packs %}
 <details class="ore-panel pf-slots" data-keep="pf-{{ loop.index }}"{{ '' if shut else ' open' }}><summary>{{ title }} <span class="ore-tag">{{ packs | sum(attribute='free') }} open</span></summary>
   <table class="ore-t pf-plan" data-nosort><thead><tr><th>Pilot</th><th>Planet</th><th class="num">Jumps</th><th>Make</th><th>Density</th><th class="num">Units / day</th><th class="num">≈ ISK / day</th></tr></thead>

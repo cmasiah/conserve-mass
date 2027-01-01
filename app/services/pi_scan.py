@@ -1,9 +1,10 @@
-"""Your planet scan sheet: a Google sheet with one line a planet and a column for each raw.
-You paste its link once; the app reads it itself and keeps its own copy (PiScan). On top of
-that: what every planet you don't use yet could make, and which ones fit a pilot's free slots."""
+"""Your planet scan sheets: Google sheets with one line a planet and a column for each raw, or
+with a tab a constellation and a block a planet. You paste a link once; the app reads it itself
+and keeps its own copy (PiScan). On top of that: what every planet you don't use yet could make, and which ones fit a pilot's free slots."""
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import re
@@ -17,9 +18,11 @@ from sqlalchemy.orm import Session
 
 from app.models import MapSystem, PiScan, Setting
 from app.services import jump, pi, pi_page
+from app.services.pi_compare import FOUND
 
-KEY = "pi:scan"                         # {"id", "gid", "at", "planets", "unknown"}
+KEY = "pi:scan"                         # {"sheets": [{"id", "gid", "title", "at", "planets", "unknown"}]}
 MAX_BYTES = 8_000_000
+MAX_TABS = 60
 RAWS = tuple(dict.fromkeys(pi.RAW_OF.values()))
 HEADS = 14                              # extractor heads on a planet, when none of yours says
 PER_HEAD = 24.0                         # raw an hour a head brings per point of density on a 4 day program, when none of yours says
@@ -45,29 +48,93 @@ def _ours(url: httpx.URL) -> bool:
     return url.scheme == "https" and (host == "docs.google.com" or host.endswith(".googleusercontent.com"))
 
 
-def fetch(sheet: str, gid: str) -> str:
-    """The tab as CSV. Raises ValueError with what to do when it can't be read."""
-    url = httpx.URL(f"https://docs.google.com/spreadsheets/d/{sheet}/gviz/tq", params={"tqx": "out:csv", "gid": gid})
+def _get(web: httpx.Client, path: str, params: dict, kind: str) -> str:
+    """One page of a sheet. Raises ValueError with what to do when it can't be read."""
+    url = httpx.URL("https://docs.google.com/spreadsheets/d/" + path, params=params)
+    for _ in range(4):
+        with web.stream("GET", url) as r:
+            if r.is_redirect:
+                url = r.url.join(r.headers.get("location", ""))
+                if not _ours(url):                        # sent to the log-in page
+                    raise ValueError("Google asks for a log-in: share the sheet with anyone who has the link")
+                continue
+            if r.status_code != 200 or kind not in r.headers.get("content-type", ""):
+                break
+            got = bytearray()
+            for part in r.iter_bytes():
+                got += part
+                if len(got) > MAX_BYTES:
+                    raise ValueError("That sheet is too big")
+            return got.decode("utf-8", "replace")
+    raise ValueError("Google did not give the sheet: check the link and that it is shared")
+
+
+def read(sheet: str, gid: str) -> tuple[str, list[dict]]:
+    """(title, planets) of a sheet. A list of planets is the linked tab alone; planets in
+    blocks are spread over the tabs, so then every tab is read."""
+    def tab(g: str) -> str:
+        return _get(web, f"{sheet}/gviz/tq", {"tqx": "out:csv", "gid": g}, "csv")
     try:
         with httpx.Client(timeout=40, headers={"User-Agent": "conserve-mass-ops"}) as web:
-            for _ in range(4):
-                with web.stream("GET", url) as r:
-                    if r.is_redirect:
-                        url = r.url.join(r.headers.get("location", ""))
-                        if not _ours(url):                        # sent to the log-in page
-                            raise ValueError("Google asks for a log-in: share the sheet with anyone who has the link")
-                        continue
-                    if r.status_code != 200 or "csv" not in r.headers.get("content-type", ""):
-                        raise ValueError("Google did not give the sheet: check the link and that it is shared")
-                    got = bytearray()
-                    for part in r.iter_bytes():
-                        got += part
-                        if len(got) > MAX_BYTES:
-                            raise ValueError("That sheet is too big")
-                    return got.decode("utf-8", "replace")
+            page = _get(web, f"{sheet}/htmlview", {}, "html")
+            m = re.search(r"<title>([^<]{1,200})</title>", page)
+            title = html.unescape(m.group(1)).removesuffix(" - Google Drive").removesuffix(" - Google Sheets").strip()[:60] if m else "Sheet"
+            first = tab(gid)
+            if _heading(_rows(first)) is not None:
+                return title, parse(first)
+            tabs = list(dict.fromkeys(re.findall(r'items\.push\(\{name: "[^"]*".{0,400}?gid: "(\d{1,20})"', page)))[:MAX_TABS]
+            out: dict[tuple[str, int], dict] = {}
+            for g in tabs or [gid]:
+                for p in blocks(first if g == gid else tab(g)):
+                    out.setdefault((p["system"].lower(), p["number"]), p)
     except httpx.HTTPError as e:
         raise ValueError("Google did not answer, try again") from e
-    raise ValueError("Google did not give the sheet: check the link and that it is shared")
+    if not out:
+        raise ValueError("No planets on that sheet")
+    return title, list(out.values())
+
+
+def _rows(text: str) -> list[list[str]]:
+    return list(csv.reader(io.StringIO(text)))
+
+
+def _heading(rows: list[list[str]]) -> int | None:
+    """The line that names the columns of a list of planets."""
+    return next((i for i, r in enumerate(rows[:40]) if {"system", "planet"} <= {c.strip().lower() for c in r}), None)
+
+
+PLANET = re.compile(r"(?:([IVX]+)\s*-\s*)?(?:.*-\s*)?(" + "|".join(pi.PLANET_TYPES) + ")", re.I)
+NUMERAL = {pi.roman(n): n for n in range(1, 40)}
+
+
+def blocks(text: str) -> list[dict]:
+    """The planets of a tab laid out in blocks: a line with the system and "I - Barren", "II - Gas"
+    over every second column, then a line a raw with its density beside it. Headings are typed
+    by hand: one without a number, or with one already taken, counts by its place in the line,
+    and the raws say what kind of planet it is."""
+    out, cols = [], {}
+    lower = {raw.lower(): raw for raw in RAWS}
+    kinds = {frozenset(v): k for k, v in FOUND.items()}
+    for r in _rows(text):
+        heads = [(i, m) for i, c in enumerate(r) if i > 1 and (m := PLANET.fullmatch(c.strip()))]
+        if heads:
+            system, cols, taken = r[1].strip()[:64], {}, set()
+            for i, m in heads if system else ():
+                n = NUMERAL.get((m.group(1) or "").upper())
+                if not n or n in taken:
+                    n = (i - 2) // 2 + 1
+                if n not in taken:
+                    taken.add(n)
+                    cols[i] = {"system": system, "number": n, "kind": m.group(2).lower(), "tax": None, "owner": "", "density": {}}
+                    out.append(cols[i])
+            continue
+        for i, p in cols.items():
+            raw = lower.get(r[i].strip().lower()) if i + 1 < len(r) else None
+            if raw and (n := _num(r[i + 1])):
+                p["density"][raw] = n
+    for p in out:
+        p["kind"] = kinds.get(frozenset(p["density"]), p["kind"])
+    return [p for p in out if p["density"]]
 
 
 def _num(v: str) -> float | None:
@@ -81,15 +148,11 @@ def _num(v: str) -> float | None:
 def parse(text: str) -> list[dict]:
     """The planets on the sheet: {system, number, kind, tax, owner, density: {raw: n}}. Columns
     are found by their names, so their order does not matter; a raw named twice counts once."""
-    rows = list(csv.reader(io.StringIO(text)))
-    head = at = None
-    for i, r in enumerate(rows[:40]):
-        cells = [c.strip().lower() for c in r]
-        if "system" in cells and "planet" in cells:
-            head, at = cells, i
-            break
-    if head is None:
+    rows = _rows(text)
+    at = _heading(rows)
+    if at is None:
         raise ValueError("No System and Planet columns on that tab")
+    head = [c.strip().lower() for c in rows[at]]
 
     def col(*names: str) -> int | None:
         return next((i for n in names for i, c in enumerate(head) if c.startswith(n)), None)
@@ -117,28 +180,47 @@ def parse(text: str) -> list[dict]:
     return out
 
 
-def status(db: Session) -> dict:
-    got = pi._json_setting(db, KEY)
-    if got.get("at"):
-        got["at"] = datetime.fromisoformat(got["at"])
-    return got
+def status(db: Session) -> list[dict]:
+    """The sheets read so far, oldest first."""
+    return [{**x, "at": datetime.fromisoformat(x["at"])} for x in pi._json_setting(db, KEY).get("sheets") or []]
 
 
-def store(db: Session, sheet: str, gid: str, planets: list[dict], now: datetime) -> dict:
-    """Keep these planets instead of the ones read before."""
+def _keep(db: Session, sheets: list[dict]) -> None:
+    row = db.get(Setting, KEY) or Setting(key=KEY, value="")
+    row.value = json.dumps({"sheets": [{**x, "at": x["at"].isoformat()} for x in sheets]})
+    db.add(row)
+
+
+def store(db: Session, sheet: str, gid: str, title: str, planets: list[dict], now: datetime) -> None:
+    """Keep these planets instead of the ones this sheet gave before; other sheets stay."""
     ids = {n.lower(): i for i, n in db.execute(select(MapSystem.system_id, MapSystem.name).where(
         func.lower(MapSystem.name).in_({p["system"].lower() for p in planets})))}
     known = [p for p in planets if p["system"].lower() in ids]
     if not known:
         raise ValueError("None of its systems are on the star map")
-    db.execute(delete(PiScan))
-    db.add_all(PiScan(system_id=ids[p["system"].lower()], number=p["number"], kind=p["kind"], tax=p["tax"], owner=p["owner"],
+    db.execute(delete(PiScan).where(PiScan.sheet == sheet))
+    db.add_all(PiScan(system_id=ids[p["system"].lower()], number=p["number"], sheet=sheet, kind=p["kind"], tax=p["tax"], owner=p["owner"],
                       density=json.dumps(p["density"])) for p in known)
-    got = {"id": sheet, "gid": gid, "at": now.isoformat(), "planets": len(known), "unknown": len(planets) - len(known)}
-    row = db.get(Setting, KEY) or Setting(key=KEY, value="")
-    row.value = json.dumps(got)
-    db.add(row)
-    return got
+    new = {"id": sheet, "gid": gid, "title": title, "at": now, "planets": len(known), "unknown": len(planets) - len(known)}
+    was = status(db)
+    _keep(db, [new if x["id"] == sheet else x for x in was] if any(x["id"] == sheet for x in was) else [*was, new])
+
+
+def drop(db: Session, sheet: str) -> None:
+    db.execute(delete(PiScan).where(PiScan.sheet == sheet))
+    _keep(db, [x for x in status(db) if x["id"] != sheet])
+
+
+def agreement(db: Session) -> dict | None:
+    """How far your sheets say the same: planets on more than one, and how many of those differ
+    by more than three points on a raw (or on the kind of planet)."""
+    by: dict[tuple[int, int], list] = defaultdict(list)
+    for sid, n, kind, d in db.execute(select(PiScan.system_id, PiScan.number, PiScan.kind, PiScan.density)):
+        by[(sid, n)].append((kind, json.loads(d)))
+    both = [v for v in by.values() if len(v) > 1]
+    if not both:
+        return None
+    return {"planets": len(by), "both": len(both), "off": sum(1 for v in both for a, b in [v[:2]] if a[0] != b[0] or any(abs(a[1][x] - b[1][x]) > 3 for x in a[1].keys() & b[1].keys()))}
 
 
 # ------------------------------------------------------------------ what a planet could make
@@ -203,11 +285,18 @@ def digs(sch: dict[int, dict], names: dict[int, str], tiers: dict[int, int], pri
 
 
 def scans(db: Session, systems: set[int] | None = None) -> dict[tuple[int, int], dict]:
+    """Every scanned planet once. On more than one sheet, the one that also gives its tax counts;
+    a raw only the other one has is added."""
     q = select(PiScan)
     if systems is not None:
         q = q.where(PiScan.system_id.in_(systems))
-    return {(s.system_id, s.number): {"system_id": s.system_id, "number": s.number, "kind": s.kind, "tax": s.tax, "owner": s.owner,
-                                      "density": json.loads(s.density or "{}")} for s in db.scalars(q)}
+    out: dict[tuple[int, int], dict] = {}
+    for s in sorted(db.scalars(q), key=lambda s: (s.tax is None, s.sheet)):
+        d = json.loads(s.density or "{}")
+        p = out.setdefault((s.system_id, s.number), {"system_id": s.system_id, "number": s.number, "kind": s.kind, "tax": s.tax, "owner": s.owner, "density": d})
+        if p["kind"] == s.kind:
+            p["density"] = {**d, **p["density"]}
+    return out
 
 
 def free(db: Session, found: dict[tuple[int, int], dict], cols: list[dict], dist: dict[int, int], recipes: list[dict], k: float, heads: int) -> list[dict]:

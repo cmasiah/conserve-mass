@@ -272,7 +272,7 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
         t["rates"].add(c["tax"])
         t["from"].add(c["tax_from"])
     from app.services import pi_scan
-    res = render(request, "pi.html", view=view, scan=pi_scan.status(db), views=VIEWS, days=days, rows=rows, check=pi.accuracy(db), pilots=len(everyone),
+    res = render(request, "pi.html", view=view, sheets=pi_scan.status(db), agree=pi_scan.agreement(db) if view in ("find", "map") else None, views=VIEWS, days=days, rows=rows, check=pi.accuracy(db), pilots=len(everyone),
                  taxes=sorted(taxes.values(), key=lambda t: t["name"]), now=now, scopes=scope_status(db), tot=pi.totals(by_char), led=led,
                  sync_feeds=sync_info.feeds(db, "industry"), **ctx)
     if asked in pp.PROGRAMS:
@@ -299,25 +299,26 @@ def pi_planet(request: Request, character_id: int, planet_id: int, db: Session =
 
 @router.post("/pi/scan")
 async def pi_scan_read(request: Request):
-    """Read your scan sheet (again): a new link, or the one kept."""
+    """Read a scan sheet: the link you paste, or with none every sheet kept, again. Or forget one."""
     import asyncio
     from app.db import session_scope
     from app.services import pi_scan
     form = await request.form()
     require_csrf(request, str(form.get("csrf", "")))
-    with session_scope() as db:
-        kept = pi_scan.status(db)
-    link = str(form.get("link", "")).strip()[:500]
+    link, gone = str(form.get("link", "")).strip()[:500], str(form.get("drop", ""))
     try:
-        if link:
-            sheet, gid = pi_scan.link_ids(link)
-        elif kept.get("id"):
-            sheet, gid = kept["id"], kept["gid"]
-        else:
-            raise ValueError("Paste the sheet's link first")
-        planets = pi_scan.parse(await asyncio.to_thread(pi_scan.fetch, sheet, gid))    # the network first, then one short write
+        if gone:
+            with session_scope() as db:
+                pi_scan.drop(db, gone)
+            return RedirectResponse("/industry/pi?view=find", status_code=303)
         with session_scope() as db:
-            pi_scan.store(db, sheet, gid, planets, utcnow())
+            todo = [pi_scan.link_ids(link)] if link else [(x["id"], x["gid"]) for x in pi_scan.status(db)]
+        if not todo:
+            raise ValueError("Paste the sheet's link first")
+        for sheet, gid in todo:
+            title, planets = await asyncio.to_thread(pi_scan.read, sheet, gid)    # the network first, then one short write
+            with session_scope() as db:
+                pi_scan.store(db, sheet, gid, title, planets, utcnow())
     except ValueError as e:
         flash(request, str(e), "error")
     return RedirectResponse("/industry/pi?view=find", status_code=303)

@@ -14,7 +14,7 @@ from tests.test_market import MORE, PILOT
 from tests.test_planets_pi import _ecu, _factories, _types
 
 HUB, NEAR, FAR = 30_900_001, 30_900_002, 30_900_003
-SHEET = "S" * 30
+SHEET, REAL = "S" * 30, httpx.Client
 LINK = f"https://docs.google.com/spreadsheets/d/{SHEET}/edit?gid=77#gid=77"
 # Like the real thing: merged rows above the headings, a note that runs into one of them, pairs of
 # columns with only the first filled, more columns after a gap, and a last row that is no planet.
@@ -88,27 +88,89 @@ def test_the_sheet_is_read_by_its_headings():
             pi_scan.parse(bad)
 
 
-def test_fetching_stays_with_google_and_says_when_the_sheet_is_private(monkeypatch):
-    real, seen = httpx.Client, []
+# The other layout: a tab a constellation, a block a system, with headings typed by hand.
+BLOCKS = '''"","","Updated: ","","10/13/2024","","","",""
+"","QZ-09","I - Storm","","II -Gas","","IV - III - Ice","","Barren",""
+"","","Aqueous Liquids","71%","Aqueous Liquids","50%","Aqueous Liquids","80%","Aqueous Liquids","30%"
+"","","Base Metals","40%","Base Metals","60%","Heavy Metals","20%","Base Metals","60%"
+"","","Ionic Solutions","66%","Ionic Solutions","55%","Microorganisms","30%","Carbon Compounds","70%"
+"","","Noble Gas","62%","Noble Gas","60%","Noble Gas","40%","Microorganisms","61%"
+"","","Suspended Plasma","65%","Reactive Gas","20%","Planktic Colonies","9%","Noble Metals","44%"
+"","","","","x","","","",""
+"","QZ-10","I - Gas","","I - Storm","","III - Lava","","",""
+"","","Aqueous Liquids","106%","Aqueous Liquids","20%","","","",""
+"","","Ionic Solutions","5%","Ionic Solutions","50%","","","",""
+'''
 
-    def answers(make):
-        def handler(req):
-            seen.append(req.url.host)
-            return make(req)
-        monkeypatch.setattr(pi_scan.httpx, "Client", lambda **k: real(transport=httpx.MockTransport(handler), **k))
-    answers(lambda r: httpx.Response(200, headers={"content-type": "text/csv; charset=utf-8"}, content=CSV.encode()))
-    assert pi_scan.fetch(SHEET, "77") == CSV
-    answers(lambda r: httpx.Response(302, headers={"location": "https://accounts.google.com/login"}))
+
+def test_planets_in_blocks_are_read_too():
+    got = {(p["system"], p["number"]): p for p in pi_scan.blocks(BLOCKS)}
+    assert {k: p["kind"] for k, p in got.items()} == {("QZ-09", 1): "storm", ("QZ-09", 2): "gas", ("QZ-09", 4): "ice", ("QZ-10", 1): "gas", ("QZ-10", 2): "storm"}
+    assert got[("QZ-09", 1)]["density"] == {"Aqueous Liquids": 71, "Base Metals": 40, "Ionic Solutions": 66, "Noble Gas": 62, "Suspended Plasma": 65}
+    assert got[("QZ-10", 1)]["density"]["Aqueous Liquids"] == 106 and got[("QZ-10", 1)]["tax"] is None
+    assert pi_scan.blocks("a,b\n1,2") == [] and pi_scan.blocks(CSV) == []
+
+
+VIEW = '<title>My &amp; planets - Google Drive</title>items.push({name: "One ", pageUrl: "https:\\/\\/docs.google.com\\/x?headers\\x3dtrue&gid=77", gid: "77",initialSheet: ("77" == gid)});items.push({name: "Notes", pageUrl: "x", gid: "78",a});items.push({name: "Two", pageUrl: "x", gid: "79",a});'
+
+
+def _google(monkeypatch, tabs, view=None):
+    seen = []
+
+    def answer(req):
+        seen.append((req.url.host, req.url.params.get("gid")))
+        if req.url.path.endswith("/htmlview"):
+            return view or httpx.Response(200, headers={"content-type": "text/html"}, text=VIEW)
+        got = tabs[req.url.params["gid"]]
+        return got if isinstance(got, httpx.Response) else httpx.Response(200, headers={"content-type": "text/csv; charset=utf-8"}, text=got)
+    monkeypatch.setattr(pi_scan.httpx, "Client", lambda **k: REAL(transport=httpx.MockTransport(answer), **k))
+    return seen
+
+
+def test_a_list_is_one_tab_and_blocks_are_every_tab(monkeypatch):
+    seen = _google(monkeypatch, {"77": CSV})
+    title, planets = pi_scan.read(SHEET, "77")
+    assert title == "My & planets" and len(planets) == 4 and [g for _h, g in seen] == [None, "77"]
+    seen = _google(monkeypatch, {"77": BLOCKS, "78": "a,b", "79": BLOCKS.replace("QZ-09", "QZ-11")})
+    _t, planets = pi_scan.read(SHEET, "77")
+    assert sorted({p["system"] for p in planets}) == ["QZ-09", "QZ-10", "QZ-11"] and len(planets) == 8 and [g for _h, g in seen] == [None, "77", "78", "79"]
+    _google(monkeypatch, {"77": "a,b", "78": "a,b", "79": "a,b"})
+    with pytest.raises(ValueError, match="No planets"):
+        pi_scan.read(SHEET, "77")
+
+
+def test_reading_stays_with_google_and_says_when_the_sheet_is_private(monkeypatch):
+    seen = _google(monkeypatch, {}, httpx.Response(302, headers={"location": "https://accounts.google.com/login"}))
     with pytest.raises(ValueError, match="share"):
-        pi_scan.fetch(SHEET, "77")
-    assert set(seen) == {"docs.google.com"}                                                     # never followed elsewhere
-    answers(lambda r: httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>"))
+        pi_scan.read(SHEET, "77")
+    assert {h for h, _g in seen} == {"docs.google.com"}                                         # never followed elsewhere
+    _google(monkeypatch, {"77": httpx.Response(200, headers={"content-type": "text/html"}, text="<html>")})
     with pytest.raises(ValueError, match="shared"):
-        pi_scan.fetch(SHEET, "77")
+        pi_scan.read(SHEET, "77")
     monkeypatch.setattr(pi_scan, "MAX_BYTES", 10)
-    answers(lambda r: httpx.Response(200, headers={"content-type": "text/csv"}, content=CSV.encode()))
+    _google(monkeypatch, {"77": CSV})
     with pytest.raises(ValueError, match="big"):
-        pi_scan.fetch(SHEET, "77")
+        pi_scan.read(SHEET, "77")
+
+
+def test_two_sheets_fill_each_other_in(client, db):  # noqa: F811
+    _world(db)
+    now, other = utcnow(), "T" * 30
+    pi_scan.store(db, other, "1", "Blocks", pi_scan.blocks(BLOCKS.replace('"Ionic Solutions","66%"', '"Ionic Solutions","60%"')), now)
+    pi_scan.store(db, SHEET, "77", "List", pi_scan.parse(CSV), now)
+    db.flush()
+    p = pi_scan.scans(db)[(NEAR, 1)]
+    assert p["tax"] == 3 and p["density"]["Ionic Solutions"] == 66 and p["density"]["Suspended Plasma"] == 65      # the one with the tax; the raw it lacks from the other
+    assert (NEAR, 4) in pi_scan.scans(db)                                                                          # only on one of them
+    assert pi_scan.agreement(db) == {"planets": 5, "both": 3, "off": 3}
+    pi_scan.store(db, other, "1", "Blocks", pi_scan.blocks(BLOCKS), now)                                           # read again: replaced, not doubled
+    db.commit()
+    assert [x["title"] for x in pi_scan.status(db)] == ["Blocks", "List"] and pi_scan.agreement(db)["off"] == 2
+    page = client.get("/industry/pi?view=find").text
+    assert ">Blocks</td>" in page and "On both <b>3</b>" in page and "Read all again" in page
+    client.post("/industry/pi/scan", data={"csrf": page.split('name="csrf" value="')[1].split('"')[0], "drop": other})
+    db.expire_all()
+    assert [x["title"] for x in pi_scan.status(db)] == ["List"] and pi_scan.agreement(db) is None and db.query(PiScan).count() == 3
 
 
 def test_heads_are_split_so_both_raws_come_in_evenly():
@@ -136,13 +198,13 @@ def test_read_find_and_map(client, db, monkeypatch):  # noqa: F811
     page = client.get("/industry/pi?view=find").text
     assert "none read yet" in page and "Google Sheets link" in page
     csrf = page.split('name="csrf" value="')[1].split('"')[0]
-    monkeypatch.setattr(pi_scan, "fetch", lambda sheet, gid: CSV if (sheet, gid) == (SHEET, "77") else "")
+    monkeypatch.setattr(pi_scan, "read", lambda sheet, gid: ("List", pi_scan.parse(CSV if (sheet, gid) == (SHEET, "77") else "")))
     bad = client.post("/industry/pi/scan", data={"csrf": csrf, "link": "https://evil.test/x"})
     assert "not a Google Sheets link" in bad.text and db.query(PiScan).count() == 0
     assert client.post("/industry/pi/scan", data={"csrf": "no", "link": LINK}).status_code in (400, 403)
     page = client.post("/industry/pi/scan", data={"csrf": csrf, "link": LINK}).text
     db.expire_all()
-    assert db.query(PiScan).count() == 3 and pi_scan.status(db)["unknown"] == 1                 # QZ-99 is on no map
+    assert db.query(PiScan).count() == 3 and pi_scan.status(db)[0]["unknown"] == 1                 # QZ-99 is on no map
     table = page[page.index('id="pi-find"'):]
     assert "QZ-09 I<" in table and "QZ-10 I<" in table and "QZ-09 II<" not in table            # the planet in use is not on offer
     assert ">Coolant</span>" in table and "Ionic Solutions <b>66</b>" in table and ">3%</td>" in table
@@ -161,7 +223,7 @@ def test_read_find_and_map(client, db, monkeypatch):  # noqa: F811
     assert [p["n"] for p in by["QZ-09"]["own"]] == ["QZ-09 II"] and by["QZ-09"]["own"][0]["f"] > 0 and by["QZ-09"]["own"][0]["s"] == "e"
     assert [p["n"] for p in by["QZ-09"]["free"]] == ["I"] and by["QZ-10"]["j"] == 2 and "Ionic Solutions 66" in by["QZ-09"]["free"][0]["x"]
     # read again without a link; a failed read keeps what was there
-    monkeypatch.setattr(pi_scan, "fetch", lambda *_a: "nothing")
+    monkeypatch.setattr(pi_scan, "read", lambda *_a: ("List", pi_scan.parse("nothing")))
     client.post("/industry/pi/scan", data={"csrf": csrf})
     db.expire_all()
     assert db.query(PiScan).count() == 3
@@ -169,7 +231,7 @@ def test_read_find_and_map(client, db, monkeypatch):  # noqa: F811
 
 def test_a_build_shortage_comes_before_isk_and_nobody_shares_a_planet(client, db):  # noqa: F811
     _world(db, colonies=False)
-    pi_scan.store(db, SHEET, "77", pi_scan.parse(CSV), utcnow())
+    pi_scan.store(db, SHEET, "77", "List", pi_scan.parse(CSV), utcnow())
     db.commit()
     digs = [{"id": 300, "name": "Coolant", "tier": 2, "raws": ["Ionic Solutions", "Noble Gas"], "price": 10_000},
             {"id": 201, "name": "Oxygen", "tier": 1, "raws": ["Noble Gas"], "price": 1}]
@@ -187,7 +249,7 @@ def test_a_build_shortage_comes_before_isk_and_nobody_shares_a_planet(client, db
 
 def test_your_own_yields_set_the_estimate(client, db):  # noqa: F811
     _world(db)
-    pi_scan.store(db, SHEET, "77", pi_scan.parse(CSV), utcnow())
+    pi_scan.store(db, SHEET, "77", "List", pi_scan.parse(CSV), utcnow())
     db.commit()
     c = pi.colonies(db, utcnow())[PILOT][0]
     k, heads, n = pi_scan.per_head([c], pi_scan.scans(db), 4)

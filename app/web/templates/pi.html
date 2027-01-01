@@ -35,10 +35,12 @@
           <td class="dim">{{ t.from | sort | join(', ') }}</td><td class="num"><input class="pi-tax-in" type="text" inputmode="decimal" name="tax_{{ t.id }}" value="{{ '%g' | format(t.set) if t.set is not none }}" aria-label="{{ t.name }} export tax"></td></tr>{% endfor %}</tbody></table>
       <div class="pi-tax-go"><button class="ore-chip">Save</button></div></form></div></dialog>{% endif %}
   {% if view in ("find", "map") %}<dialog id="pi-scan" class="ore-hud ore-pop-dlg"><div class="ore-pop">
-    <div class="ore-pop-h"><h3>Scan sheet</h3><button type="button" class="ore-pop-x" data-close-dialog aria-label="Close">✕</button></div>
-    {% if scan.at %}<table class="ore-t" data-nosort><tbody><tr><td>Planets</td><td class="num">{{ '{:,}'.format(scan.planets) }}</td></tr><tr><td>Read</td><td class="num">{{ scan.at | delta(now) }}</td></tr>
-      {% if scan.unknown %}<tr><td>Unknown systems</td><td class="num warn">{{ scan.unknown }}</td></tr>{% endif %}</tbody></table>{% endif %}
-    {{ scan_form(csrf, scan) }}</div></dialog>{% endif %}
+    <div class="ore-pop-h"><h3>Scan sheets</h3><button type="button" class="ore-pop-x" data-close-dialog aria-label="Close">✕</button></div>
+    {% if sheets %}<table class="ore-t" data-nosort><thead><tr><th>Sheet</th><th class="num">Planets</th><th class="num">Unknown</th><th class="num">Read</th><th></th></tr></thead>
+      <tbody>{% for x in sheets %}<tr><td>{{ x.title }}</td><td class="num">{{ '{:,}'.format(x.planets) }}</td><td class="num {{ 'warn' if x.unknown else 'dim' }}">{{ x.unknown or '—' }}</td><td class="num">{{ x.at | delta(now) }}</td>
+        <td class="num"><form method="post" action="/industry/pi/scan"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip" name="drop" value="{{ x.id }}">Remove</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
+    {% if agree %}<div class="pt-facts"><span>Planets <b>{{ '{:,}'.format(agree.planets) }}</b></span><span>On both <b>{{ '{:,}'.format(agree.both) }}</b></span><span>Differ <b class="{{ 'warn' if agree.off else 'pos' }}">{{ agree.off }}</b></span></div>{% endif %}
+    {{ scan_form(csrf, sheets) }}</div></dialog>{% endif %}
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>

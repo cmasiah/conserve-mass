@@ -1,4 +1,4 @@
-"""Planet scans: how dense each raw is on every planet of your scan sheet, and its customs tax.
+"""Planet scans: how dense each raw is on every planet of your scan sheets, and its customs tax.
 
 Revision ID: 0082_pi_scans
 Revises: 0081_pi_forecast
@@ -20,6 +20,7 @@ def upgrade() -> None:
         "pi_scans",
         sa.Column("system_id", sa.BigInteger(), primary_key=True, autoincrement=False),
         sa.Column("number", sa.Integer(), primary_key=True, autoincrement=False),
+        sa.Column("sheet", sa.String(100), primary_key=True),
         sa.Column("kind", sa.String(16), nullable=False),
         sa.Column("tax", sa.Float(), nullable=True),
         sa.Column("owner", sa.String(64), nullable=False, server_default=""),

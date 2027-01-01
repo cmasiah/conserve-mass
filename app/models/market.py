@@ -172,11 +172,12 @@ class SdePlanet(Base):
 
 
 class PiScan(Base):
-    """One planet of your scan sheet: how dense each raw is there, and its customs tax."""
+    """One planet of one of your scan sheets: how dense each raw is there, and its customs tax."""
     __tablename__ = "pi_scans"
 
     system_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     number: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    sheet: Mapped[str] = mapped_column(String(100), primary_key=True)
     kind: Mapped[str] = mapped_column(String(16))
     tax: Mapped[float | None] = mapped_column(Float)
     owner: Mapped[str] = mapped_column(String(64), default="")
