@@ -165,6 +165,35 @@ def janice_appraisal(code: str, key: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def janice_create(text: str, key: str | None = None) -> str:
+    """Have Janice appraise a "Name quantity" list (Jita, at buy) and keep it: the link to it.
+    Needs the Janice API key (Setup). Raises ValueError with what to do when it can't."""
+    key = key or janice_key()
+    if not key:
+        raise ValueError("Add the Janice API key in Setup first")
+    from app.services import janice_usage
+    try:
+        r = httpx.post("https://janice.e-351.com/api/rest/v2/appraisal", timeout=30, content=text.encode(),
+                       params={"market": 2, "designation": "appraisal", "pricing": "buy", "pricingVariant": "immediate",
+                               "persist": "true", "compactize": "true", "pricePercentage": 1},
+                       headers={"User-Agent": "conserve-mass-ops", "X-ApiKey": key, "Accept": "application/json", "Content-Type": "text/plain"})
+    except httpx.HTTPError as e:
+        janice_usage.note(None, kind="appraisals")
+        raise ValueError("Janice did not answer, try again") from e
+    janice_usage.note(r.status_code, getattr(r, "headers", None), kind="appraisals")
+    if r.status_code in (401, 403):
+        raise ValueError("Janice refused the API key")
+    if r.status_code >= 400:
+        raise ValueError(f"Janice answered with an error ({r.status_code})")
+    try:
+        code = str((r.json() or {}).get("code") or "")
+    except ValueError:
+        code = ""
+    if not re.fullmatch(r"[A-Za-z0-9]+", code):
+        raise ValueError("Janice gave no link back")
+    return f"https://janice.e-351.com/a/{code}"
+
+
 async def _esi_average() -> dict[int, tuple]:
     rows = await esi.get("/markets/prices")
     return {r["type_id"]: (_num(r.get("average_price")), None) for r in rows or []}

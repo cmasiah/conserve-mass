@@ -13,7 +13,7 @@ from app.services import industry, mfg, mfg_handover, mfg_slots, planner, sde
 from app.services import planner_jobs as pj
 from app.services import mfg_calc as calc
 from app.services import mfg_supply as supply
-from app.services.background import fetch_home_orders, fetch_once as _fetch_once, refresh_jita as _refresh_prices
+from app.services.background import fetch_home_orders, fetch_once as _fetch_once, refresh_jita as _refresh_prices, spawn
 from app.services.build_parts import (build_order as _build_order, job_sheet as _job_sheet, job_spans as _job_spans, picks as _picks,
                                       plan_view as _plan_view, prefer as _prefer, shop_sections as _shop_sections, timed as _timed,
                                       typed_amounts)
@@ -550,6 +550,9 @@ def step_extras(db: Session, ctx: dict, step: str) -> None:
         from app.services import science_plan
         ctx["science"] = science_plan.plan(db, res)                           # who asks, and where the copies go
     if step == "buy":
+        ids = {t for t, n in res.plan.buy.items() if n > 0}
+        ids |= {o["compressed"] for o in res.gas if o.get("use")} if res.gas else set()
+        ctx["quotes"] = supply.quotes(db, ctx["s"], ids)
         ctx["other_hubs"] = mfg.other_hubs(db, res)                    # from what was last asked for: no fetch here
     if step == "build":
         cards = {c["id"]: c for c in (ctx.get("plan_view") or {}).get("cards") or []}
@@ -727,16 +730,24 @@ def all_builds(loop, db: Session, fetch: bool = True) -> dict:
                         same["m3"] = (same.get("m3") or 0) + (it.get("m3") or 0)
                         same["for"] += [f for f in it.get("for") or [] if f not in same["for"]]
         no_haul += [dict(x, builds=[i + 1]) for x in res.no_haul or []]
+    stock: dict[int, int] = {}
+    for _b, c in per:
+        for t, have in (c["res"].stock if c.get("res") else {}).items():
+            stock[t] = max(stock.get(t, 0), have)              # (one and the same hangar for every build)
     order = {"fountain": -1, **{k: j for j, (k, _l) in enumerate(supply.CATEGORIES)}}
     buy_secs = []
     for sec in sorted(sections.values(), key=lambda x: order.get(x["key"], 99)):
-        rows = [{"name": name, "type_id": ids.get(name), "per": per_b, "total": sum(per_b)} for name, per_b in sorted(sec["rows"].items())]
+        rows = [{"name": name, "type_id": ids.get(name), "per": per_b, "total": sum(per_b), "have": stock.get(ids.get(name), 0)} for name, per_b in sorted(sec["rows"].items())]
         buy_secs.append({**sec, "rows": rows, "n": len(rows), "text": "\n".join(f"{r['name']} {r['total']}" for r in rows)})
+    bought = {r["type_id"] for sec in buy_secs for r in sec["rows"] if r["type_id"]}
+    from app.services import market as market_svc
+    if fetch and market_svc.queue_home_depth(db, bought, ctx["s"]):       # the other builds' items in the home market too
+        spawn(loop, market_svc.refresh_home_depth_due)
     bp_rows = sorted(({**r, "run_total": sum(r["runs"]), "copy_total": sum(r["copies"])} for r in bps.values()), key=lambda r: r["name"])
     ctx["all"] = {
         "builds": [{"n": i + 1, "id": b["id"], "name": b["name"]} for i, (b, _c) in enumerate(per)],
         "buy": {"sections": buy_secs, "n": sum(s2["n"] for s2 in buy_secs), "isk": sum(s2["isk"] for s2 in buy_secs),
-                "text": "\n\n".join(s2["text"] for s2 in buy_secs)},
+                "quotes": supply.quotes(db, ctx["s"], bought), "text": "\n\n".join(s2["text"] for s2 in buy_secs)},
         "bps": {"rows": bp_rows, "copies": sum(r["copy_total"] for r in bp_rows),
                 "ask": "".join(f"{r['name']}\t{r['run_total']}\n" for r in bp_rows)},
         "haul": {k: list(v.values()) for k, v in hauls.items()}, "no_haul": no_haul}
