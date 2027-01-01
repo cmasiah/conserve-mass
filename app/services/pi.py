@@ -189,6 +189,14 @@ def all_goods(db: Session) -> set[int]:
     return {s["out"] for s in recipes(db).values()}
 
 
+def levels(db: Session) -> dict[str, int]:
+    """{name: 0 for a raw, 1 to 4 for the goods made of it}, of every planetary good."""
+    sch = recipes(db).values()
+    made = {s["out"] for s in sch}
+    tier = {**{t: 0 for s in sch for t in s["in"] if t not in made}, **{t: n for t, n in tiers_of(db, made).items() if n}}
+    return {n: tier[t] for t, n in db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(tier))) if n}
+
+
 def schematic_ids(db: Session) -> set[int]:
     """Every factory schematic in the stored colonies."""
     return {p["schematic_id"] for c in db.scalars(select(PiColony))

@@ -241,10 +241,38 @@ def test_a_build_shortage_comes_before_isk_and_nobody_shares_a_planet(client, db
         def __init__(self, i):
             self.character_id, self.name = i, f"Pilot {i}"
     pilots = [{"character": Who(i), "colonies": [], "ready": {"planets": 2}, "deluge": {"can_fly": True}} for i in (1, 2)]
-    got = pi_scan.plan(db, pilots, spots, [201], 5)
+    got = pi_scan.plan(pilots, spots, [201], 5)
     picks = [(p["spot"]["called"], p["make"]["name"], p["why"]) for r in got for p in r["picks"]]
+    assert [(r["system"], len(r["picks"])) for r in got] == [("QZ-09", 2), ("QZ-10", 1)]         # one system a pilot: room for both slots first
+    assert all({p["spot"]["system"] for p in r["picks"]} == {r["system"]} for r in got)
     assert len(picks) == 3 and len({c for c, _m, _w in picks}) == 3 and [m for _c, m, w in picks if w] == ["Oxygen"]
-    assert pi_scan.plan(db, pilots, spots, [], 0) == []                                          # nothing that close
+    assert pi_scan.plan(pilots, spots, [], 0) == []                                          # nothing that close
+
+
+def test_a_pilot_with_planets_stays_in_their_system(client, db):  # noqa: F811
+    _world(db)
+    pi_scan.store(db, SHEET, "77", "List", pi_scan.parse(CSV), utcnow())
+    db.commit()
+    csv = CSV.replace('"QZ-09","1"', '"QZ-10","7"')                                              # nothing unused in QZ-09 any more
+    for text, picks in ((CSV, ["QZ-09 I"]), (csv, [])):
+        pi_scan.store(db, SHEET, "77", "List", pi_scan.parse(text), utcnow())
+        db.commit()
+        page = client.get("/industry/pi?view=find").text
+        part = page[page.index("Free slots"):page.index("Unused planets")]
+        assert [c in part for c in ("QZ-09 I<", "QZ-10 I<", "No unused planet left there")] == [bool(picks), False, not picks]
+
+
+def test_every_planetary_good_carries_its_level(client, db):  # noqa: F811
+    from app.web import templating
+    _world(db)
+    templating._LEVELS.update(at=None, map={})
+    try:
+        page = client.get("/industry/pi?view=run").text
+        assert json.loads(page.split('id="pi-levels">')[1].split("</script>")[0]) == {"Ionic Solutions": 0, "Noble Gas": 0, "Electrolytes": 1, "Oxygen": 1, "Coolant": 2}
+        assert "pi-levels.js" in page
+        assert "pi-levels.js" in client.get("/").text                                            # every page, not the planets alone
+    finally:
+        templating._LEVELS.update(at=None, map={})
 
 
 def test_your_own_yields_set_the_estimate(client, db):  # noqa: F811

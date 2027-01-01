@@ -23,7 +23,7 @@
         {% elif b %}<td>{{ b.name }}</td><td>Bring</td><td class="num"><b>{{ '{:,}'.format(b.units) }}</b></td><td class="num dim">—</td><td class="num dim">—</td>
         {% else %}<td class="dim">—</td><td></td><td></td><td></td><td></td>{% endif %}
         {% if not i %}<td rowspan="{{ n }}">{% for g in s.take %}<div class="pt-take"><b class="num">{{ '{:,}'.format(g.units) }}</b> {{ g.name }}
-            <form method="post" action="/industry/pi/dest" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ g.id }}"><input type="hidden" name="to" value="{{ 'stock' if g.to == 'sell' else 'sell' }}">
+            <form method="post" action="/industry/pi/dest" data-pi-dest class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ g.id }}"><input type="hidden" name="to" value="{{ 'stock' if g.to == 'sell' else 'sell' }}">
               <button class="pill-s pt-to is-{{ g.to }}" {{ tc(g.name, [['Goes to', 'sale hangar' if g.to == 'sell' else 'stockpile', '']]) }}>{{ 'For sale' if g.to == 'sell' else 'Stockpile' }}</button></form></div>{% else %}<span class="dim">Nothing yet</span>{% endfor %}</td>
           <td rowspan="{{ n }}" class="num">{{ '{:,.0f}'.format(s.m3) }}</td>{% endif %}</tr>{% endfor %}{% endfor %}</tbody>
   </table></div>

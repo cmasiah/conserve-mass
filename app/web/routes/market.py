@@ -160,8 +160,9 @@ def _around(db: Session, cols: list[dict], days: int, hub: str, within: int, bas
     found = pi_scan.scans(db, near | {c["colony"].solar_system_id for c in cols})
     digs = pi_scan.digs(sch, named, pi.tiers_of(db, every), worth)
     k, heads, known = pi_scan.per_head(cols, found, days)
-    spots = [p for p in pi_scan.free(db, found, cols, dist, digs, k, heads) if p["system_id"] in near or not near]
-    return {"at": at, "hubs": hubs, "dist": dist, "digs": digs, "spots": spots, "known": known, "heads": heads, "every": every, "named": named}
+    every_spot = pi_scan.free(db, found, cols, dist, digs, k, heads)          # (near the hub, and wherever you are already)
+    spots = [p for p in every_spot if p["system_id"] in near or not near]
+    return {"at": at, "hubs": hubs, "dist": dist, "digs": digs, "spots": spots, "all": every_spot, "known": known, "heads": heads, "every": every, "named": named, "tier": {d["id"]: d["tier"] for d in digs}}
 
 
 @router.get("/pi")
@@ -238,7 +239,7 @@ def pi_page(request: Request, background: BackgroundTasks, view: str = "today", 
             rows_.sort(key=lambda x: pi_scan.rank(x["spot"], x["make"]))
             dug = {d["id"] for d in a["digs"]}
             ctx.update(spots=rows_, pick=pick, short=[n for n in needs if n["id"] in dug],
-                       plan=pi_scan.plan(db, everyone, a["spots"], [n["id"] for n in needs if n["id"] in dug], within))
+                       plan=pi_scan.plan(everyone, a["all"], [n["id"] for n in needs if n["id"] in dug], within))
     elif view == "compare":
         bases = dict(cmp.BASES)
         basis = price if price in bases else request.cookies.get("pi_price", "")

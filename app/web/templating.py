@@ -162,6 +162,24 @@ def forget_ingame() -> None:
     _INGAME["at"] = 0.0
 
 
+_LEVELS: dict = {"at": None, "map": {}}
+
+
+def _pi_levels() -> dict[str, int]:
+    """{planetary good: 0 to 4}, for the P0 to P4 marks. Game data: read once an hour."""
+    import time
+    if _LEVELS["at"] is None or time.monotonic() - _LEVELS["at"] > 3600 or not _LEVELS["map"] and time.monotonic() - _LEVELS["at"] > 60:
+        try:
+            from app.db import session_scope
+            from app.services import pi
+            with session_scope() as db:
+                _LEVELS["map"] = pi.levels(db)
+        except Exception:  # noqa: BLE001 — never breaks a page
+            pass
+        _LEVELS["at"] = time.monotonic()
+    return _LEVELS["map"]
+
+
 def _orchard_pending() -> int:
     """Blueprint requests from the Orchard waiting on you (the sidebar's Cherry Orchard badge)."""
     try:
@@ -182,7 +200,7 @@ def _bg_names() -> dict:
 from app.services.version import CHANNEL as _CHANNEL
 templates.env.globals.update(IS_BETA=_CHANNEL == "beta", APP_NAME=APP_NAME, APP_VERSION=APP_VERSION, bg_hulls=_bg_hulls, bg_names=_bg_names, updater_ready=_updater_ready, update_state=_update_state, bg_section=_bg_section,
                              version_info=version.cached,  # cached only, never blocks
-                             contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending, ingame=_ingame,
+                             contracts_waiting=_contracts_waiting, orchard_pending=_orchard_pending, ingame=_ingame, pi_levels=_pi_levels,
                              # Changes with every build, so browsers fetch fresh CSS/icons
                              # after an update instead of reusing a stale cached copy.
                              ASSET_V=(version.GIT_SHA[:10] or APP_VERSION))

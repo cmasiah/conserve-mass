@@ -321,41 +321,49 @@ def rank(spot: dict, o: dict) -> tuple:
     return o["net"] is None, -round(o["net"] or 0, -3), spot["jumps"] if spot["jumps"] is not None else 99, -o["room"]
 
 
-def plan(db: Session, pilots: list[dict], spots: list[dict], short: list[int], deep: int) -> list[dict]:
-    """Planets for the pilots with free slots: each pilot's within one jump of one system, so
-    one Deluge trip empties them. What your builds still lack comes first (one planet each),
-    the rest by ISK. Nobody is given a planet twice."""
-    left = {(s["system_id"], s["number"]): s for s in spots if s["jumps"] is not None and s["jumps"] <= deep}
-    need, near, out = list(short), {}, []
+def plan(pilots: list[dict], spots: list[dict], short: list[int], deep: int) -> list[dict]:
+    """Planets for the pilots with free slots, all of a pilot's in ONE system, so a run is one
+    jump in and a tour of its planets. Who has planets stays in the system most of them are in,
+    even when nothing is left there (then `picks` is empty). Who has none gets a system with
+    room for all their slots, the one worth most. What your builds still lack comes first (one
+    planet each), the rest by ISK. Nobody is given a planet twice."""
+    left = {(s["system_id"], s["number"]): s for s in spots if s["jumps"] is not None}
+    need, out = list(short), []
     for r in sorted(pilots, key=lambda r: (-len(r["colonies"]), r["character"].name)):
         n = r["ready"]["planets"] - len(r["colonies"])
-        if n <= 0 or not left:
+        if n <= 0:
             continue
-        at = {c["colony"].solar_system_id for c in r["colonies"]} or {s["system_id"] for s in left.values()}
-        best, ring = -1.0, set()
-        for a in at:
-            if a not in near:
-                near[a] = set(jump.gate_distances(db, a, 1)) | {a}
-            worth = sum(sorted((s["offers"][0]["net"] or 0 for s in left.values() if s["system_id"] in near[a]), reverse=True)[:n])
-            if worth > best:
-                best, ring = worth, near[a]
+        by: dict[int, list] = defaultdict(list)
+        for key, s in left.items():
+            by[key[0]].append(s)
+        names: dict[int, list] = defaultdict(list)
+        for c in r["colonies"]:
+            names[c["colony"].solar_system_id].append(c["system_name"])
+        if names:
+            home = max(names, key=lambda a: (len(names[a]), len(by[a]), -a))
+            system = names[home][0]
+        else:
+            room = {a: of for a, of in by.items() if of[0]["jumps"] <= deep}
+            if not room:
+                continue
+            home = max(room, key=lambda a: (min(n, len(room[a])), sum(sorted((s["offers"][0]["net"] or 0 for s in room[a]), reverse=True)[:n]), -room[a][0]["jumps"]))
+            system = room[home][0]["system"]
         picks = []
         for t in list(need):
             if len(picks) == n:
                 break
-            fit = [(o["units"], key, o) for key, s in left.items() if s["system_id"] in ring for o in s["offers"] if o["id"] == t]
+            fit = [(o["units"], key, o) for key, s in left.items() if key[0] == home for o in s["offers"] if o["id"] == t]
             if fit:
                 _u, key, o = max(fit, key=lambda f: f[:2])
                 picks.append({"spot": left.pop(key), "make": o, "why": "Builds"})
                 need.remove(t)
-        rest = sorted((key for key, s in left.items() if s["system_id"] in ring and s["offers"][0]["net"]), key=lambda key: rank(left[key], left[key]["offers"][0]))
+        rest = sorted((key for key, s in left.items() if key[0] == home and s["offers"][0]["net"]), key=lambda key: rank(left[key], left[key]["offers"][0]))
         for key in rest[:n - len(picks)]:
             s = left.pop(key)
             picks.append({"spot": s, "make": s["offers"][0], "why": ""})
-        if picks:
-            picks.sort(key=lambda p: (p["spot"]["system"], p["spot"]["number"]))
-            out.append({"pilot": r["character"], "free": n, "has": len(r["colonies"]), "flies": r["deluge"]["can_fly"], "picks": picks,
-                        "net": sum(p["make"]["net"] or 0 for p in picks)})
+        picks.sort(key=lambda p: p["spot"]["number"])
+        out.append({"pilot": r["character"], "free": n, "has": len(r["colonies"]), "flies": r["deluge"]["can_fly"], "picks": picks, "system": system,
+                    "jumps": by[home][0]["jumps"] if by[home] else None, "net": sum(p["make"]["net"] or 0 for p in picks)})
     return out
 
 
