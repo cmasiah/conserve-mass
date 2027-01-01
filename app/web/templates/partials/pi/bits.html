@@ -7,3 +7,5 @@
 {%- endmacro %}
 {% macro lasts(h) -%}{% if h is none %}14d+{% elif h < 1 %}now{% elif h < 24 %}{{ h }}h{% else %}{{ h // 24 }}d {{ h % 24 }}h{% endif %}{%- endmacro %}
 {% macro win(c) -%}data-pop="/industry/pi/planet/{{ c.colony.character_id }}/{{ c.colony.planet_id }}/window"{%- endmacro %}
+{% macro scan_form(csrf, scan) %}<form method="post" action="/industry/pi/scan" class="pf-link"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="url" name="link" placeholder="{{ 'A new link, or leave empty' if scan.id else 'Google Sheets link, on the right tab' }}" aria-label="Sheet link"{{ '' if scan.id else ' required' }}><button class="ore-chip">{{ 'Read again' if scan.id else 'Read it' }}</button></form>{% endmacro %}

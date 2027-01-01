@@ -17,7 +17,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.esi import client as esi
-from app.models import (MapSystem, PiColony, PiDay, PiSample, PiVisit, SdeGroup, SdePlanet, SdeType, Setting,
+from app.models import (MapSystem, PiColony, PiDay, PiSample, PiScan, PiVisit, SdeGroup, SdePlanet, SdeType, Setting,
                         WalletJournal)
 
 log = logging.getLogger(__name__)
@@ -295,6 +295,8 @@ def colonies(db: Session, now: datetime, only: tuple[int, int] | None = None) ->
     tax = _json_setting(db, TAX_KEY)
     sizes = {p.planet_id: p for p in db.scalars(select(SdePlanet).where(SdePlanet.planet_id.in_({c.planet_id for c in rows})))}
     numbers = {i: p.number for i, p in sizes.items()}
+    sheet = {(s, n): t for s, n, t in db.execute(select(PiScan.system_id, PiScan.number, PiScan.tax).where(
+        PiScan.system_id.in_({c.solar_system_id for c in rows}), PiScan.tax.is_not(None)))}
     out: dict[int, list[dict]] = {}
     for c in rows:
         ext, fac, store = [], [], []
@@ -303,7 +305,7 @@ def colonies(db: Session, now: datetime, only: tuple[int, int] | None = None) ->
         fed = _fed(pins_by[c], raw, now)
         fc = ahead[(c.character_id, c.planet_id)]
         k = _hour(c, now) if fc else 0
-        rate, rate_from = tax_rate(tax, c.planet_id, c.solar_system_id)
+        rate, rate_from = tax_rate(tax, c.planet_id, c.solar_system_id, sheet.get((c.solar_system_id, numbers.get(c.planet_id))))
         halted = bool(fc and fc["stop"] is not None and k >= fc["stop"])
         if fc:                                    # played forward: every good the factories take, not raw alone
             by_name = {r["name"]: r for r in raw}
@@ -373,7 +375,7 @@ def colonies(db: Session, now: datetime, only: tuple[int, int] | None = None) ->
         sysrow = systems.get(c.solar_system_id)
         out.setdefault(c.character_id, []).append({
             "colony": c, "system": (sysrow.name if sysrow else str(c.solar_system_id)) + (f" {roman(numbers[c.planet_id])}" if numbers.get(c.planet_id) else ""),
-            "system_name": sysrow.name if sysrow else str(c.solar_system_id),
+            "number": numbers.get(c.planet_id), "system_name": sysrow.name if sysrow else str(c.solar_system_id),
             "day": _day(fc, k, price, tiers, rate) if fc else None, "names": known, "tax": rate, "tax_from": rate_from,
             "tax_isk": {t: BASE_COST[tiers.get(t, 0)] * rate / 100 for t in fc["made"]} if fc else {},
             # hours until it costs you: when it stops making anything, or (not played forward) its program ends
@@ -603,15 +605,18 @@ def tiers_of(db: Session, ids: set[int]) -> dict[int, int]:
                                                .where(SdeType.type_id.in_(ids)))} if ids else {}
 
 
-def tax_rate(tax: dict, planet_id: int, system_id: int) -> tuple[float, str]:
+def tax_rate(tax: dict, planet_id: int, system_id: int, sheet: float | None = None) -> tuple[float, str]:
     """(percent, where it comes from): what you typed for the system, else what your wallet
-    shows for the planet, else what it shows for most of your other planets, else five."""
+    shows for the planet, else what your scan sheet says, else what the wallet shows for most
+    of your other planets, else five."""
     mine = (tax.get("set") or {}).get(str(system_id))
     if mine is not None:
         return float(mine), "set"
     seen = (tax.get("seen") or {}).get(str(planet_id))
     if seen:
         return float(seen), "wallet"
+    if sheet is not None:
+        return sheet, "sheet"
     others = sorted(float(x) for x in (tax.get("seen") or {}).values())
     return (max(others, key=others.count) if others else TAX_ASSUMED), "assumed"
 

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/sync.html" import sync_now %}
-{% from "partials/pi/bits.html" import lasts %}
+{% from "partials/pi/bits.html" import lasts, scan_form %}
 {% block title %}Planets · {{ APP_NAME }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/ore.css?v={{ ASSET_V }}">
 <link rel="stylesheet" href="/static/css/ore-industry.css?v={{ ASSET_V }}">
@@ -10,7 +10,7 @@
 <div class="ore-hud ore-ind" id="live" data-poll="300">
   <header class="ore-head">
     <h1>Planets</h1>
-    <span class="ore-sub">{{ tot.colonies }} colonies</span>
+    <span class="ore-sub pt-nw">{{ tot.colonies }} colonies</span>
     {% if check.visits %}<span class="ore-tag {{ 'pos' if check.checked and check.off <= 10 else 'warn' if check.off > 10 }}" {{ tc('Forecast', [['Visits compared', check.visits, ''], ['Made of forecast', check.pct ~ '%', ''], ['Typical miss', check.off ~ '%', '']]) }}>Forecast {{ check.pct }}%</span>{% elif ahead %}<span class="ore-tag pt-nw">Forecast unchecked</span>{% endif %}
     <span class="ore-spacer"></span>
     <nav class="ore-presets pt-tabs" aria-label="Views">{% for k, label in views %}<a class="ore-preset small" data-live href="/industry/pi?view={{ k }}" aria-pressed="{{ 'true' if view == k else 'false' }}">{{ label }}</a>{% endfor %}</nav>
@@ -34,9 +34,15 @@
         <tbody>{% for t in taxes %}<tr><td>{{ t.name }}</td><td class="num">{{ t.n }}</td><td class="num">{% for x in t.rates | sort %}{{ '%g%%' | format(x) }}{{ ', ' if not loop.last }}{% endfor %}</td>
           <td class="dim">{{ t.from | sort | join(', ') }}</td><td class="num"><input class="pi-tax-in" type="text" inputmode="decimal" name="tax_{{ t.id }}" value="{{ '%g' | format(t.set) if t.set is not none }}" aria-label="{{ t.name }} export tax"></td></tr>{% endfor %}</tbody></table>
       <div class="pi-tax-go"><button class="ore-chip">Save</button></div></form></div></dialog>{% endif %}
+  {% if view in ("find", "map") %}<dialog id="pi-scan" class="ore-hud ore-pop-dlg"><div class="ore-pop">
+    <div class="ore-pop-h"><h3>Scan sheet</h3><button type="button" class="ore-pop-x" data-close-dialog aria-label="Close">✕</button></div>
+    {% if scan.at %}<table class="ore-t" data-nosort><tbody><tr><td>Planets</td><td class="num">{{ '{:,}'.format(scan.planets) }}</td></tr><tr><td>Read</td><td class="num">{{ scan.at | delta(now) }}</td></tr>
+      {% if scan.unknown %}<tr><td>Unknown systems</td><td class="num warn">{{ scan.unknown }}</td></tr>{% endif %}</tbody></table>{% endif %}
+    {{ scan_form(csrf, scan) }}</div></dialog>{% endif %}
 </div>
 <script src="/static/tables.js?v={{ ASSET_V }}"></script>
 <script src="/static/pager.js?v={{ ASSET_V }}"></script>
 <script src="/static/ore-industry.js?v={{ ASSET_V }}"></script>
 <script src="/static/planets.js?v={{ ASSET_V }}"></script>
+<script src="/static/planet-map.js?v={{ ASSET_V }}"></script>
 {% endblock %}
