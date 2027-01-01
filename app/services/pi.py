@@ -480,19 +480,72 @@ def note_visit(db: Session, was: PiColony, pins: list[dict], seen: datetime | No
     db.flush()
 
 
-def _export_rate(lines: list[float], base: float, about: float, known: float | None) -> float | None:
-    """The tax rate (percent) that makes every payment a whole number of units and comes nearest
-    to the number expected; the rate already known for the planet when that one fits."""
-    def fits(rate: float) -> float | None:
-        each = base * rate / 100
-        if any(abs(a / each - round(a / each)) > 0.02 for a in lines):
-            return None
-        ratio = sum(lines) / each / max(1.0, about)
-        return abs(math.log(ratio)) if 0.5 <= ratio <= 2 else None
-    if known and fits(known) is not None:
-        return known
-    ranked = sorted((d, r) for r in (i / 2 for i in range(1, 201)) if (d := fits(r)) is not None)
-    return ranked[0][1] if ranked else None
+def _whole(lines: list[float], base: float, rate: float, batch: int) -> bool:
+    """Every payment is a whole number of batches at this rate. Factories turn goods out in
+    batches (5 P2, 20 P1), and that tells rates apart that plain units do not: 1,080 ISK is 5 P2
+    at 3% and would be 3 P2 at 5%, which no planet ever has to send up."""
+    each = base * rate / 100 * batch
+    return all(abs(a / each - round(a / each)) <= 0.02 / batch and a >= each * 0.99 for a in lines)
+
+
+def _export_rate(lines: list[float], base: float, about: float, known: float | None, batch: int = 1) -> float | None:
+    """The tax rate (percent) at which every payment is a whole number of batches, the one that
+    comes nearest to the units expected; the rate already known for the planet when that one
+    fits well. Goods split by hand fit no batch: then whole units are enough."""
+    def far(rate: float) -> float:
+        return abs(math.log(sum(lines) / (base * rate / 100) / max(1.0, about)))
+    for size in dict.fromkeys((batch, 1)):
+        if known and _whole(lines, base, known, size) and far(known) <= 0.35:
+            return known
+        ranked = sorted((far(r), r) for r in (i / 2 for i in range(1, 201)) if _whole(lines, base, r, size) and far(r) <= math.log(2))
+        if ranked:
+            return ranked[0][1]
+    return None
+
+
+def _exports(db: Session, character_id: int, planet_id: int, called: str | None, since: datetime, until: datetime) -> list[float]:
+    """What a character paid in export tax at a planet between two times, payment by payment."""
+    return [abs(j.amount) for j in db.scalars(select(WalletJournal).where(
+        WalletJournal.owner_type == "character", WalletJournal.owner_id == character_id,
+        WalletJournal.ref_type == "planetary_export_tax", WalletJournal.date > since, WalletJournal.date <= until))
+        if j.amount and (j.context_id == planet_id or called and f"{j.description or ''} ".replace(".", " ").find(f"{called} ") >= 0)]
+
+
+def _planet_names(db: Session) -> dict[int, str]:
+    return {pid: f"{name} {roman(num)}" for pid, num, name in db.execute(
+        select(PiColony.planet_id, SdePlanet.number, MapSystem.name).join(SdePlanet, SdePlanet.planet_id == PiColony.planet_id)
+        .join(MapSystem, MapSystem.system_id == PiColony.solar_system_id))}
+
+
+def learn_rates(db: Session, now: datetime) -> int:
+    """The export tax of planets no visit has shown yet, out of what was paid there before: the
+    highest rate at which at least four payments are all whole batches (a lower one that fits
+    too would mean every single load was an even multiple). A visit corrects it."""
+    tax = _json_setting(db, TAX_KEY)
+    rates = tax.setdefault("seen", {})
+    todo = []
+    for c in db.scalars(select(PiColony)):
+        f = forecast(c)
+        if f and len(f["made"]) == 1 and str(c.planet_id) not in rates:
+            todo.append((c, next(iter(f["made"]))))
+    if not todo:
+        return 0
+    tiers, called, n = tiers_of(db, {t for _c, t in todo}), _planet_names(db), 0
+    for c, t in todo:
+        tier = tiers.get(t, 0)
+        lines = _exports(db, c.character_id, c.planet_id, called.get(c.planet_id), now - timedelta(days=90), now)
+        if len(lines) < 4 or tier not in TIER_QTY:
+            continue
+        rate = next((r for r in (i / 2 for i in range(200, 0, -1)) if _whole(lines, BASE_COST[tier], r, TIER_QTY[tier][0])), None)
+        if rate:
+            rates[str(c.planet_id)] = rate
+            n += 1
+    if n:
+        row = db.get(Setting, TAX_KEY) or Setting(key=TAX_KEY, value="")
+        row.value = json.dumps(tax)
+        db.add(row)
+        db.flush()
+    return n
 
 
 def close_visits(db: Session, now: datetime) -> int:
@@ -505,23 +558,17 @@ def close_visits(db: Session, now: datetime) -> int:
     tax = _json_setting(db, TAX_KEY)
     rates = tax.setdefault("seen", {})
     tiers = tiers_of(db, {v.type_id for v in open_})
-    called = {pid: f"{sys} {roman(num)}" for pid, num, sys in db.execute(
-        select(PiColony.planet_id, SdePlanet.number, MapSystem.name).join(SdePlanet, SdePlanet.planet_id == PiColony.planet_id)
-        .join(MapSystem, MapSystem.system_id == PiColony.solar_system_id))}
+    called = _planet_names(db)
     n = 0
     for v in open_:
         seen, before = _aware(v.seen_at), _aware(v.before_at)
-        lines = [abs(j.amount) for j in db.scalars(select(WalletJournal).where(
-            WalletJournal.owner_type == "character", WalletJournal.owner_id == v.character_id,
-            WalletJournal.ref_type == "planetary_export_tax",
-            WalletJournal.date > before + timedelta(minutes=30), WalletJournal.date <= seen + timedelta(minutes=30)))
-            if j.amount and (j.context_id == v.planet_id or f"{j.description or ''} ".replace(".", " ").find(
-                f"{called.get(v.planet_id) or '?'} ") >= 0)]
+        lines = _exports(db, v.character_id, v.planet_id, called.get(v.planet_id), before + timedelta(minutes=30), seen + timedelta(minutes=30))
+        tier = tiers.get(v.type_id, 0)
         about = v.had + v.forecast - v.remained
         if lines:
-            v.rate = _export_rate(lines, BASE_COST[tiers.get(v.type_id, 0)], about, rates.get(str(v.planet_id)))
+            v.rate = _export_rate(lines, BASE_COST[tier], about, rates.get(str(v.planet_id)), TIER_QTY.get(tier, (1,))[0])
             if v.rate:
-                off = round(sum(lines) / (BASE_COST[tiers.get(v.type_id, 0)] * v.rate / 100))
+                off = round(sum(lines) / (BASE_COST[tier] * v.rate / 100))
                 # (read between opening the planet and taking the goods: they are in both figures)
                 v.made = min((off + v.remained, v.remained) if off <= v.remained else (off + v.remained,),
                              key=lambda n: abs(n - v.had - v.forecast)) - v.had
@@ -558,12 +605,15 @@ def tiers_of(db: Session, ids: set[int]) -> dict[int, int]:
 
 def tax_rate(tax: dict, planet_id: int, system_id: int) -> tuple[float, str]:
     """(percent, where it comes from): what you typed for the system, else what your wallet
-    shows for the planet, else five."""
+    shows for the planet, else what it shows for most of your other planets, else five."""
     mine = (tax.get("set") or {}).get(str(system_id))
     if mine is not None:
         return float(mine), "set"
     seen = (tax.get("seen") or {}).get(str(planet_id))
-    return (float(seen), "wallet") if seen else (TAX_ASSUMED, "assumed")
+    if seen:
+        return float(seen), "wallet"
+    others = sorted(float(x) for x in (tax.get("seen") or {}).values())
+    return (max(others, key=others.count) if others else TAX_ASSUMED), "assumed"
 
 
 def set_tax(db: Session, system_id: int, value: str) -> None:

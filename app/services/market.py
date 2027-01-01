@@ -659,6 +659,7 @@ async def sync_planets() -> None:
         try:
             pi.forecast_all(db)
             pi.close_visits(db, utcnow())
+            pi.learn_rates(db, utcnow())
             db.commit()
         except Exception:  # noqa: BLE001 — a page without a forecast still shows what EVE last said
             log.exception("PI forecast failed")

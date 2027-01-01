@@ -322,13 +322,13 @@ def test_a_visit_is_checked_against_what_the_customs_tax_says_was_taken_off(db):
     was = db.get(PiColony, (1, 9))
     said = pi.forecast(was)["made"][300][40]
     pi.note_visit(db, was, _stock_planet(100_000, 40)[0], seen)
-    off = 100 + said - 6 - 40                                                # six fewer than forecast
+    off = 100 + said - 5 - 40                                                # five fewer than forecast
     db.add(WalletJournal(id=1, owner_type="character", owner_id=1, date=seen - timedelta(minutes=3), ref_type="planetary_export_tax",
                          amount=-360.0 * off, context_id=9, context_id_type="planet_id"))
     db.commit()
     assert pi.close_visits(db, now) == 1
     v = db.query(PiVisit).one()
-    assert (v.made, v.rate, v.closed) == (said - 6, 5.0, True)
+    assert (v.made, v.rate, v.closed) == (said - 5, 5.0, True)
     assert pi.tax_rate(pi._json_setting(db, pi.TAX_KEY), 9, SYSTEM) == (5.0, "wallet")
     a = pi.accuracy(db)
     assert a["visits"] == 1 and 97 <= a["pct"] <= 99 and a["off"] <= 3 and not a["checked"]
@@ -349,11 +349,35 @@ def test_a_visit_without_a_tax_line_is_never_a_made_up_figure(db):
 
 def test_the_tax_rate_is_the_one_that_gives_whole_units():
     from app.services import pi
-    assert pi._export_rate([360.0 * 1057, 360.0 * 736], 7200, 1800, None) == 5.0
-    assert pi._export_rate([720.0 * 1057], 7200, 1000, None) == 10.0
-    assert pi._export_rate([20.0 * 14_928], 400, 15_000, None) == 5.0
-    assert pi._export_rate([360.0 * 1057], 7200, 1000, 5.0) == 5.0
-    assert pi._export_rate([1234.567], 7200, 10, None) is None
+    # P2 comes in fives: 1,080 ISK is five at 3%, never three at 5%; 360 is five at 1%, never one
+    assert pi._export_rate([1080.0 * 983], 7200, 3000, None, 5) == 3.0
+    assert pi._export_rate([360.0 * 1057], 7200, 5000, None, 5) == 1.0
+    assert pi._export_rate([1800.0 * 200], 7200, 1000, None, 5) == 5.0
+    assert pi._export_rate([12.0 * 20 * 1244], 400, 25_000, None, 20) == 3.0                   # and P1 in twenties
+    assert pi._export_rate([1080.0 * 400], 7200, 2000, 3.0, 5) == 3.0
+    assert pi._export_rate([216.0 * 1003], 7200, 1000, None, 5) == 3.0                         # a load split by hand
+    assert pi._export_rate([1234.567], 7200, 10, None, 5) is None
+
+
+def test_a_planets_tax_is_learned_from_what_was_paid_there_before(db):
+    """Two planets in one system at 3% and 1%, each paid at four times: both are found before
+    any new visit, and a planet without payments goes by your other planets."""
+    from app.models import WalletJournal
+    from app.services import pi
+    now = utcnow().replace(microsecond=0)
+    _playable(db)
+    for p in (9, 10, 11):
+        _colony(db, now - timedelta(hours=5), planet=p)
+    pi.forecast_all(db)
+    assert pi.tax_rate({}, 9, SYSTEM) == (5.0, "assumed")
+    for i, (p, isk) in enumerate([(9, 1080 * k) for k in (983, 269, 385, 412, 183)] + [(10, 360 * k) for k in (1057, 736, 911, 640)] + [(11, 1080 * 7)]):
+        db.add(WalletJournal(id=i + 1, owner_type="character", owner_id=1, date=now - timedelta(days=3 * i + 1), ref_type="planetary_export_tax",
+                             amount=-float(isk), context_id=p, context_id_type="planet_id"))
+    db.commit()
+    assert pi.learn_rates(db, now) == 2
+    tax = pi._json_setting(db, pi.TAX_KEY)
+    assert pi.tax_rate(tax, 9, SYSTEM) == (3.0, "wallet") and pi.tax_rate(tax, 10, SYSTEM) == (1.0, "wallet")
+    assert pi.tax_rate(tax, 11, SYSTEM)[1] == "assumed" and pi.learn_rates(db, now) == 0
 
 
 def test_only_the_planets_opened_in_game_are_read_again(db, monkeypatch):
