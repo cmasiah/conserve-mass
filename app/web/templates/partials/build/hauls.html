@@ -1,5 +1,6 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic, item_rows with context %}
+{% from "partials/build/fold.html" import fold_h %}
 {#- Everything that has to move, in ONE table so the columns line up down the page: where from,
     where to, how much, the fuel. A group of rows per stage, in the order it is done: haul now,
     trade in a hangar, haul once the reactions are out. A click on a line unfolds what it
@@ -34,14 +35,14 @@
 {% macro stage(n, title, rows, note) -%}
     {% set m3 = rows | sum(attribute='m3') if rows and rows[0].m3 is defined else 0 %}
     {% set fuel = rows | selectattr('fuel_isk') | sum(attribute='fuel_isk') if rows and rows[0].m3 is defined else 0 %}
-    <tr class="pl-hl-h"><th colspan="7"><b>{{ n }}</b><span class="pl-hl-ht">{{ title }}</span><span class="ore-tag">{{ rows | length }}{% if m3 %} · {{ m3 | m3 }}{% endif %}{% if fuel %} · {{ fuel | isk }} fuel{% endif %} · {{ note }}</span></th></tr>
+    {% set tag %}{{ rows | length }}{% if m3 %} · {{ m3 | m3 }}{% endif %}{% if fuel %} · {{ fuel | isk }} fuel{% endif %} · {{ note }}{% endset %}{{ fold_h(title, tag, n) }}
 {%- endmacro %}
 <table class="ore-t pl-hl-t" id="bw-haul-t" data-nosort>
   <colgroup><col class="c-kd"><col class="c-fr"><col class="c-to"><col class="c-it"><col class="c-m3"><col class="c-fu"><col class="c-ac"></colgroup>
   <thead><tr><th>By</th><th>From</th><th>To</th><th class="num">Carries</th><th class="num">Volume</th><th class="num">Jump fuel</th><th></th></tr></thead>
   {% set g = namespace(n=0) %}
   {% if gate.hauls or res.no_haul %}{% set g.n = g.n + 1 %}
-  <tbody id="bw-haul-now">{{ stage(g.n, 'Haul now', gate.hauls, 'before the first job') }}
+  <tbody id="bw-haul-now" data-fold="haul-now">{{ stage(g.n, 'Haul now', gate.hauls, 'before the first job') }}
     {% for h in gate.hauls %}{{ haul_rows(h, true) }}{% endfor %}
     {% for b in res.no_haul or [] %}<tr class="pl-hl-no" {{ tc('Buying instead', [['Left in', b.label, b.system], ['Units there', '{:,}'.format(b.qty), 'not counted']]) }}>
       <td><i class="hv-pill">Buying</i></td><td colspan="5" class="dim">{{ b.name }} · {{ '{:,}'.format(b.qty) }} left in {{ b.system or b.label }}</td>
@@ -49,7 +50,7 @@
         <button class="ore-chip">Haul again</button></form></td></tr>{% endfor %}
   </tbody>{% endif %}
   {% if gate.moves %}{% set g.n = g.n + 1 %}
-  <tbody id="bw-haul-trade">{{ stage(g.n, 'Trade in the hangar', gate.moves, 'between characters') }}
+  <tbody id="bw-haul-trade" data-fold="haul-trade">{{ stage(g.n, 'Trade in the hangar', gate.moves, 'between characters') }}
     {% for m in gate.moves %}
     <tr class="pl-hl" data-tip-head="Trade · {{ m['items'] | length }} item{{ 's' if m['items'] | length != 1 }} · {{ m.site_label }}" data-tip-rows='{{ item_rows(m['items']) }}' data-tip="{{ m.how }}">
       <td><i class="hv-pill pl-trade">Trade</i></td>
@@ -61,7 +62,7 @@
     {{ items_row(m, 'planner-hand') }}{% endfor %}
   </tbody>{% endif %}
   {% if gate.later %}{% set g.n = g.n + 1 %}
-  <tbody id="bw-haul-later">{{ stage(g.n, 'Haul after the reactions', gate.later, 'once delivered') }}
+  <tbody id="bw-haul-later" data-fold="haul-later">{{ stage(g.n, 'Haul after the reactions', gate.later, 'once delivered') }}
     {% for h in gate.later %}{{ haul_rows(h, false) }}{% endfor %}
   </tbody>{% endif %}
   {% if held_n %}<tbody><tr class="pl-hl-no"><td><i class="hv-pill">Held</i></td><td colspan="6" class="dim">{{ held_n }} items kept for started builds</td></tr></tbody>{% endif %}

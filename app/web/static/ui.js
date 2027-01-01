@@ -37,6 +37,7 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
 //   [data-pop="/url"]                      loads that page part into the ORE pop-up; [data-pop-close]
 //                                          closes it; <div data-pop-auto="/url"> opens one on load
 //   details[data-keep="name"]              stays as you left it (open or folded) in this browser
+//   tbody[data-fold="name"]                a group of rows a click on [data-fold-b] folds; remembered when it has a name
 //                                          tab: across a reload and an update in place
 (() => {
   document.addEventListener('submit', (e) => {
@@ -234,6 +235,23 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
     if (!d || d.tagName !== 'DETAILS' || !d.dataset.keep) return;
     try { sessionStorage.setItem(key(d), d.open ? '1' : '0'); } catch (_) { /* private mode */ }
   }, true);
+  restore();
+  document.addEventListener('cmass:live', (e) => restore(e.detail));
+})();
+
+// A group of table rows that folds under its heading (partials/build/fold.html), kept for the next visit.
+(() => {
+  const KEY = 'folds';
+  const kept = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { return {}; } };
+  const restore = (root) => { const k = kept(); (root || document).querySelectorAll('tbody[data-fold]').forEach((b) => { if (b.dataset.fold) b.classList.toggle('is-shut', !!k[b.dataset.fold]); }); };
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-fold-b]'); if (!t) return;
+    const body = t.closest('tbody[data-fold]'), shut = body.classList.toggle('is-shut');
+    const next = body.querySelector(shut ? '.pl-fh-t' : '.pl-fh-b'); if (next) next.focus({ preventScroll: true });
+    if (!body.dataset.fold) return;
+    const k = kept(); if (shut) k[body.dataset.fold] = 1; else delete k[body.dataset.fold];
+    try { localStorage.setItem(KEY, JSON.stringify(k)); } catch (_) { /* private mode */ }
+  });
   restore();
   document.addEventListener('cmass:live', (e) => restore(e.detail));
 })();

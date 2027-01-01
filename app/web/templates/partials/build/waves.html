@@ -1,5 +1,6 @@
 {% from "partials/tipcard.html" import tc %}
 {% from "partials/build/_macros.html" import ic with context %}
+{% from "partials/build/fold.html" import fold_h %}{% from "partials/build/track.html" import wv %}
 {#- The build in waves: what can be installed together. ONE table for every wave, so the
     columns line up down the page; a wave is a group of rows under its own heading (click it
     to fold). A row is one item and reads as the order to give: what, how many jobs of how
@@ -10,8 +11,8 @@
     <colgroup><col class="c-it"><col class="c-jb"><col class="c-rn"><col class="c-mk"><col class="c-wh"><col class="c-tm"></colgroup>
     <thead><tr><th>Item</th><th>Install</th><th class="num">Runs</th><th class="num">Makes</th><th>Where</th><th class="num">Time</th></tr></thead>
     {% for w in waves %}
-    <tbody class="pl-wave">
-      <tr class="pl-wave-h"><th colspan="6"><button type="button" class="pl-wave-b" aria-expanded="true">Wave {{ w.n }}<span class="ore-tag">{{ w.jobs }} job{{ 's' if w.jobs != 1 }} · {{ w.seconds | duration }}</span></button></th></tr>
+    <tbody class="pl-wave {{ wv(w.n) }}" data-fold="">
+      {{ fold_h('Wave ' ~ w.n, w.jobs ~ ' job' ~ ('s' if w.jobs != 1 else '') ~ ' · ' ~ (w.seconds | duration), '', 6) }}
       {% for r in w.rows %}
       <tr><td class="pl-it"><i class="pl-kind {{ 'is-react' if r.activity == 'reaction' }}">{{ 'React' if r.activity == 'reaction' else 'Build' }}</i>{{ ic(r.type_id) }} <span data-copy="{{ r.name }}">{{ r.name }}</span></td>
         <td class="pl-jobs" {{ tc('{:,}'.format(r.big) ~ ' runs take', r.takes) }}>{% for n, size in r.split %}<span class="pl-job"><b>{{ n }}</b> job{{ 's' if n != 1 }} × <b>{{ '{:,}'.format(size) }}</b> run{{ 's' if size != 1 }}</span>{% endfor %}{% if r.waits %}{% set wt = namespace(r=[]) %}{% for name, n in r.waits[:12] %}{% set wt.r = wt.r + [[name, '{:,}'.format(n), 'running']] %}{% endfor %} <i class="hv-pill pl-waits" {{ tc(r.name, wt.r) }}>Waiting on {{ r.waits | length }} running</i>{% endif %}</td>
@@ -23,12 +24,4 @@
     </tbody>
     {% endfor %}
   </table>
-  <script nonce="{{ csp_nonce() }}">
-  document.getElementById('pl-waves').addEventListener('click', function (e) {
-    var b = e.target.closest('.pl-wave-b');
-    if (!b) return;
-    var shut = b.closest('tbody').classList.toggle('is-shut');
-    b.setAttribute('aria-expanded', shut ? 'false' : 'true');
-  });
-  </script>
 </section>

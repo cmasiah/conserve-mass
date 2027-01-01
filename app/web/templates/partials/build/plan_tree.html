@@ -13,7 +13,7 @@
     {% if by_hand %}<form method="post" action="/industry/manufacturing/buy-bulk" data-post class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}">
       {% set bh = namespace(rows=[]) %}{% for t in by_hand[:10] %}{% set bh.rows = bh.rows + [[res.names.get(t, t), 'Buy → Build', '']] %}{% endfor %}
       <button class="ore-chip dim" name="clear" value="1" {{ tc('Build all', bh.rows + ([['More', by_hand | length - 10, 'parts']] if by_hand | length > 10 else [])) }}>Build all · {{ by_hand | length }} bought</button></form>{% endif %}
-    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-part"></i>Building, still short<i class="pn-k s-buy"></i>To buy<i class="pn-k s-set"></i>Set by you<i class="pn-at is-set">Hub</i>Built elsewhere<i class="pn-b">▾2</i>Work below</span>
+    <span class="pn-legend"><i class="pn-k s-stock"></i>In stock<i class="pn-k s-jobs"></i>Building<i class="pn-k s-part"></i>Building, still short<i class="pn-k s-buy"></i>To buy<i class="pn-k s-set"></i>Set by you<i class="pn-w wv-1">W1</i>Wave<i class="pn-at is-set">Hub</i>Built elsewhere<i class="pn-b">▾2</i>Work below</span>
   </div>
   <div class="pn-tree" id="pn-tree" data-csrf="{{ csrf }}" data-tip-side="top"></div>
 </div>

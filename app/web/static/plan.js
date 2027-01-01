@@ -69,7 +69,7 @@
     const t = T[key], [cls, text] = state(t, qty === t.qty);
     const [stock, jobs] = t.bar, rows = t.card;
     const el = document.createElement('div');
-    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${t.below ? ' has-below b-' + (t.below.react ? 'react' : t.below.build ? 'build' : 'run') : ''}${st.open.has(path) ? ' is-open' : ''}`;
+    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${t.wave ? ' wv-' + ((t.wave - 1) % 6 + 1) : ''}${t.below ? ' has-below b-' + (t.below.react ? 'react' : t.below.build ? 'build' : 'run') : ''}${st.open.has(path) ? ' is-open' : ''}`;
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
     el.setAttribute('role', 'button'); el.setAttribute('aria-expanded', st.open.has(path) ? 'true' : 'false');
     el.dataset.tipHead = t.name; el.dataset.tipRows = JSON.stringify(rows);
@@ -79,7 +79,7 @@
       ${t.below ? `<i class="pn-b">▾${t.below.react + t.below.build + t.below.run}</i>` : ''}
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
-      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span></span>
+      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span>${t.wave ? `<i class="pn-w">W${t.wave}</i>` : ''}</span>
       ${t.kind === 'final' ? '' : `<span class="pn-m${run && jobs ? ' is-run' : ''}"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}${run ? ' is-run' : ''}" style="width:${jobs}%">${run ? `<b data-job-bar="${run}"></b><s></s>` : ''}</i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     if (run && window.cmassTimes) window.cmassTimes.apply(el);          // at once, also on a tile drawn later by opening its parent
@@ -115,9 +115,23 @@
   // is can only be told once everything around it is on the page (a column narrows when the
   // next one is added beside it), so open panels wait in a queue until the tree is laid out.
   const waiting = [];
+  // What still needs you comes first, then what is running, then what is settled, each under
+  // its own small heading. A row all in one state has nothing to sort and gets no heading, so
+  // a build just started looks as it always did; a few left among many done are lit.
+  const GROUPS = [['todo', 'Still to do'], ['jobs', 'Building'], ['stock', 'Ready']];
+  const group = key => { const s = T[key].state; return s === 'stock' || s === 'jobs' ? s : 'todo'; };
   function row(host, items, base, f, animate) {
     host.classList.add('pn-row');
-    const els = items.map(([key, qty]) => host.appendChild(tile(key, base + '/' + key, qty)));
+    const packs = GROUPS.map(([g, label]) => [g, label, items.filter(([key]) => group(key) === g)]).filter(p => p[2].length);
+    const split = packs.length > 1 && items.length > 5;
+    const left = packs.length && packs[0][0] === 'todo' ? packs[0][2].length : 0;
+    host.classList.toggle('is-few', split && left > 0 && left * 3 <= items.length);
+    const els = [];
+    for (const [g, label, of] of packs) {
+      if (split) { const h = document.createElement('div'); h.className = 'pn-grp g-' + g; h.innerHTML = `<span>${label} <b>${of.length}</b></span>`; host.append(h); }
+      for (const [key, qty] of split ? of : []) els.push(host.appendChild(tile(key, base + '/' + key, qty)));
+    }
+    if (!split) for (const [key, qty] of items) els.push(host.appendChild(tile(key, base + '/' + key, qty)));
     requestAnimationFrame(() => els.forEach(fitName));
     for (const el of els) if (st.open.has(el.dataset.path)) waiting.push([host, el, f, animate === el.dataset.path]);
   }

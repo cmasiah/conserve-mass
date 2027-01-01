@@ -1,0 +1,7 @@
+{#- The heading of a group of rows in a table, and its fold. <tbody data-fold="name"> comes back
+    the way you left it, the next visit too; with no name it only folds. Open, a click on the
+    heading shuts it; shut, all that is left is a pale tab in the middle that opens it (ui.js). -#}
+{% macro fold_h(title, tag='', n='', cols=7) -%}
+<tr class="pl-hl-h"><th colspan="{{ cols }}"><div class="pl-fh"><button type="button" class="pl-fh-b" data-fold-b aria-expanded="true">{% if n %}<b>{{ n }}</b>{% endif %}<span class="pl-hl-ht">{{ title }}</span>{% if tag %}<span class="ore-tag">{{ tag }}</span>{% endif %}<i class="bw-chev" aria-hidden="true"></i></button>{{ caller() if caller }}</div>
+  <div class="pl-fh-s"><button type="button" class="pl-fh-t" data-fold-b aria-expanded="false"><i class="bw-chev" aria-hidden="true"></i>{{ title }}{% if tag %} · {{ tag }}{% endif %}<i class="bw-chev" aria-hidden="true"></i></button></div></th></tr>
+{%- endmacro %}

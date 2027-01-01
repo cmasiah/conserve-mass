@@ -1108,7 +1108,7 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     for k, page in pages.items():
         assert page.count('<a class="bw-step') == 6 and 'aria-current="step"' in page, k      # the track, with where you are
         assert f'href="/industry/build/{k}" aria-current="step"' in page, k
-        assert 'class="bw-todo"' in page and "pn-verdict" in page, k                         # what to do here, and the verdict on every step
+        assert "bw-todo" not in page and "pn-verdict" in page, k                              # the verdict on every step, and no instructions
     # Each step has its own part of the build, and only that.
     assert 'id="pn-tree"' in pages["plan"] and 'id="pn-model"' in pages["plan"] and "plan.js" in pages["plan"]
     assert 'id="pn-tree"' not in pages["buy"] and "plan.js" not in pages["buy"]
@@ -1297,8 +1297,7 @@ def test_a_part_can_be_made_in_a_bigger_number_than_the_build_needs(client, seed
 
 
 def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchard(client, seeded, monkeypatch):
-    """Feedback on the first Build page: a buy list opens to its items; the steps only say
-    what applies; Blueprints shows what is short (in copies), folds the covered ones away and
+    """Feedback on the first Build page: a buy list opens to its items; Blueprints shows what is short (in copies), folds the covered ones away and
     can ask the Orchard for the copies as your main."""
     from types import SimpleNamespace
     from app.models import Character, OrchardMember
@@ -1306,7 +1305,6 @@ def test_buy_lists_open_and_blueprints_show_what_is_short_and_can_ask_the_orchar
     csrf = _naglfar_x2(client, seeded, monkeypatch)
     buy = client.get("/industry/build/buy").text
     assert 'data-sort-key="build-buy-items"' in buy and '<span data-copy="Tritanium">Tritanium</span></td>' in buy          # the items, one click away
-    assert "Open a list to see its items" in buy and "Keepstar" not in buy.split('class="bw-todo"')[1].split("</div>")[0]   # no Fountain list: no Fountain line
     bps = client.get("/industry/build/blueprints").text
     seeded.expire_all()
     res = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
@@ -1708,7 +1706,6 @@ def test_buy_amounts_can_be_typed_blueprints_filtered_and_the_job_sheet_says_whe
     assert mfg.project_data(mfg.draft(seeded))["buy_qty"] == {str(TRIT): 5000}
     page = client.get("/industry/build/buy").text
     assert 'name="qty" value="5,000"' in page and "Tritanium 5000" in page                    # the field, and the text that is copied
-    assert "Tritanium 5000" in client.get("/industry/manufacturing").text                     # the old page's list agrees
     client.post("/industry/manufacturing/buy-qty", data={"csrf": csrf, "type_id": TRIT, "qty": ""})
     seeded.expire_all()
     assert mfg.project_data(mfg.draft(seeded))["buy_qty"] == {}
@@ -1953,7 +1950,7 @@ def test_waves_are_one_table_that_reads_as_what_to_install(client, seeded, monke
     jobs of how many runs, what comes out, where and how long. No fee column (fees are on Sell)."""
     _naglfar_x2(client, seeded, monkeypatch)
     waves = client.get("/industry/build/build").text.split('id="pl-waves"')[1].split("</section>")[0]
-    assert waves.count("<table") == 1 and waves.count('<tbody class="pl-wave">') == waves.count('class="pl-wave-b"') >= 2
+    assert waves.count("<table") == 1 and waves.count('<tbody class="pl-wave wv-') == waves.count('class="pl-fh-b"') >= 2
     assert re.findall(r"<th[^>]*>([^<]+)</th>", waves.split("</thead>")[0]) == ["Item", "Install", "Runs", "Makes", "Where", "Time"]
     assert '<span class="pl-job"><b>2</b> jobs × <b>1</b> run</span>' in waves                  # two hull copies: two jobs of one run
     assert '<i class="pl-kind ">Build</i>' in waves

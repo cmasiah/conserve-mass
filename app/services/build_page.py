@@ -245,7 +245,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             # The tree is drawn from one model: what every tile says ("m" on a tile).
             hub_cmp = {c["type_id"]: c for c in cmp_rows}
             view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
-            model = ctx["model"] = plan_model(db, s, res, data, rec, view, hub_cmp, tree)
+            model = ctx["model"] = plan_model(db, s, res, data, rec, view, hub_cmp, tree, ctx.get("waves"))
             for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
                 t["m"] = model["tiles"][t["key"]]
         units: dict[int, int] = {}
@@ -347,7 +347,7 @@ def builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict, a
 
 
 def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict,
-                tree: dict | None = None) -> dict:
+                tree: dict | None = None, waves: list[dict] | None = None) -> dict:
     """What the tree is drawn from: every item once (planner.merged_tree), with what each
     one takes of its inputs, where it stands (planner.says: words, bar and hover card), and
     the choices that can be set on it."""
@@ -408,7 +408,9 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
                      for ix in [mfg.cost_index(db, o["system_id"], act)]]}
     times = job_times(db, res, data, tiles, rec)
     below = planner.work_below(tiles)
+    wave = {r["type_id"]: w["n"] for w in reversed(waves or []) for r in w["rows"]}        # the first wave an item is in
     for key, t in tiles.items():
+        t["wave"] = wave.get(t["id"]) if t["kind"] != "buy" and t["short"] else None
         t["below"] = below.get(key)
         t["run"] = times.get(key)
         t.update(planner.says(t))
