@@ -1,0 +1,26 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/pi/bits.html" import planet %}
+{% macro go(p, d, t) -%}/industry/pi?view=compare&amp;price={{ p }}&amp;days={{ d }}&amp;tier={{ t }}{%- endmacro %}
+<div class="ore-bar">
+  <nav class="ore-presets" aria-label="Tier">{% for k, label in tiers %}<a class="ore-preset small" data-live href="{{ go(basis, days, k) }}" aria-pressed="{{ 'true' if k == tier else 'false' }}">{{ label }}</a>{% endfor %}</nav>
+  <nav class="ore-presets" aria-label="Prices">{% for k, label in bases %}<a class="ore-preset small" data-live href="{{ go(k, days, tier) }}" aria-pressed="{{ 'true' if k == basis else 'false' }}">{{ label }}</a>{% endfor %}</nav>
+  <span class="ore-spacer"></span><span class="pt-lab">Visit every</span>
+  <nav class="ore-presets" aria-label="Visit every">{% for d in programs %}<a class="ore-preset small" data-live href="{{ go(basis, d, tier) }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ d }} days</a>{% endfor %}</nav>
+</div>
+{% if yours %}<section class="ore-panel"><div class="pi-head"><h2>Your planets</h2><span class="ore-sub">beside the best each can dig up</span></div>
+  <table class="ore-t sortable" data-sort-key="pi-yours"><thead><tr><th data-sort="text">Planet</th><th class="num" data-sort="num">Yours</th><th data-sort="text">Makes</th><th class="num" data-sort="num">ISK / day</th><th data-sort="text">Best</th><th class="num" data-sort="num">ISK / day</th><th class="num" data-sort="num" data-default="desc">Gain, each</th></tr></thead>
+    <tbody>{% for y in yours %}<tr><td>{{ y.planet | title }}</td><td class="num">{{ y.n }}</td><td>{{ y.now.name }}</td><td class="num" data-v="{{ y.now.net }}">{{ y.now.net | isk }}</td>
+      <td class="{{ 'dim' if y.gain <= 0 }}">{{ y.best.name if y.gain > 0 else 'Already the best' }}</td><td class="num" data-v="{{ y.best.net }}">{{ y.best.net | isk }}</td><td class="num {{ 'pos' if y.gain > 0 else 'dim' }}" data-v="{{ y.gain }}">{{ '+' ~ (y.gain | isk) if y.gain > 0 else '—' }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+<section class="ore-panel pt-cmp"><div class="pi-head"><h2>One planet, one day</h2>
+    <span class="ore-sub">{% if basis == 'home' %}{{ home_name }}{% else %}Jita{% endif %}{% if priced_at %} · {{ priced_at | delta(now) }}{% endif %}</span><span class="ore-spacer"></span>
+    <span class="pt-facts"><span>Inputs at <b>{{ 'home sell' if basis == 'home' else 'Jita sell' }}</b></span><span>Tax <b>{{ '%g%%' | format(tax) }}</b></span><span>Raw pulled <b>{{ '{:,.0f}'.format(raw_h) }}/h</b></span></span></div>
+  {% if lines %}<table class="ore-t sortable" id="pi-compare" data-sort-key="pi-compare" data-page-size="20">
+    <thead><tr><th data-sort="text">Makes</th><th data-sort="num">Tier</th><th data-sort="text">How</th><th class="num" data-sort="num">Units</th><th class="num" data-sort="num">Sells for</th><th class="num" data-sort="num">Inputs</th><th class="num" data-sort="num">Tax</th><th class="num" data-sort="num" data-default="desc">Net</th><th class="num" data-sort="num">m³ a visit</th><th class="num" data-sort="num">Yours</th></tr></thead>
+    <tbody>{% for x in lines %}{% set ns = namespace(rows=[]) %}{% for n, k in x.inputs %}{% set ns.rows = ns.rows + [[n, '{:,}'.format(k), '']] %}{% endfor %}
+      <tr><td data-v="{{ x.name }}"><span class="pi-who"><img src="/img/types/{{ x.id }}/icon?size=64" width="26" height="26" alt="" loading="lazy">{{ x.name }}</span></td><td data-v="{{ x.tier }}">P{{ x.tier }}</td>
+      <td {{ tc('Planets', [['On', x.planets | map('title') | join(', ') if x.planets | length < 8 else 'any', '']] + ([['Factories', x.n, '']] if x.n else [])) }}>{{ 'Dug up there' if x.how == 'dug' else x.n ~ ' factories' }}</td>
+      <td class="num" data-v="{{ x.units }}">{{ '{:,.0f}'.format(x.units) }}</td><td class="num" data-v="{{ x.value }}">{{ x.value | isk if x.value else '—' }}</td>
+      <td class="num" data-v="{{ x.cost }}" {% if ns.rows %}{{ tc('Inputs a day', ns.rows) }}{% endif %}>{{ '−' ~ (x.cost | isk) if x.cost else '—' }}</td><td class="num" data-v="{{ x.tax }}">−{{ x.tax | isk }}</td>
+      <td class="num" data-v="{{ x.net if x.net is not none else -1e15 }}">{% if x.net is none %}<span class="warn" {{ tc('No price', [['Missing', x.lacks | join(', '), '']]) }}>no price</span>{% else %}<b class="{{ 'pos' if x.net > 0 else 'neg' }}">{{ x.net | isk }}</b>{% endif %}</td>
+      <td class="num" data-v="{{ x.m3 }}" {{ tc('Deluge V', [['Loads', '%.1f' | format(x.m3 / 45000), '']]) }}>{{ '{:,.0f}'.format(x.m3) }}</td><td class="num {{ '' if mine.get((x.id, x.how)) else 'dim' }}" data-v="{{ mine.get((x.id, x.how), 0) }}">{{ mine.get((x.id, x.how)) or '—' }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<span class="ore-empty">Waiting for CCP's planet data</span>{% endif %}</section>

@@ -1,0 +1,31 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/pi/bits.html" import planet, lasts, win %}
+<div class="ore-bar"><span class="pt-lab">Next visit in</span><nav class="ore-presets" aria-label="Next visit in">{% for d in programs %}
+  <a class="ore-preset small" data-live href="/industry/pi?view=run&amp;days={{ d }}" aria-pressed="{{ 'true' if d == days else 'false' }}">{{ d }} days</a>{% endfor %}</nav></div>
+{% for x in runs %}{% set r = x.r %}
+<section class="ore-panel pi-char pt-run">
+  <div class="pi-head"><img src="/img/characters/{{ r.character.character_id }}/portrait?size=64" width="36" height="36" alt=""><h2>{{ r.character.name }}</h2>
+    <span class="ore-sub"><b class="pt-done num">0</b> of {{ x.stops | length }}</span><span class="pi-bar pt-prog"><i style="width:0"></i></span><span class="ore-spacer"></span>
+    <span class="pt-facts"><span {{ tc('Deluge', [['Collect', '{:,.0f} m³'.format(x.m3), ''], ['Hold', '{:,.0f} m³'.format(x.hold) if x.hold else 'cannot fly it', '']] + ([['Loads', x.loads | int, '']] if x.hold else [])) }}>{{ '{:,.0f}'.format(x.m3) }} m³ {% if x.pct is not none %}<b class="{{ 'neg' if x.pct > 100 else 'pos' }}">{{ x.pct }}%</b>{% else %}<b class="warn">no Deluge</b>{% endif %}</span>
+      <span>Tax <b>{{ x.tax | isk }}</b></span><span>Worth <b class="pos">{{ x.isk | isk }}</b></span></span>
+    {% if x.lists.sell %}<button type="button" class="ore-chip" data-copy="{{ x.lists.sell }}">Copy for sale</button>{% endif %}
+    {% if x.lists.stock %}<button type="button" class="ore-chip" data-copy="{{ x.lists.stock }}">Copy stockpile</button>{% endif %}</div>
+  <div class="pi-t-w"><table class="ore-t pt-run-t" data-nosort>
+    <thead><tr><th>Done</th><th>Planet</th><th>Raw</th><th>Do</th><th class="num">Aim for /h</th><th class="num">Yours gives</th><th class="num">In stock</th><th>Collect</th><th class="num">m³</th></tr></thead>
+    <tbody>{% for s in x.stops %}{% set c = s.c %}{% set n = [s.raws | length + s.bring | length, 1] | max %}{% for i in range(n) %}{% set w = s.raws[i] if i < s.raws | length else none %}{% set b = s.bring[i - s.raws | length] if w is none and s.bring else none %}
+      <tr class="{{ 'is-first' if not i }}" data-stop="{{ c.colony.character_id }}-{{ c.colony.planet_id }}">{% if not i %}
+        <td rowspan="{{ n }}"><input type="checkbox" class="pt-tick" data-key="{{ c.colony.character_id }}-{{ c.colony.planet_id }}" data-stamp="{{ c.colony.last_update.timestamp() | int if c.colony.last_update else 0 }}" aria-label="{{ c.system }} done"></td>
+        <td rowspan="{{ n }}" class="is-pop" {{ win(c) }}><span class="pi-who">{{ planet(c.planet, c.planet_id, 28) }}<b>{{ c.system }}</b></span></td>{% endif %}
+        {% if w %}<td>{{ w.name }}</td><td class="{{ 'dim' if w.do == 'Leave off' else '' }}">{{ w.do }}</td>
+          <td class="num">{% if w.do == 'Restart' %}<b>{{ '{:,.0f}'.format(w.aim) }}</b>{% else %}<span class="dim">—</span>{% endif %}</td>
+          <td class="num {{ {'ok': 'pos', 'over': 'warn', 'under': 'neg'}.get(w.fit, 'dim') }}">{{ '{:,.0f}'.format(w.gives) if w.gives is not none else '—' }}</td>
+          <td class="num dim">{{ '%.1f' | format(w.days) }}d</td>
+        {% elif b %}<td>{{ b.name }}</td><td>Bring</td><td class="num"><b>{{ '{:,}'.format(b.units) }}</b></td><td class="num dim">—</td><td class="num dim">—</td>
+        {% else %}<td class="dim">—</td><td></td><td></td><td></td><td></td>{% endif %}
+        {% if not i %}<td rowspan="{{ n }}">{% for g in s.take %}<div class="pt-take"><b class="num">{{ '{:,}'.format(g.units) }}</b> {{ g.name }}
+            <form method="post" action="/industry/pi/dest" class="pl-inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="type_id" value="{{ g.id }}"><input type="hidden" name="to" value="{{ 'stock' if g.to == 'sell' else 'sell' }}">
+              <button class="pill-s pt-to is-{{ g.to }}" {{ tc(g.name, [['Goes to', 'sale hangar' if g.to == 'sell' else 'stockpile', '']]) }}>{{ 'For sale' if g.to == 'sell' else 'Stockpile' }}</button></form></div>{% else %}<span class="dim">Nothing yet</span>{% endfor %}</td>
+          <td rowspan="{{ n }}" class="num">{{ '{:,.0f}'.format(s.m3) }}</td>{% endif %}</tr>{% endfor %}{% endfor %}</tbody>
+  </table></div>
+</section>
+{% else %}<div class="ore-panel"><span class="ore-empty">No colonies</span></div>{% endfor %}

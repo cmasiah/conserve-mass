@@ -126,6 +126,8 @@ class PiColony(Base):
     num_pins: Mapped[int] = mapped_column(Integer, default=0)
     last_update: Mapped[datetime | None] = mapped_column(UTCDateTime)
     pins: Mapped[str] = mapped_column(Text, default="[]")
+    layout: Mapped[str] = mapped_column(Text, default="")      # {"routes": [[from, to, item, units]], "links": [[from, to, level]]}
+    forecast: Mapped[str] = mapped_column(Text, default="")    # pi_sim.play from last_update on; "" = not worked out
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
@@ -139,3 +141,46 @@ class PiSample(Base):
     planet_id: Mapped[int] = mapped_column(BigInteger, index=True)
     taken_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     data: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class PiVisit(Base):
+    """One visit to a colony that makes a single finished product: what the forecast said it
+    had made since the last one, and what it really made (what was there, plus what the customs
+    tax in the wallet says was taken off). closed: nothing more is waited for."""
+    __tablename__ = "pi_visits"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    planet_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    seen_at: Mapped[datetime] = mapped_column(UTCDateTime, primary_key=True)
+    before_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    type_id: Mapped[int] = mapped_column(Integer)
+    had: Mapped[float] = mapped_column(Float)
+    forecast: Mapped[float] = mapped_column(Float)
+    remained: Mapped[float] = mapped_column(Float)
+    made: Mapped[float | None] = mapped_column(Float)
+    rate: Mapped[float | None] = mapped_column(Float)           # export tax, percent
+    closed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SdePlanet(Base):
+    """Every planet's number in its system and its size. From CCP's static data."""
+    __tablename__ = "sde_planets"
+
+    planet_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    number: Mapped[int] = mapped_column(Integer)
+    radius: Mapped[float | None] = mapped_column(Float)
+
+
+class PiDay(Base):
+    """What one planet made on one day, added up from its snapshots (pi.roll_up). These lines
+    stay; the snapshots behind them go after two weeks."""
+    __tablename__ = "pi_days"
+
+    character_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    planet_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    made: Mapped[float] = mapped_column(Float, default=0.0)
+    hauled: Mapped[float] = mapped_column(Float, default=0.0)
+    down_h: Mapped[float] = mapped_column(Float, default=0.0)
+    full_h: Mapped[float] = mapped_column(Float, default=0.0)
+    units: Mapped[str] = mapped_column(Text, default="{}")     # {type_id: units made}

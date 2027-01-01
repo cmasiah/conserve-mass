@@ -29,18 +29,6 @@
 .ore-hud .pi-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin-bottom: .6rem; }
 .ore-hud .pi-head img { border-radius: 2px; }
 .ore-hud .pi-head h2 { margin: 0; font-size: 1.25rem; }
-.ore-hud .pi-ready summary { display: flex; gap: .9rem; list-style: none; cursor: pointer; font-size: .82rem; color: var(--steel); }
-.ore-hud .pi-ready summary::-webkit-details-marker { display: none; }
-.ore-hud .pi-ready summary span::before { content: ""; }
-.ore-hud .pi-ready[open] summary { color: var(--bone); }
-.ore-hud .pi-skills { display: flex; flex-wrap: wrap; gap: 1.6rem; margin-top: .6rem; padding: .7rem .9rem; background: var(--canvas); border: 1px solid var(--line); border-radius: 2px; }
-.ore-hud .pi-ready { position: relative; }
-.ore-hud .pi-ready[open] { flex-basis: 100%; }
-.ore-hud .pp-skill { display: flex; justify-content: space-between; gap: 1.2rem; min-width: 12rem; font-size: .85rem; color: var(--steel); padding: .1rem 0; }
-.ore-hud .pp-pips { display: inline-flex; gap: 3px; align-items: center; }
-.ore-hud .pp-pips i { width: 11px; height: 5px; background: #20232a; border-radius: 1px; }
-.ore-hud .pp-pips i.on { background: var(--amber); }
-.ore-hud .pp-pips i.want { outline: 1px solid var(--bone); outline-offset: 1px; }
 .ore-hud .pi-t td, .ore-hud .pi-t th { vertical-align: top; }
 .ore-hud .pi-row td:first-child { box-shadow: inset 3px 0 0 var(--line); }
 .ore-hud .pi-row.st-stopped td:first-child { box-shadow: inset 3px 0 0 var(--red); }
@@ -145,7 +133,8 @@
 .hud.ore .card { overflow-x: auto; }
 .ore-hud .pl-wrap { position: relative; display: inline-block; width: 34px; height: 34px; flex: none; }
 .ore-hud .pl-wrap img { position: absolute; inset: 0; width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
-.ore-hud .pi-ex { grid-template-columns: minmax(7rem, 9.5rem) 6.2rem 3.5rem 5.2rem; }
+.ore-hud .pi-ex { grid-template-columns: 8.4rem 4.9rem 2.6rem 5.2rem; gap: .4rem; }
+.ore-hud .pi-t-w { overflow-x: auto; }
 .ore-hud .pi-prod { overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .pi-n { font: 700 .8rem "JetBrains Mono", ui-monospace, monospace; color: var(--steel); }
 
@@ -174,10 +163,17 @@
 .hud.ore .slot-filters .tab-box.tab-solo > a { flex-direction: row !important; }
 .hud.ore .slot-filters .tab-box a { white-space: nowrap; }
 .ore-hud .pi-val b { display: block; font: 700 .95rem "JetBrains Mono", ui-monospace, monospace; }
-.ore-hud .pi-val b small { font-size: .75rem; color: var(--steel); }
+.ore-hud .pi-val b small { display: inline; font-size: .75rem; color: var(--steel); }
 .ore-hud .pi-val small { display: block; font: .74rem "JetBrains Mono", ui-monospace, monospace; color: var(--steel); white-space: nowrap; }
 .ore-hud .pi-val small.neg { color: var(--red); } .ore-hud .pi-val small.warn { color: var(--amber); }
 .ore-hud .pi-months { margin-top: 1rem; }
+.ore-hud .pi-need div { white-space: nowrap; padding: .12rem 0; font: .82rem/1.5rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .pi-ex { line-height: 1.5rem; }
+.ore-hud .pi-need .pos { color: var(--green); } .ore-hud .pi-need .neg { color: var(--red); } .ore-hud .pi-need .warn { color: var(--amber); }
+.ore-hud .pi-ex.st-off .pi-bar i { background: #3f3f46; } .ore-hud .pi-ex.st-off .pi-t, .ore-hud .pi-ex.st-off .pi-m { color: var(--steel); }
+.ore-hud .pi-row.st-stock td:first-child { box-shadow: inset 3px 0 0 var(--blue, #3b82f6); }
+.ore-hud .pi-none { margin-top: 1rem; } .ore-hud .pi-none > summary { cursor: pointer; font: 600 1rem "Rajdhani", sans-serif; color: var(--steel); }
+.ore-hud .pi-none > summary:hover { color: var(--amber); } .ore-hud .pi-none .pi-head { margin: .7rem 0 0; } .ore-hud .pi-none .pi-head h2 { font-size: 1.05rem; }
 .ore-hud .pi-val { min-width: 8.5rem; } .ore-hud .pi-val b { white-space: nowrap; }
 
 /* Slots: reactions carry a faint violet, research a faint blue (manufacturing stays amber). */
@@ -265,3 +261,17 @@
 .hud.ore .tabs a:hover, .ore-hud .tabs a:hover, .hud.ore .tabs button:hover, .ore-hud .tabs button:hover { color: #f59e0b; background: none; }
 .hud.ore .tabs a.active, .ore-hud .tabs a.active, .hud.ore .tabs [aria-pressed="true"], .ore-hud .tabs [aria-pressed="true"], .hud.ore .tabs .on, .ore-hud .tabs .on { background: #f59e0b !important; color: #0b0c0e !important; }
 .hud.ore .num, .hud.ore td.num { font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+/* Planets on a narrower window: the bars go first (the numbers beside them stay), then the planet picture */
+.ore-hud .pi-st { grid-template-columns: 3rem 4rem 2.6rem; }
+@media (max-width: 1500px) {
+  .ore-hud .pi-t td, .ore-hud .pi-t th { padding-left: .45rem; padding-right: .45rem; }
+  .ore-hud .pi-ex { grid-template-columns: 8.2rem 4.9rem 5.2rem; } .ore-hud .pi-ex .pi-bar { display: none; }
+  .ore-hud .pi-st { grid-template-columns: 2.8rem 2.6rem 2.4rem; } .ore-hud .pi-val { min-width: 6.8rem; }
+}
+@media (max-width: 1360px) {
+  .ore-hud .pi-t .pl-wrap, .ore-hud .pi-st .pi-bar { display: none; } .ore-hud .pi-st { grid-template-columns: 2.6rem 2.4rem; }
+  .ore-hud .pi-t .pi-ex, .ore-hud .pi-t .pi-fac { font-size: .82rem; } .ore-hud .pi-ex { grid-template-columns: 7.2rem 4.4rem 4.6rem; } .ore-hud .pi-val { min-width: 5.6rem; }
+}
+.ore-hud .pi-planet small b { font-weight: 600; color: var(--bone); } .ore-hud .pi-planet small b.warn { color: var(--amber); } .ore-hud .pi-planet small b.neg { color: var(--red); }
+.ore-hud .pi-tax-in { width: 4.5rem; text-align: right; } .ore-hud .pi-tax-go { margin-top: .8rem; text-align: right; }

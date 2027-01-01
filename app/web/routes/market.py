@@ -4,7 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,7 +13,7 @@ from app.db import get_db, utcnow
 from app.esi.sso import MORE_SCOPES
 from app.models import (Character, CharacterSkill, Corporation, EntityName, EsiToken, Location,
                         MarketBest, MarketOrder, SdeType, WalletTransaction)
-from app.security import require_user
+from app.security import require_csrf, require_user
 from app.services.assets import type_names
 from app.web.templating import render
 
@@ -114,42 +115,169 @@ def deluge_readiness(levels: dict[str, int]) -> dict:
     return out
 
 
-@router.get("/pi")
-def pi_page(request: Request, background: BackgroundTasks, sort: str = "pi", db: Session = Depends(get_db, scope="function")):
-    now = utcnow()
-    chars = list(db.scalars(select(Character).order_by(Character.name)))
+VIEWS = (("today", "Today"), ("planets", "Planets"), ("run", "Reset run"), ("compare", "Compare"), ("history", "History"))
+TIERS = ((0, "All"), (1, "P1"), (2, "P2"), (3, "P3"), (4, "P4"))
+GROUPS = (("pilot", "Pilot"), ("system", "System"), ("product", "Product"))
+
+
+def _pilots(db: Session, by_char: dict[int, list[dict]]) -> list[dict]:
+    """Every pilot with colonies or planet skills: what they run and how ready they are."""
     names = {e.entity_id: e.name for e in db.scalars(select(EntityName).where(EntityName.name.in_(ALL_SKILLS)))}
     for t in db.scalars(select(SdeType).where(SdeType.name.in_(ALL_SKILLS))):
         names.setdefault(t.type_id, t.name)
-    by_name = {v: k for k, v in names.items()}
     levels: dict[int, dict[str, int]] = defaultdict(dict)
-    if by_name:
-        for s in db.scalars(select(CharacterSkill).where(CharacterSkill.skill_id.in_(list(by_name.values())))):
+    if names:
+        for s in db.scalars(select(CharacterSkill).where(CharacterSkill.skill_id.in_(list(names)))):
             levels[s.character_id][names[s.skill_id]] = s.active_level or 0
-    from app.services import pi
-    if pi.missing_schematics(db):
-        background.add_task(pi.resolve_schematics_bg)       # names show on the next visit
-    by_char = pi.colonies(db, now)
-    led = pi.ledger(db, now)
-    for lst in by_char.values():
-        for c in lst:
-            c["value"] = led["planets"].get((c["colony"].character_id, c["colony"].planet_id))
     rows = []
-    for ch in chars:
+    for ch in db.scalars(select(Character).order_by(Character.name)):
         cols = by_char.get(ch.character_id, [])
         if not cols and not levels.get(ch.character_id):
             continue
         lv = levels.get(ch.character_id, {})
-        rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge_readiness(lv), "colonies": cols,
-                     "next_end": min((x["next_end"] for x in cols if x["next_end"]), default=None),
-                     "attention": sum(1 for x in cols if x["attention"])})
-    if sort == "deluge":
-        rows.sort(key=lambda r: (-r["deluge"]["pct"], -r["ready"]["pct"], r["character"].name))
-    elif sort == "pi":
-        rows.sort(key=lambda r: (-r["ready"]["pct"], -r["deluge"]["pct"], r["character"].name))
+        deluge = deluge_readiness(lv)
+        rows.append({"character": ch, "ready": pi_readiness(lv), "deluge": deluge, "colonies": cols,
+                     "hauler": lv.get("Upwell Hauler", 0) if deluge["can_fly"] else 0,
+                     "due": min((x["due"] for x in cols), default=9999), "attention": sum(1 for x in cols if x["attention"])})
+    rows.sort(key=lambda r: (r["due"], r["character"].name))
+    return rows
+
+
+@router.get("/pi")
+def pi_page(request: Request, background: BackgroundTasks, view: str = "today", group: str = "pilot", days: int = 0,
+            price: str = "", tier: int = 0,
+            db: Session = Depends(get_db, scope="function")):
+    from app.services import mfg, mfg_supply, pi, pi_compare as cmp, pi_page as pp, sync_info
+    now = utcnow()
+    view = view if view in dict(VIEWS) else "today"
+    group = group if group in dict(GROUPS) else "pilot"
+    asked = days
+    if days not in pp.PROGRAMS:                             # the length you picked last, in this browser
+        kept = request.cookies.get("pi_days", "")
+        days = int(kept) if kept.isdigit() and int(kept) in pp.PROGRAMS else 4
+    if pi.missing_schematics(db):
+        background.add_task(pi.resolve_schematics_bg)       # names show on the next visit
+    by_char = pi.colonies(db, now)
+    led = pi.ledger(db, now)
+    everyone = _pilots(db, by_char)
+    rows = [r for r in everyone if r["colonies"]]
+    cols = []
+    for r in rows:
+        for c in r["colonies"]:
+            c["value"] = led["planets"].get((c["colony"].character_id, c["colony"].planet_id))
+            c["pilot"] = r["character"]
+            cols.append(c)
+    made = {t for c in cols if c["fc"] for t in c["fc"]["made"]} | {i["type_id"] for c in cols if not c["fc"] for p in c["pins"] for i in p.get("contents") or []}
+    vol = pp.volumes(db, made)
+    for c in cols:
+        c["lane"] = pp.lane(c, vol, now)
+        c["take"] = pp.goods(c, vol)
+    # ISK a day after tax; a planet that can't be played forward counts what it makes now, before tax.
+    ctx = {"day": sum(c["day"]["net"] if c["day"] else (c["value"] or {}).get("isk_h", 0) * 24 for c in cols),
+           "pad": {"isk": sum(g["isk"] for c in cols for g in c["take"]), "m3": sum(g["m3"] for c in cols for g in c["take"])},
+           "first": min((c["due"] for c in cols), default=None), "ahead": sum(1 for c in cols if c["ahead"])}
+    if view == "today":
+        todo = [n for c in cols if (n := pp.needs(c, c["lane"]["best"], days))]
+        ctx["todo"] = sorted(todo, key=lambda n: (bool(n.get("later")), n["h"], -n["loss"]))
+        ctx["ticks"] = [(h, now + timedelta(hours=h)) for h in range(0, pp.SPAN + 1, 24)]
+        ctx["lanes"] = [{k: c["lane"][k] for k in ("isk", "m3", "best", "stop", "ends")} for c in cols]
+        ctx["seg"] = pp.SEG
+        every = pi.all_goods(db)
+        ctx["builds"] = cmp.build_needs(db, every, cols, {t: n for t, n in db.execute(
+            select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(every))).tuples()}) if cols else []
+    elif view == "planets":
+        packs: dict[str, dict] = {}
+        for c in cols:
+            title = (c["pilot"].name if group == "pilot" else c["system_name"] if group == "system" else
+                     ", ".join(sorted(c["names"].get(t, "") for t in c["fc"]["made"])) if c["fc"] and c["fc"]["made"] else "Other")
+            p = packs.setdefault(title, {"title": title, "pilot": c["pilot"] if group == "pilot" else None, "colonies": []})
+            p["colonies"].append(c)
+        for p in packs.values():
+            p["colonies"].sort(key=lambda c: c["due"])
+            p["net"] = sum(c["day"]["net"] if c["day"] else 0 for c in p["colonies"])
+            p["attention"] = sum(1 for c in p["colonies"] if c["attention"])
+        ctx.update(packs=sorted(packs.values(), key=lambda p: p["colonies"][0]["due"]), group=group, groups=GROUPS, everyone=everyone)
+    elif view == "run":
+        from app.services import planner
+        held = planner.reserved(db) if cols else {}
+        ctx.update(runs=pp.runs(rows, vol, days, pp.destinations(db), held), programs=pp.PROGRAMS)
+    elif view == "compare":
+        bases = dict(cmp.BASES)
+        basis = price if price in bases else request.cookies.get("pi_price", "")
+        basis = basis if basis in bases else "buy"
+        sch = pi.recipes(db)
+        ids = {t for s in sch.values() for t in (s["out"], *s["in"])}
+        named = dict(db.execute(select(SdeType.type_id, SdeType.name).where(SdeType.type_id.in_(ids))).tuples().all())
+        home, home_name = mfg_supply.home_market(db, mfg.settings(db))
+        worth, at = cmp.prices(db, pi.all_goods(db), basis, home)
+        # Inputs at what buying them costs: nobody fills a day's need at the buy price.
+        pay = worth if basis in ("sell", "home") else cmp.prices(db, pi.all_goods(db), "sell", home)[0]
+        rates = sorted(c["tax"] for c in cols)
+        tax, raw_h = rates[len(rates) // 2] if rates else pi.TAX_ASSUMED, cmp.raw_an_hour(cols, days)
+        lines = cmp.rows(sch, named, pi.tiers_of(db, ids), pp.volumes(db, ids), worth, tax, days, raw_h,
+                         max((c["colony"].upgrade_level for c in cols), default=5), pay)
+        mine: dict[tuple[int, str], int] = defaultdict(int)
+        for c in cols:
+            for t in c["fc"]["made"] if c["fc"] else ():
+                mine[(t, "factory" if any(r.get("brought") for r in c["raws"]) else "dug")] += 1
+        tier = tier if tier in dict(TIERS) else 0
+        ctx.update(lines=[x for x in lines if not tier or x["tier"] == tier], yours=cmp.yours(cols, lines), mine=mine, basis=basis, bases=cmp.BASES,
+                   tier=tier, tiers=TIERS, programs=pp.PROGRAMS, tax=tax, raw_h=raw_h, priced_at=at, home_name=home_name)
     else:
-        sort = "soon"
-        rows.sort(key=lambda r: (r["next_end"] is None, r["next_end"] or now, r["character"].name))
-    from app.services import sync_info
-    return render(request, "pi.html", rows=rows, now=now, scopes=scope_status(db), sort=sort, tot=pi.totals(by_char), led=led,
-                  sync_feeds=sync_info.feeds(db, "industry"))
+        ctx["hist"] = pp.history(db, led, now)
+    taxes: dict[int, dict] = {}
+    typed = pi._json_setting(db, pi.TAX_KEY).get("set") or {}
+    for c in cols:
+        sid = c["colony"].solar_system_id
+        t = taxes.setdefault(sid, {"id": sid, "name": c["system_name"], "n": 0, "rates": set(), "from": set(), "set": typed.get(str(sid))})
+        t["n"] += 1
+        t["rates"].add(c["tax"])
+        t["from"].add(c["tax_from"])
+    res = render(request, "pi.html", view=view, views=VIEWS, days=days, rows=rows, check=pi.accuracy(db), pilots=len(everyone),
+                 taxes=sorted(taxes.values(), key=lambda t: t["name"]), now=now, scopes=scope_status(db), tot=pi.totals(by_char), led=led,
+                 sync_feeds=sync_info.feeds(db, "industry"), **ctx)
+    if asked in pp.PROGRAMS:
+        res.set_cookie("pi_days", str(asked), max_age=365 * 86400, httponly=True, samesite="lax")
+    if view == "compare" and price:
+        res.set_cookie("pi_price", ctx["basis"], max_age=365 * 86400, httponly=True, samesite="lax")
+    return res
+
+
+@router.get("/pi/planet/{character_id}/{planet_id}/window")
+def pi_planet(request: Request, character_id: int, planet_id: int, db: Session = Depends(get_db, scope="function")):
+    """One planet close up, for the pop-up."""
+    from app.services import pi, pi_page as pp
+    now = utcnow()
+    c = next((x for x in pi.colonies(db, now, only=(character_id, planet_id)).get(character_id, [])), None)
+    if c is None:
+        raise HTTPException(404)
+    kept = request.cookies.get("pi_days", "")
+    days = int(kept) if kept.isdigit() and int(kept) in pp.PROGRAMS else 4
+    pilot = db.get(Character, character_id)
+    return render(request, "partials/pi/planet.html", c=c, up=pp.close_up(db, c, now), raws=pp.advice(c, days), bring=pp.bring(c, days), days=days,
+                  pilot=pilot.name if pilot else "", now=now)
+
+
+@router.post("/pi/dest")
+async def pi_dest(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Where a product goes when you haul it home: the sale hangar or the stockpile."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    from app.services import pi_page as pp
+    if str(form.get("type_id", "")).isdigit():
+        pp.set_destination(db, int(str(form["type_id"])), str(form.get("to", "")))
+        db.commit()
+    return RedirectResponse("/industry/pi?view=run", status_code=303)
+
+
+@router.post("/pi/tax")
+async def pi_tax(request: Request, db: Session = Depends(get_db, scope="function")):
+    """Your own export tax for each system; an empty field goes by the wallet again."""
+    form = await request.form()
+    require_csrf(request, str(form.get("csrf", "")))
+    from app.services import pi
+    for k, v in form.items():
+        if k.startswith("tax_") and k[4:].isdigit():
+            pi.set_tax(db, int(k[4:]), str(v))
+    db.commit()
+    return RedirectResponse("/industry/pi", status_code=303)

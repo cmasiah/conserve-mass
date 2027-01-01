@@ -121,8 +121,8 @@ def test_market_and_planets_pages(client, db, fake):
     asyncio.run(market.sync_planets())
     html = client.get("/industry/market").text
     assert "undercut 1.43%" in html and "3,450,000,000.00" in html
-    html = client.get("/industry/pi").text
-    assert "64%" in html and "5 planets · CC 5" in html and "2h" in html and "Deluge" in html
+    html = client.get("/industry/pi?view=planets").text
+    assert "64%" in html and "1 of 5" in html and '["Command centre", "5 of 5", ""]' in html and "2h" in html and "Deluge" in html
     from app.web.routes.market import pi_readiness
     full = pi_readiness({n: 5 for n in ("Interplanetary Consolidation", "Command Center Upgrades", "Planetology",
                                         "Advanced Planetology", "Remote Sensing")})

@@ -20,11 +20,12 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import session_scope, utcnow
 from app.models import MarketBest, MarketOrder, PiColony, Setting
+from app.services import pi
 from app.services.notifier import enqueue
 
 log = logging.getLogger(__name__)
 STATE_KEY = "alerts:armed"
-PI_WARN = timedelta(hours=4)
+PI_WARN = pi.SOON                 # the same window the Planets page calls "ending"
 PI_GATHER = timedelta(hours=1)   # a character due this soon after the window rides along in the same message
 
 
@@ -38,6 +39,16 @@ class Alert:
     line: str | None = None
     group: str | None = None      # alerts of one group that fire together go out as ONE message
     early: bool = False           # not due yet: only ever sent riding along with a due alert of its group
+    fires: tuple[str, ...] = ()   # several conditions in one alert: it is new while any of these is
+    arms: tuple[str, ...] = ()    # ...and once sent, all of these count as told
+
+    @property
+    def new_on(self) -> tuple[str, ...]:
+        return self.fires or (self.key,)
+
+    @property
+    def told(self) -> tuple[str, ...]:
+        return self.arms or (self.key,)
 
 
 def _fmt_left(td: timedelta) -> str:
@@ -89,41 +100,35 @@ def slot_alerts(db: Session) -> list[Alert]:
 
 def pi_alerts(db: Session, now) -> list[Alert]:
     """One alert per character: how many of its planets have an extractor ending within 4 hours
-    (or already stopped). Characters whose first extractor ends up to an hour after that come
-    back marked `early`, so the whole fleet's restart is one message, not one every check."""
-    from app.models import Character, MapSystem
-    from app.services.charinfo import _dt
+    (or already stopped). Every program is its own condition, so a planet that stays stopped
+    never keeps a later one quiet. A program that had already ended when the colony was last
+    opened in game was left off on purpose, and is not counted. Programs that end up to an hour
+    after the window are told along with it, and characters who only have such ones come back
+    marked `early`, so the whole fleet's restart is one message, not one every check."""
+    from app.models import Character
     names = {c.character_id: c.name for c in db.scalars(select(Character))}
     by_char: dict[int, list[tuple]] = {}
     for col in db.scalars(select(PiColony)):
-        ends = [_dt(p["expiry_time"]) for p in json.loads(col.pins or "[]")
-                if p.get("expiry_time") and p.get("product_type_id")]
-        ends = [e for e in ends if e is not None]
-        if not ends:
-            continue
-        first = min(ends)
-        if first - now > PI_WARN + PI_GATHER:
-            continue
-        sysrow = db.get(MapSystem, col.solar_system_id)
-        where = f"{sysrow.name if sysrow else col.solar_system_id} ({col.planet_type})"
-        by_char.setdefault(col.character_id, []).append((first, where))
+        for end in {e for e in pi.programs_ending(col) if e - now <= PI_WARN + PI_GATHER}:
+            by_char.setdefault(col.character_id, []).append((end, col.planet_id))
     out = []
-    for cid, planets in by_char.items():
-        planets.sort()
+    for cid, ends in by_char.items():
+        ends.sort()
         who = names.get(cid, str(cid))
-        n = len(planets)
-        stopped = sum(1 for e, _w in planets if e <= now)
-        first = planets[0][0]
-        early = first - now > PI_WARN
-        if not early:                                   # due: count what the 4h window holds, as before
-            planets = [p for p in planets if p[0] - now <= PI_WARN]
-            n, stopped = len(planets), sum(1 for e, _w in planets if e <= now)
+        due = [e for e in ends if e[0] - now <= PI_WARN]
+        early = not due
+        count = due or ends
+        n = len({p for _e, p in count})
+        stopped = len({p for e, p in count if e <= now})
         hours = int((PI_WARN + (PI_GATHER if early else timedelta(0))).total_seconds() // 3600)
         head = (f"{n} planet{'s' if n != 1 else ''} stopped" if stopped == n else
                 f"{n} planet{'s' if n != 1 else ''} ending within {hours}h" + (f" ({stopped} already stopped)" if stopped else ""))
+
+        def key(e) -> str:
+            return f"pi:{cid}:{e[1]}:{e[0]:%Y%m%d%H%M}"
         # One line per character, never one per planet: the Planets page has the detail.
-        out.append(Alert(f"pi:{cid}:{first:%Y%m%d%H}", "pi_extractor", f"🪐 {who}: {head}",
-                         "", "/industry/pi", f"**{who}**: {head}", group="pi", early=early))
+        out.append(Alert(key(count[0]), "pi_extractor", f"🪐 {who}: {head}", "", "/industry/pi", f"**{who}**: {head}",
+                         group="pi", early=early, fires=tuple(key(e) for e in count), arms=tuple(key(e) for e in ends)))
     return out
 
 
@@ -207,10 +212,11 @@ def queue_alerts(db: Session) -> int:
     now = utcnow()
     row = db.get(Setting, STATE_KEY)
     armed: dict[str, str] = json.loads(row.value) if row and row.value else {}
-    current = {a.key: a for a in collect(db, now)}
+    alerts = list({a.key: a for a in collect(db, now)}.values())
+    current = {k for a in alerts for k in a.told}
     base = get_settings().base_url
     sent = 0
-    fresh = [(key, a) for key, a in current.items() if key not in armed]
+    fresh = [(a.key, a) for a in alerts if any(k not in armed for k in a.new_on)]
     due_groups = {a.group for _k, a in fresh if a.group and not a.early}
     fresh = [(k, a) for k, a in fresh if not a.early or a.group in due_groups]     # early ones wait for a due one
     grouped: dict[str, list[Alert]] = {}
@@ -230,8 +236,9 @@ def queue_alerts(db: Session) -> int:
         if enqueue(db, ref=f"{group}@{now.isoformat()}", kind=one.kind, title=title, body=body,
                    url=f"{base}{one.path}", line=one.line if len(items) == 1 else title):
             sent += 1
-    for key, _a in fresh:
-        armed[key] = now.isoformat()
+    for _key, a in fresh:
+        for k in a.told:
+            armed.setdefault(k, now.isoformat())
     for key in [k for k in armed if k not in current]:
         del armed[key]
     value = json.dumps(armed)

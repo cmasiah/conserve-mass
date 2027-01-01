@@ -2136,3 +2136,49 @@ def test_a_building_tile_carries_the_times_of_the_jobs_it_waits_for(client, seed
     # the bar's front is the time run, inside a track as wide as what the jobs cover; no badge
     assert "data-job-bar" in js and "data-job-left" in js and "pn-bd" not in js
     assert "if (run && window.cmassTimes) window.cmassTimes.apply(el)" in js             # a tile drawn by opening its parent has it at once
+
+
+def test_spare_a_build_already_made_is_not_asked_for_again(client, seeded, monkeypatch):
+    """A build needs twenty plates and asks for forty in all. Once its job for the forty is
+    delivered, nothing is short: the twenty spare are made, not waiting for a second job.
+    With half of the forty delivered, the other half is still to make."""
+    from app.models import IndustryJob
+    from app.services import mfg, mfg_supply as supply, planner
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post(f"/industry/manufacturing/step/{PART}", data={"csrf": csrf, "make": "40"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Hulls"})
+    shelf = {}
+    monkeypatch.setattr(supply, "stock_by_site", lambda _db, *_a, **_k: {(1, 1): dict(shelf)})
+
+    def now():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        data.update(planner.holds(seeded, data))
+        return mfg.compute(seeded, data).plan
+
+    def to_make(p):
+        return sum(st.runs for st in p.steps if st.type_id == PART)
+
+    def delivered(job_id, runs):
+        _job(seeded, job_id, PART, runs)
+        planner.observe(seeded)
+        seeded.commit()
+        seeded.delete(seeded.get(IndustryJob, job_id))
+        seeded.commit()
+        shelf[PART] = shelf.get(PART, 0) + runs
+        planner.observe(seeded)
+        seeded.commit()
+
+    assert to_make(now()) == 40
+    delivered(901, 20)
+    p = now()
+    assert to_make(p) == 20 and p.more[PART] == 20
+    delivered(902, 20)
+    p = now()
+    assert to_make(p) == 0 and p.more[PART] == 20 and p.more_done[PART] == 20 and p.demand[PART] == 40
+    tile = next(t for t in _model(_steps(client, "plan"))["tiles"].values() if t["id"] == PART)
+    assert (tile["short"], tile["state"]) == (0, "stock")
+    assert ["Spare made", "20", ""] in tile["card"] and ["Still short", "0", ""] in tile["card"]
+    # some of the forty already sit in hulls that are being built: the count stays right
+    shelf[PART] = 25
+    assert to_make(now()) == 0

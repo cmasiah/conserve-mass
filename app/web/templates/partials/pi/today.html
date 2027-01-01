@@ -1,0 +1,30 @@
+{% from "partials/tipcard.html" import tc %}
+{% from "partials/pi/bits.html" import planet, lasts, win %}
+<section class="ore-panel pt-tl" id="pt-tl" data-lanes='{{ lanes | tojson }}' data-now="{{ now.timestamp() | int }}">
+  <div class="pi-head"><h2>Next four days</h2><span class="ore-spacer"></span><span class="pt-key">{% for k, label in seg.items() %}<span><i class="sg-{{ k }}"></i>{{ label }}</span>{% endfor %}</span></div>
+  <div class="pt-lanes"><i class="pt-cur" aria-hidden="true"></i>
+    {% for r in rows %}<div class="pt-lane"><div class="pt-name"><b>{{ r.character.name }}</b></div><div class="pt-bars">{% for c in r.colonies %}
+      <button type="button" class="pt-bar" {{ win(c) }} aria-label="{{ c.system }}" {{ tc(c.system ~ ' · ' ~ (c.planet | title), [['Runs for', lasts(c.runs) | trim if c.ahead else 'not known', ''], ['Program ends', lasts(c.lane.ends | int) | trim if c.lane.ends is not none else 'none running', ''], ['ISK a day', c.day.net | isk if c.day else '—', '']]) }}>{% for k, x, w in c.lane.segs %}<i class="sg-{{ k }}" style="left:{{ x }}%;width:{{ w }}%"></i>{% endfor %}</button>{% endfor %}</div></div>{% endfor %}
+  </div>
+  <div class="pt-lane pt-axis"><span></span><div>{% for h, at in ticks %}<span data-at="{{ at.timestamp() | int }}">{{ at.strftime('%a %H:%M') if h else 'Now' }}</span>{% endfor %}</div></div>
+  <div class="pt-lane pt-slide"><label for="pt-visit">Visit</label><input type="range" id="pt-visit" min="0" max="96" step="4" value="24"></div>
+  <div class="pt-sum"><b id="pt-when">—</b><span>Programs ended <b id="pt-ended">—</b></span><span>Planets stopped <b id="pt-stopped">—</b></span><span>Missed <b id="pt-missed">—</b></span><span>To collect <b id="pt-pad">—</b></span></div>
+</section>
+<div class="pt-two">
+  <section class="ore-panel"><div class="pi-head"><h2>Needs you</h2><span class="ore-sub">{{ todo | length or 'nothing' }}</span></div>
+    {% if todo %}<table class="ore-t sortable" id="pi-todo" data-sort-key="pi-todo" data-page-size="10">
+      <thead><tr><th class="num" data-sort="num">When</th><th data-sort="text">Planet</th><th data-sort="text">What</th><th data-sort="text">Do</th><th class="num" data-sort="num">Loss a day</th></tr></thead>
+      <tbody>{% for n in todo %}<tr class="is-pop" {{ win(n.c) }}><td class="num {{ n.cls }}" data-v="{{ n.h }}">{{ lasts(n.h | int) }}</td>
+        <td data-v="{{ n.c.system }}"><span class="pi-who">{{ planet(n.c.planet, n.c.planet_id, 24) }}<span><b>{{ n.c.system }}</b> <span class="dim">{{ n.c.pilot.name }}</span></span></span></td>
+        <td><span class="pill-s {{ n.cls }}">{{ n.what }}</span></td><td>{{ n.do }}</td>
+        <td class="num" data-v="{{ 0 if n.later else n.loss }}">{% if n.later and n.note is none and n.c.ahead %}<span class="dim">runs 14d+</span>{% elif n.later and n.note %}<span class="dim">runs {{ lasts(n.note) }}</span>{% elif n.loss %}{{ n.loss | isk }}{% else %}<span class="dim">—</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<span class="ore-empty">All planets are running</span>{% endif %}</section>
+  <section class="ore-panel"><div class="pi-head"><h2>Ready to haul</h2><span class="ore-spacer"></span><a class="ore-chip" data-live href="/industry/pi?view=run">Open run</a></div>
+    <table class="ore-t sortable" data-sort-key="pi-ready"><thead><tr><th data-sort="text">Pilot</th><th class="num" data-sort="num">m³</th><th class="num" data-sort="num" data-default="desc">ISK</th></tr></thead>
+      <tbody>{% for r in rows %}{% set ns = namespace(m3=0, isk=0) %}{% for c in r.colonies %}{% for g in c.take %}{% set ns.m3 = ns.m3 + g.m3 %}{% set ns.isk = ns.isk + g.isk %}{% endfor %}{% endfor %}
+        <tr><td>{{ r.character.name }}</td><td class="num" data-v="{{ ns.m3 }}">{{ '{:,.0f}'.format(ns.m3) }}</td><td class="num pos" data-v="{{ ns.isk }}">{{ ns.isk | isk }}</td></tr>{% endfor %}</tbody></table>
+    {% if builds %}<div class="pi-head pt-gap"><h2>Your builds need</h2></div>
+    <table class="ore-t sortable" data-sort-key="pi-builds"><thead><tr><th data-sort="text">Item</th><th class="num" data-sort="num">Need</th><th class="num" data-sort="num" data-default="desc">Short</th></tr></thead>
+      <tbody>{% for b in builds %}<tr><td>{{ b.name }}</td><td class="num" data-v="{{ b.need }}">{{ '{:,}'.format(b.need) }}</td>
+        <td class="num {{ 'neg' if b.left else 'warn' if b.short else 'pos' }}" data-v="{{ b.short }}" {{ tc(b.name, [['In hangars', '{:,}'.format(b.have), ''], ['On your pads', '{:,}'.format(b.pad), ''], ['Made a day', '{:,}'.format(b.day), '']] + ([['Covered in', '%.1f days' | format(b.days), '']] if b.days else [])) }}>{{ '{:,}'.format(b.short) if b.short else 'Have it' }}</td></tr>{% endfor %}</tbody></table>{% endif %}</section>
+</div>

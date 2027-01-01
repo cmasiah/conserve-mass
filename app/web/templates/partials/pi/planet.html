@@ -1,0 +1,24 @@
+{#- One planet in the ORE pop-up. -#}
+{% from "partials/pi/bits.html" import planet, left, lasts %}
+<div class="ore-pop pt-win">
+  <header class="ore-pop-h"><h3>{{ c.system }}</h3><span class="ore-sub">{{ c.planet | title }} · {{ pilot }} · CC {{ c.colony.upgrade_level }}{% if c.colony.last_update %} · seen {{ c.colony.last_update | delta(now) }}{% endif %}</span>
+    <button type="button" class="ore-pop-x" data-pop-close aria-label="Close">✕</button></header>
+  <p class="pt-line">{% if not c.ahead %}<span class="dim">No forecast yet</span>{% elif c.state == 'stopped' %}<b class="neg">Stopped</b>{% else %}Runs <b>{{ lasts(c.runs) }}</b>{% endif %}{% if c.day %} · <b class="{{ 'pos' if c.day.net > 0 else 'neg' if c.day.net < 0 else 'dim' }}">{{ c.day.net | isk }}</b> a day{% endif %}</p>
+  {% if up.steps %}<div class="pt-chain" style="--n:{{ up.steps | length }}">{% for col in up.steps %}<div>{% for g in col %}<div class="pt-box{{ ' is-short' if g.lasts is not none and g.lasts < 12 and not g.out }}"><b>{{ g.name }}</b><span class="num">≈ {{ '{:,.0f}'.format(g.now) }}</span>{% if g.out %}<small>ready</small>{% elif loop.index and g.lasts is not none %}<small>lasts {{ lasts(g.lasts) }}</small>{% else %}<small>lasts 14d+</small>{% endif %}</div>{% endfor %}</div>{% endfor %}</div>{% endif %}
+  {% if up.curve %}<h4 class="ore-pop-sec">Extraction</h4>
+  <svg class="pt-curve" viewBox="0 0 560 110" role="img" aria-label="Units an hour over each program">{% for p in up.curve %}<polyline points="{{ p.points }}" class="cv-{{ loop.index0 % 2 }}{{ '' if p.live else ' is-off' }}"/><line x1="{{ p.now }}" x2="{{ p.now }}" y1="0" y2="110" class="cv-now"/>{% endfor %}</svg>
+  <div class="pt-key">{% for p in up.curve %}<span><i class="cv-{{ loop.index0 % 2 }}"></i>{{ p.name }} <b class="num">{{ '{:,.0f}'.format(p.avg) }}/h</b></span>{% endfor %}</div>{% endif %}
+  {% if raws or bring %}<h4 class="ore-pop-sec">Reset for {{ days }} days</h4>
+  <table class="ore-t" data-nosort><thead><tr><th>Raw</th><th>Do</th><th class="num">Aim for /h</th><th class="num">Yours gives</th><th class="num">In stock</th></tr></thead><tbody>
+    {% for w in raws %}<tr><td>{{ w.name }}</td><td>{{ w.do }}</td><td class="num">{{ '{:,.0f}'.format(w.aim) if w.do == 'Restart' else '—' }}</td><td class="num {{ {'ok': 'pos', 'over': 'warn', 'under': 'neg'}.get(w.fit, 'dim') }}">{{ '{:,.0f}'.format(w.gives) if w.gives is not none else '—' }}</td><td class="num dim">{{ '%.1f' | format(w.days) }}d</td></tr>{% endfor %}
+    {% for b in bring %}<tr><td>{{ b.name }}</td><td>Bring</td><td class="num">{{ '{:,}'.format(b.units) }}</td><td class="num dim">—</td><td class="num dim">—</td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if up.fit %}{% set f = up.fit %}<h4 class="ore-pop-sec">Command center {{ c.colony.upgrade_level }}</h4>
+  <div class="pt-fit">{% for name, used, top, pct, unit in (('CPU', f.cpu, f.cpu_max, f.cpu_pct, 'tf'), ('Powergrid', f.pg, f.pg_max, f.pg_pct, 'MW')) %}<span>{{ name }}</span><span class="pi-bar"><i style="width:{{ [pct, 100] | min }}%"></i></span><b class="num {{ 'warn' if pct >= 97 }}">{{ pct }}%</b><span class="num dim">{{ '{:,}'.format(used) }} of {{ '{:,}'.format(top) }} {{ unit }}</span>{% endfor %}
+    <span>Room for</span><span class="pt-room">{{ f.room.heads }} heads, {{ f.room.basic }} basic or {{ f.room.advanced }} advanced</span></div>{% endif %}
+  {% if up.template %}<p class="pt-line"><button type="button" class="ore-chip" data-copy="{{ up.template }}">Copy setup</button></p>{% endif %}
+  {% if c.day %}<h4 class="ore-pop-sec">Next 24 hours</h4>
+  <dl class="ore-pop-dl">{% for t, n in c.day.units.items() %}<dt>{{ c.names.get(t, t) }}</dt><dd class="num">{{ '{:,}'.format(n) }}</dd>{% endfor %}<dt>At JBV</dt><dd class="num">{{ c.day.value | isk }}</dd>
+    <dt>Export tax {{ '%g%%' | format(c.tax) }}</dt><dd class="num">−{{ c.day.tax | isk }}</dd>{% if c.day.brought %}<dt>Goods brought</dt><dd class="num">−{{ c.day.brought | isk }}</dd>{% endif %}<dt>Net</dt><dd class="num"><b>{{ c.day.net | isk }}</b></dd></dl>{% endif %}
+  {% if up.visits %}<h4 class="ore-pop-sec">Last visits</h4>
+  <table class="ore-t" data-nosort><thead><tr><th>Seen</th><th class="num">Forecast</th><th class="num">Made</th></tr></thead><tbody>{% for v in up.visits %}<tr><td class="dim">{{ v.seen_at | dt }}</td><td class="num">{{ '{:,.0f}'.format(v.forecast) }}</td><td class="num">{{ '{:,.0f}'.format(v.made) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</div>

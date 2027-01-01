@@ -141,6 +141,7 @@ def merged_tree(res: mfg.Result, data: dict, recipes: dict | None = None) -> dic
         return {"key": f"f{t}" if kind == "final" else str(t), "type_id": t, "name": res.names.get(t, f"Type {t}"),
                 "kind": kind, "activity": act.get(t, ""), "qty": qty, "have": have,
                 "used": int(res.plan.from_stock.get(t, 0)) if kind != "final" else 0,
+                "ready": int(res.plan.more_done.get(t, 0)) if kind == "made" else 0,     # spare its build has already made
                 "more": int(res.before.more.get(t, 0)),      # made on top of what the build needs ("How many")
                 "spare": next((x for x in res.spare_sold or [] if x["type_id"] == t), None),   # ...and how those are sold
                 # a product: what its build's own jobs made or are making is no longer short
@@ -215,7 +216,8 @@ def says(t: dict) -> dict:
     from app.utils import fmt_isk
     final = t["kind"] == "final"
     qty, short, coming, used, have = t["qty"], t["short"], t.get("coming", 0), t.get("used", 0), t["have"]
-    covered = 0 if final else max(0, qty - short - coming - used)
+    ready = int(t.get("ready", 0))
+    covered = 0 if final else max(0, qty - short - coming - used - ready)
     lent = min(coming, int(t.get("lent", 0)))        # of what is coming: an older build's spare
     verb = "buy" if t["kind"] == "buy" else "react" if t.get("act") == "reaction" else "build"
     if not short:
@@ -236,6 +238,8 @@ def says(t: dict) -> dict:
         how, got = (sp.get("how"), sp.get("isk")) if isinstance(sp, dict) else (sp, t.get("spare_isk"))
         sold = {"jbv": "Sold at JBV", "jsv": "Sold at JSV", "fountain": "Sold in Fountain"}.get(how)
         rows.append(["Spare", f"{more:,}", ""])
+        if ready:
+            rows.append(["Spare made", f"{ready:,}", ""])
         if sold:
             rows.append([sold, fmt_isk(got or 0), ""])
     if covered:
@@ -958,7 +962,8 @@ def holds(db: Session, data: dict | None = None) -> dict:
             spare[t] = spare.get(t, 0) + n
     return {"_reserved": reserved(db, but=but, stand=stand), "_reserved_bp": copies_held(db, but=but, stand=stand),
             "_reserved_jobs": jobs_held(db, but=but), "_spare": spare,
-            "_own_units": live, "_own_rows": _own_rows(mine, live) if mine else {}}
+            "_own_units": live, "_own_rows": _own_rows(mine, live) if mine else {},
+            "_own_parts": _own_parts(mine, live, data) if mine else {}}
 
 
 def _own_rows(b: dict, live: dict[int, int]) -> dict[int, list[int]]:
@@ -975,7 +980,24 @@ def _own_rows(b: dict, live: dict[int, int]) -> dict[int, list[int]]:
     return out
 
 
-HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_spare", "_own_units", "_own_rows")
+def _own_parts(b: dict, live: dict[int, int], data: dict) -> dict[int, list[int]]:
+    """A committed build's parts with a "How many" on them: {part: [units its own jobs have
+    already turned out, units asked for on top of what the whole build takes]}. The spare it
+    has made is not asked for a second time once its job is delivered."""
+    have = installed(b)
+    out: dict[int, list[int]] = {}
+    for t, total in (data.get("make_total") or {}).items():
+        d = b["steps"].get(str(t))
+        if not d or not total:
+            continue
+        made = max(0, have.get(str(t), 0) * d.get("per_run", 1) - live.get(int(t), 0))
+        takes = _up(sum(x["takes"].get(str(t), 0) for x in b["steps"].values()))
+        if have.get(str(t)):
+            out[int(t)] = [made, max(0, int(total) - takes)]
+    return out
+
+
+HOLD_KEYS = ("_reserved", "_reserved_bp", "_reserved_jobs", "_spare", "_own_units", "_own_rows", "_own_parts")
 
 
 def _in_the_making(db: Session, b: dict) -> dict[int, int]:

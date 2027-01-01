@@ -18,14 +18,18 @@ from sqlalchemy.orm import Session
 
 from app.db import session_scope, utcnow
 from app.models import (SdeActivity, SdeBlueprint, SdeCategory, SdeDecryptor, SdeGroup,
-                        SdeMaterial, SdeProduct, SdeSkill, SdeType, SdeTypeMaterial)
+                        SdeMaterial, SdePlanet, SdeProduct, SdeSkill, SdeType, SdeTypeMaterial)
 from app.services.jump import (SDE_LATEST_URL, SDE_ZIP_URL, _central_dir, _get_json, _set_json,
                                zip_entries)
 
 log = logging.getLogger(__name__)
 
 STATUS_KEY = "mfg:sde_status"
-SCHEMA = 4          # bump when the import reads more of CCP's data (2: reprocessing, 3: research times, 4: what everything reprocesses into)
+SCHEMA = 5          # bump when the import reads more of CCP's data (2: reprocessing, 3: research times, 4: what everything reprocesses into, 5: planets)
+ATTR_POWER_LOAD, ATTR_CPU_LOAD = 15, 49
+PI_KEY = "pi:sde"   # {"schematics": {id: {name, cycle, out, qty, in: {item: units}}}, "pins": {type: [kind, m3, CPU, power]}}
+PIN_KINDS = {"Command Centers": "command", "Spaceports": "launchpad", "Storage Facilities": "storage",
+             "Extractor Control Units": "extractor", "Processors": "factory"}
 ACTIVITIES = ("manufacturing", "reaction", "invention", "copying", "research_material", "research_time")
 UA = {"User-Agent": "conserve-mass-ops"}
 
@@ -195,8 +199,12 @@ async def import_sde(force: bool = False) -> dict:
                       async for r in _rows(z, "groups.jsonl")}
             await step("item types")
             types = []
+            pi_pins: dict[str, list] = {}
             async for r in _rows(z, "types.jsonl"):
                 gid = r.get("groupID")
+                kind = PIN_KINDS.get((groups.get(gid) or ("", None))[0] or "")
+                if kind:
+                    pi_pins[str(r["_key"])] = [kind, float(r.get("capacity") or 0)]
                 types.append({"type_id": r["_key"], "name": (_en(r.get("name")) or "")[:160],
                               "group_id": gid, "category_id": (groups.get(gid) or (None, None))[1],
                               "volume": r.get("volume"),
@@ -246,6 +254,10 @@ async def import_sde(force: bool = False) -> dict:
                 await step("decryptors")
                 try:
                     async for r in _rows(z, "typeDogma.jsonl"):
+                        if str(r["_key"]) in pi_pins:            # what the structure takes of a command center
+                            attrs = {a["attributeID"]: a["value"] for a in r.get("dogmaAttributes") or []}
+                            if attrs.get(ATTR_CPU_LOAD) is not None and attrs.get(ATTR_POWER_LOAD) is not None:
+                                pi_pins[str(r["_key"])] += [attrs[ATTR_CPU_LOAD], attrs[ATTR_POWER_LOAD]]
                         if r["_key"] in dec_types:
                             attrs = {a["attributeID"]: a["value"] for a in r.get("dogmaAttributes") or []}
                             decryptors[r["_key"]] = (attrs.get(ATTR_PROB, 1.0), int(attrs.get(ATTR_ME, 0)),
@@ -268,11 +280,28 @@ async def import_sde(force: bool = False) -> dict:
                                            "quantity": m["quantity"]})
                 except (FileNotFoundError, LookupError) as e:
                     log.info("Reprocessing data unavailable (%s)", e)
+            planets = []
+            schematics: dict[str, dict] = {}
+            await step("planets")
+            try:
+                async for r in _rows(z, "planetSchematics.jsonl"):
+                    goods = r.get("types") or []
+                    made = next((g for g in goods if not g.get("isInput")), None)
+                    if made:
+                        schematics[str(r["_key"])] = {
+                            "name": _en(r.get("name")) or "", "cycle": r.get("cycleTime") or 0, "out": made["_key"], "qty": made["quantity"],
+                            "in": {str(g["_key"]): g["quantity"] for g in goods if g.get("isInput")}}
+                async for r in _rows(z, "mapPlanets.jsonl"):
+                    if r.get("celestialIndex"):
+                        planets.append({"planet_id": r["_key"], "number": r["celestialIndex"], "radius": r.get("radius")})
+            except (FileNotFoundError, LookupError, KeyError) as e:
+                log.info("Planet data unavailable (%s)", e)
         await step("saving")
         # Tens of thousands of rows in one transaction: on a worker thread, so pages, the bot
         # and the other syncs keep running meanwhile.
         n = await asyncio.to_thread(store, cats, groups, types, bps, acts, mats, prods, skills,
-                                    {t: (dec_types[t],) + v for t, v in decryptors.items()}, reproc)
+                                    {t: (dec_types[t],) + v for t, v in decryptors.items()}, reproc,
+                                    planets, {"schematics": schematics, "pins": pi_pins} if schematics else None)
         with session_scope() as db:
             _set_json(db, STATUS_KEY, {"state": "done", "build": build,
                                        "finished": utcnow().isoformat(), **n})
@@ -289,7 +318,7 @@ async def import_sde(force: bool = False) -> dict:
             z.close()
 
 
-def store(cats, groups, types, bps, acts, mats, prods, skills, decryptors, reproc=()) -> dict:
+def store(cats, groups, types, bps, acts, mats, prods, skills, decryptors, reproc=(), planets=(), pi=None) -> dict:
     """Replace the static data in one short transaction."""
     with session_scope() as db:
         for model in (SdeCategory, SdeGroup, SdeType, SdeBlueprint, SdeActivity, SdeMaterial,
@@ -311,6 +340,11 @@ def store(cats, groups, types, bps, acts, mats, prods, skills, decryptors, repro
         put(SdeDecryptor, [{"type_id": t, "name": v[0][:120], "probability": v[1], "me": v[2],
                             "te": v[3], "runs": v[4]} for t, v in decryptors.items()])
         put(SdeTypeMaterial, list(reproc))
+        if planets:                                      # (kept as they were when CCP's file could not be read)
+            db.execute(delete(SdePlanet))
+            put(SdePlanet, list(planets))
+        if pi:
+            _set_json(db, PI_KEY, pi)
         db.commit()
     from app.services import mfg
     mfg.clear_caches()

@@ -132,12 +132,6 @@
 .hud.flat th.wb { position: relative; }
 .hud.flat th.wb .wb-tip { text-transform: none; letter-spacing: 0; font-weight: 400; }
 .hud.flat th.wb:hover .wb-tip { display: block; }
-/* Planets (glass) */
-.hud .pi-row { border-top: 1px solid rgba(56, 189, 248, .12); }
-.hud .pi-ready { position: relative; }
-.hud .pi-ready:hover .wb-tip { display: block; bottom: auto; top: calc(100% + 4px); }
-.hud .pi-bar { background: rgba(148, 163, 184, .15); border-color: var(--hud-line); }
-.hud .pi-bar > span { background: linear-gradient(90deg, rgba(56, 189, 248, .5), var(--hud-cyan)); box-shadow: 0 0 10px rgba(56, 189, 248, .45); }
 
 /* Hover text on the table pages: anything carrying data-tip shows it on hover (replaces the browser's title tooltip). */
 @layer hudtip { .hud [data-tip] { position: relative; } }  /* layered: any page rule that positions the element still wins */
