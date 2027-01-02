@@ -392,17 +392,21 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all",
             q = q.where(model.is_buy.is_(side == "buy"))
         return q.where(model.owner_type == scope) if scope != "all" else q
 
+    # Bought or sold on the spot: EVE files it as an order that lasts 0 days, filled the moment it
+    # is placed. Nobody waited on it, so it is a trade and not an order of yours.
+    lasting = OrderRecord.duration > 0
+
     def who(otype, oid):
         return (chars if otype == "character" else corps).get(oid) or str(oid)
 
     T = WalletTransaction
     cap_o, cap_t = (ORDERS_MAX, TRADES_MAX) if more else (ORDERS_SHOWN, TRADES_SHOWN)
     newest = (OrderRecord.placed.desc(), OrderRecord.order_id.desc())
-    still_open = list(db.scalars(pick(select(OrderRecord), OrderRecord).where(OrderRecord.state == "open").order_by(*newest)))
-    closed = list(db.scalars(pick(select(OrderRecord), OrderRecord).where(OrderRecord.state != "open")
+    still_open = list(db.scalars(pick(select(OrderRecord), OrderRecord).where(lasting, OrderRecord.state == "open").order_by(*newest)))
+    closed = list(db.scalars(pick(select(OrderRecord), OrderRecord).where(lasting, OrderRecord.state != "open")
                              .order_by(*newest).limit(cap_o)))
     orders = sorted(still_open + closed, key=lambda o: (o.placed, o.order_id), reverse=True)
-    n_orders = db.scalar(pick(select(func.count()).select_from(OrderRecord), OrderRecord)) or 0
+    n_orders = db.scalar(pick(select(func.count()).select_from(OrderRecord), OrderRecord).where(lasting)) or 0
     last = func.max(T.date).label("last")
     trades = list(db.execute(pick(select(T.owner_type, T.owner_id, T.division, T.type_id, T.is_buy, T.unit_price, T.location_id,
                                          last, func.sum(T.quantity).label("qty"), func.count().label("n")), T)
@@ -411,7 +415,16 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all",
                              .order_by(last.desc()).limit(cap_t + 1)))
     more_trades = len(trades) > cap_t          # one more than drawn was there: older ones exist
     trades = trades[:cap_t]
-    where = _places(db, {o.location_id for o in orders} | {t.location_id for t in trades})
+    # On-the-spot deals from before the trades were kept (ESI gives 30 days of trades but 90 of
+    # orders) are known only from the order: listed with the trades, at the most the order paid.
+    spot = [o for o in db.scalars(pick(select(OrderRecord), OrderRecord).where(OrderRecord.duration <= 0))
+            if o.volume_total > o.volume_remain]
+    seen: dict[tuple, list[datetime]] = defaultdict(list)
+    for ot, oid, typ, buy, at in db.execute(select(T.owner_type, T.owner_id, T.type_id, T.is_buy, T.date)
+                                            .where(T.type_id.in_({o.type_id for o in spot}))):
+        seen[(ot, oid, typ, buy)].append(_aware(at))
+    spot = [o for o in spot if not any(abs(d - o.placed) <= timedelta(minutes=2) for d in seen.get((o.owner_type, o.owner_id, o.type_id, o.is_buy), ()))]
+    where = _places(db, {o.location_id for o in orders + spot} | {t.location_id for t in trades})
 
     # When an order was last filled: ESI doesn't say, but the trades at its price do.
     fills: dict[tuple, list[datetime]] = defaultdict(list)
@@ -434,6 +447,12 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all",
               "who": who(t.owner_type, t.owner_id) + (f" · division {t.division}" if t.owner_type == "corporation" else ""),
               "where": where.get(t.location_id, str(t.location_id or "—")), "price": t.unit_price, "qty": int(t.qty),
               "n": t.n, "total": t.unit_price * int(t.qty)} for t in trades]
+    lines += [{"at": o.placed, "type_id": o.type_id, "name": named.get(o.type_id, f"Type {o.type_id}"), "buy": o.is_buy,
+               "who": who(o.owner_type, o.owner_id), "where": where.get(o.location_id, str(o.location_id)), "price": o.price,
+               "qty": o.volume_total - o.volume_remain, "n": 1, "total": o.price * (o.volume_total - o.volume_remain)} for o in spot]
+    lines.sort(key=lambda x: x["at"], reverse=True)
+    more_trades = more_trades or len(lines) > cap_t
+    lines = lines[:cap_t]
     sums = []
     if item.strip():
         for buy, qty, isk, at in db.execute(pick(select(T.is_buy, func.sum(T.quantity), func.sum(T.quantity * T.unit_price),
@@ -445,7 +464,7 @@ def dealings(db: Session, item: str = "", side: str = "all", scope: str = "all",
                 s["avg"] = None                # an average over different items says nothing
     return {"orders": rows, "n_orders": n_orders, "trades": lines, "sums": sums,
             "open_orders": len(still_open), "more_orders": n_orders > len(rows), "more_trades": more_trades,
-            "orders_since": db.scalar(select(func.min(OrderRecord.placed))), "trades_since": db.scalar(select(func.min(T.date)))}
+            "orders_since": db.scalar(select(func.min(OrderRecord.placed)).where(lasting)), "sums_since": db.scalar(select(func.min(T.date))), "trades_since": min((d for d in (db.scalar(select(func.min(T.date))), *(o.placed for o in spot)) if d), key=_aware, default=None)}
 
 
 def corp_copies(db: Session) -> dict:

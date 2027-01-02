@@ -181,8 +181,9 @@ def test_bulk_takes_pickup_rows_with_m3_or_a_janice_link(site, monkeypatch):
 def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatch):
     c, db = site
     from app.services import jump
-    from app.services.hauling_v2.planner import TETHER_KEY
+    from app.services.hauling_v2.planner import KICKOUT_KEY, TETHER_KEY
     jump._set_json(db, TETHER_KEY, [3])
+    jump._set_json(db, KICKOUT_KEY, [2, 3])
     s = pricing.load_settings(db)
     steps = board.simulate(db, kind="courier", frm="D", to="C-N4OD", m3=200_000)["run"]["steps"]
     jumps = [st for st in steps if st["kind"] == "jump"]
@@ -190,6 +191,7 @@ def test_the_owner_chooses_how_much_of_the_flight_the_map_shows(site, monkeypatc
     full = portal.map_for(db, steps, s, portal.MAP_FULL)
     assert len(full["jumps"]) == len(jumps) and any("o" in n.get("f", "") for n in full["nodes"])
     assert not any("t" in n.get("f", "") for n in full["nodes"])                      # the tether never reaches the site
+    assert not any("k" in n.get("f", "") for n in full["nodes"])                      # nor the stations that kick a ship out
     loaded = portal.map_for(db, steps, s, portal.MAP_LOADED)
     assert len(loaded["jumps"]) == sum(1 for st in jumps if st["loaded"]) and all(j["loaded"] for j in loaded["jumps"])
     assert [j["n"] for j in loaded["jumps"]] == list(range(1, len(loaded["jumps"]) + 1))

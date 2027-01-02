@@ -271,3 +271,27 @@ def test_corp_blueprint_copies_counts_only_fees_for_the_blueprint_corps_jobs(cli
     panel = page.split('id="corp-copies"')[1].split("</section>")[0]
     assert "Corp blueprint copies" in panel and "Main One" in panel and "Main Two" in panel and "Alt Builder" not in panel
     assert "4 copy jobs" in panel and "1 unmatched" in panel and "1 own" in panel
+
+
+def test_a_purchase_off_the_market_is_a_trade_and_not_an_order(client, seeded):
+    """EVE files an on-the-spot purchase as an order that lasts 0 days. One whose trades are
+    kept is in Trades once; one from before they were kept is listed there from the order."""
+    from app.models import EntityName, WalletTransaction
+    from app.services import market, wallet as w
+    db = seeded
+    for tid, name in ((34, "Tritanium"), (35, "Pyerite"), (36, "Mexallon")):
+        if db.get(EntityName, tid) is None:
+            db.add(EntityName(entity_id=tid, name=name, category="inventory_type"))
+    market.store_order_history(db, "character", PILOT, [
+        _closed(1, duration=90), _closed(2, type_id=35, days=5, duration=0), _closed(3, type_id=36, duration=0, price=70.0),
+        _closed(4, type_id=36, duration=0, remain=1000)])              # the last one found nothing to buy
+    db.add(WalletTransaction(transaction_id=1, owner_type="character", owner_id=PILOT, division=0, type_id=35, quantity=1000,
+                             date=utcnow() - timedelta(days=5), unit_price=5.0, is_buy=True, location_id=60003760))
+    db.commit()
+    d = w.dealings(db)
+    assert [r["name"] for r in d["orders"]] == ["Tritanium"] and d["n_orders"] == 1 and not d["more_orders"]
+    assert [(t["name"], t["qty"], t["price"]) for t in d["trades"]] == [("Pyerite", 1000, 5.0), ("Mexallon", 1000, 70.0)]
+    assert d["trades_since"] < d["sums_since"]
+    assert [t["name"] for t in w.dealings(db, "mexa", "buy")["trades"]] == ["Mexallon"] and not w.dealings(db, side="sell")["trades"]
+    orders = client.get("/wallet").text.split('id="wallet-orders"')[1].split("</table>")[0]
+    assert "Tritanium" in orders and "Pyerite" not in orders and "Mexallon" not in orders

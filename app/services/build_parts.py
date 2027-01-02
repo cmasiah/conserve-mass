@@ -182,6 +182,7 @@ def plan_view(res: mfg.Result, sp, order: list[list[dict]], hub_cmp: dict, rec: 
             kinds += ["free"] * (cap - len(kinds))
             dots.append({"label": label, "kinds": kinds, "planned": len(mine), "short": 0 < cap < GOLD_SLOTS})
         cards.append({"id": b.character.character_id, "name": b.character.name, "home": b.home, "jobs": len(b.jobs),
+                      "busy_now": [[label, len(b.frees[cat]), max(b.frees[cat])] for cat, label in (("manufacturing", "Building now"), ("reactions", "Reacting now")) if b.frees.get(cat)],
                       "busy_until": max(j["end"] for j in b.jobs), "dots": dots, "implants": b.relevant_implants()})
     total = sp.total_seconds if sp else sum(w["seconds"] for w in waves)
     # Items by their game group. Order never depends on build-or-buy (a row you switch stays

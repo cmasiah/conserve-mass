@@ -288,3 +288,5 @@ input[placeholder="Search.."]::placeholder { font: italic 400 .78rem/1.3 system-
 @keyframes or-rem-wait { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .or-rem .or-rem-ok:hover:not(:disabled) { background: var(--cherry-hi); border-color: var(--cherry-hi); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .or-rem, .or-rem-art *, .or-rem-art *::before, .or-rem-pts li, .or-rem .or-rem-ok::after { animation: none !important; } .or-rem-pts li { opacity: 1; } .or-rem-ring, .or-rem-plus { display: none; } }
+/* A pop-up's scrolling stops at its ends, on touch too (ui.js has the wheel) */
+dialog, .or-drawer { overscroll-behavior: contain; }

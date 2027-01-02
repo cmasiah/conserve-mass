@@ -77,13 +77,13 @@
   <nav id="side-nav">
     {{ item('/', 'Home', 'home', p == '/') }}
 
-    {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') or p.startswith('/cherry') or (p.startswith('/discord') and not p.startswith('/discord/notifications')) %}
+    {% set in_hauling = p.startswith('/hauling') or p.startswith('/contracts') or p.startswith('/jump') or p.startswith('/cherry') or p.startswith('/discord') %}
     {% set waiting = contracts_waiting() %}{# counted once: the section's dot and the Contracts row share it #}
     {% call section('hauling', 'Services', 'services', in_hauling, waiting) %}
       {{ item('/hauling-v2', 'Command Center', 'deck', p.startswith('/hauling-v2') or p.startswith('/jump')) }}   {#- the Jump Planner is one of its tabs -#}
       {{ item('/contracts', 'Contracts', 'contracts', p.startswith('/contracts'),
               '<span class="nav-count" data-waiting data-tip="Waiting on you"' ~ ('' if waiting else ' hidden') ~ '>' ~ waiting ~ '</span>') }}
-      {{ item('/discord', 'Discord', 'discord', p.startswith('/discord') and not p.startswith('/discord/notifications')) }}
+      {{ item('/discord', 'Discord', 'discord', p.startswith('/discord')) }}
       {% set orq = orchard_pending() %}{{ item('/cherry', 'Cherry Orchard', 'cherry', p.startswith('/cherry'), '<span class="nav-count" data-tip="Blueprint requests waiting">' ~ orq ~ '</span>' if orq else '') }}
     {% endcall %}
 
@@ -105,10 +105,10 @@
 
     {# named nav_update so it can't shadow page variables such as `upd` on the System page #}
     {% set nav_update = version_info().update_available %}
-    {% call section('admin', 'Admin', 'admin', p.startswith('/characters') or p.startswith('/settings') or p.startswith('/discord/notifications') or p.startswith('/system') or p.startswith('/logs'), upd=nav_update) %}
+    {% call section('admin', 'Admin', 'admin', p.startswith('/characters') or p.startswith('/settings') or p.startswith('/system') or p.startswith('/logs'), upd=nav_update) %}
       {{ item('/characters', 'Characters', 'characters', p.startswith('/characters')) }}
-      {#- Logs and Notifications are tabs of System (partials/section_tabs.html) -#}
-      {{ item('/system', 'System', 'system', p.startswith('/system') or p.startswith('/logs') or p.startswith('/settings') or p.startswith('/discord/notifications'),
+      {#- Logs is a tab of System (partials/section_tabs.html) -#}
+      {{ item('/system', 'System', 'system', p.startswith('/system') or p.startswith('/logs') or p.startswith('/settings'),
               ' <span class="nav-badge" data-upd-badge>update</span>' if nav_update else ' <span class="nav-badge" data-upd-badge hidden>update</span>') }}
     {% endcall %}
   </nav>

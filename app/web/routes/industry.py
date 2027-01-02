@@ -184,7 +184,7 @@ def jobs(request: Request, cat: str = "", who: int = 0, owner: str = "", show: s
             and (not who or v["j"].installer_id == who)
             and (show != "ready" or v["done"]) and (show != "soon" or v["soon"])]
     return render(request, "industry_jobs.html", groups=group_jobs(view), total=len(view),
-                  cat=cat, who=who, owner=owner, show=show, shows=SHOWS, cats=CATS,
+                  cat=cat, who=who, who_name=(ch.name if (ch := db.get(Character, who)) else names.get(who, str(who))) if who else "", owner=owner, show=show, shows=SHOWS, cats=CATS,
                   labels=industry.CATEGORY_LABELS, installers=installers, counts=counts,
                   ready=sum(v["done"] for v in view), soon=sum(v["soon"] for v in view), now=now,
                   sync_feeds=sync_info.feeds(db, "industry", now))

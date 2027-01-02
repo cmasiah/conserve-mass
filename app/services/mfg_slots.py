@@ -10,7 +10,9 @@
   when its OWN inputs are made and a slot is free: it does not wait for the rest of the
   level under it. Inside a level the jobs that can start soonest come first, then the
   longest, each in the slot that ends it soonest (a good, simple schedule; not a perfect
-  one). Faster characters (time implants, better skills) finish long jobs soonest, so they
+  one). Where several end it at the same time, the jobs of one item stay together, with
+  whoever has room for the most of them; a job that starts later takes the slot that comes
+  free just before it, and leaves the ones free now to jobs that can start now. Faster characters (time implants, better skills) finish long jobs soonest, so they
   get them.
 - Home-corp characters come first: someone outside it only gets a job when that finishes
   well ahead of the best home-corp slot.
@@ -244,6 +246,10 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                              "wait": waits[k] if k < len(waits) else 0.0, "after": after,
                              "name": names.get(st.type_id, f"Type {st.type_id}")})
         jobs.sort(key=lambda j: (max(j["wait"], j["after"]), -j["base"]))      # ready first, then longest first
+        todo: dict[int, int] = {}             # item -> its jobs still to place on this level
+        for j in jobs:
+            todo[j["step"].type_id] = todo.get(j["step"].type_id, 0) + 1
+        has: dict[tuple[int, int], int] = {}  # (character, item) -> its jobs placed there
         longest = 0.0
         first = last = None                   # this level's first start and last end
         for j in jobs:
@@ -261,7 +267,7 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
                 r = b.reserve.get(cat)
                 normal = [k for k in range(len(b.lanes[cat])) if k != r]
                 if normal:
-                    i = min(normal, key=lambda k: b.lanes[cat][k])
+                    i = min(normal, key=lambda k: (max(b.lanes[cat][k], nb), -b.lanes[cat][k]))
                     end = max(b.lanes[cat][i], nb) + secs
                     opts.append((end + penalty, end, b, i, secs, False))
                 if r is not None:
@@ -271,12 +277,20 @@ def plan_slots(db: Session, plan: calc.Plan, names: dict[int, str], left_out: se
             if not any(not o[5] for o in opts):
                 usable = opts             # only kept-free slots can run it: use them
             if usable:
-                key = lambda o: (o[0], not o[2].has_implant, o[2].character.name)
+                def room(b: Builder) -> int:      # of this item: what it has, and what it could still start then
+                    free = sum(1 for k, t in enumerate(b.lanes[cat]) if k != b.reserve.get(cat) and t <= nb)
+                    return has.get((b.character.character_id, st.type_id), 0) + min(free, todo[st.type_id])
+
+                def key(o):                       # (to the minute: the same time is a tie)
+                    return round(o[0] / 60), -room(o[2]), not o[2].has_implant, o[2].character.name
                 holders = set((prefer or {}).get(st.type_id, ()))
                 held = [o for o in usable if o[2].character.character_id in holders]
                 score, end, b, i, secs, kept = min(held or usable, key=key)
                 best = (end, b, i, secs)
                 j["kept"] = kept
+                who = (b.character.character_id, st.type_id)
+                has[who] = has.get(who, 0) + 1
+            todo[st.type_id] -= 1
             v_secs = j["base"] * _multiplier(None, st, j["science"])
             if best is None:
                 capable = [b for b in bs if b.can(j["req"])]

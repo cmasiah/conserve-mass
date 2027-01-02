@@ -43,9 +43,9 @@ def test_the_menu_has_fourteen_entries_and_the_folded_pages_are_tabs(client, see
             ("/industry/materials", ' aria-current="page"' if tab == "Materials" else "", "Materials"),
             ("/industry/ships", ' aria-current="page"' if tab == "Ships" else "", "Ships"),
             ("/industry/blueprints", ' aria-current="page"' if tab == "Blueprints" else "", "Blueprints")], url
-    for url, tab in (("/system", "System"), ("/logs", "Logs"), ("/discord/notifications", "Notifications")):
+    for url, tab in (("/system", "System"), ("/logs", "Logs")):
         page = client.get(url).text
         assert [m[:2] for m in _menu(page) if m[2]] == [("/system", "System")], url
         strip = page.split('<nav class="sec-tabs" aria-label="System">')[1].split("</nav>")[0]
         assert f'aria-current="page">{tab}</a>' in strip and strip.count("aria-current") == 1, url
-        assert strip.count("<a ") == 3
+        assert strip.count("<a ") == 2

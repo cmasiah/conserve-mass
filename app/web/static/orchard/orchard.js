@@ -87,8 +87,9 @@
     $('or-none').hidden = shown > 0;
   }
   document.querySelectorAll('.or-chip').forEach(c => c.addEventListener('click', () => {
-    document.querySelectorAll('.or-chip').forEach(x => x.classList.toggle('on', x === c));
-    preset = c.dataset.preset; keep('preset', preset); filter();
+    preset = c.dataset.preset === preset ? '' : c.dataset.preset;           // the chosen one again: back to All
+    document.querySelectorAll('.or-chip').forEach(x => x.classList.toggle('on', x.dataset.preset === preset));
+    keep('preset', preset); filter();
   }));
   q.addEventListener('input', filter); avail.addEventListener('change', () => { keep('avail', avail.checked); filter(); });
   const keyOf = { name: r => r.dataset.name.toLowerCase(), cat: r => r.dataset.cat.toLowerCase() + r.dataset.name.toLowerCase(), st: r => -r.dataset.ok, stock: r => -r.dataset.stock };

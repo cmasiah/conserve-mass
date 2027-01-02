@@ -19,7 +19,8 @@
   {% if JS.people %}
   <div class="bw-chars">{% for pe in JS.people %}{% set c = cards.get(pe.id) %}{% set k = c.card if c else none %}
     {% set first = pe.jobs | map(attribute='start') | min %}{% set im = namespace(r=[]) %}{% for x in (k.implants if k else []) %}{% set im.r = im.r + [['Implant', x.name, x.pct ~ '% faster']] %}{% endfor %}
-    <button type="button" class="bw-char" data-open-dialog="bw-jobs-{{ pe.id }}" {{ tc(pe.name, [['Jobs', pe.jobs | length, ''], ['Runs', '{:,}'.format(pe.runs), ''], ['First job', 'Now' if first < 60 else (first | duration), '' if first < 60 else 'from now'], ['Last job ends', (k.busy_until | duration) if k and k.busy_until else '—', 'from now']] + im.r) }}>
+    {% set bn = namespace(r=[]) %}{% for label, n, t in (k.busy_now if k else []) %}{% set bn.r = bn.r + [[label, n ~ ' slot' ~ ('s' if n != 1 else ''), ('free in ' ~ (t | duration)) if t >= 60 else 'ready']] %}{% endfor %}
+    <button type="button" class="bw-char" data-open-dialog="bw-jobs-{{ pe.id }}" {{ tc(pe.name, [['Jobs', pe.jobs | length, ''], ['Runs', '{:,}'.format(pe.runs), ''], ['First job', 'Now' if first < 60 else (first | duration), '' if first < 60 else 'from now'], ['Last job ends', (k.busy_until | duration) if k and k.busy_until else '—', 'from now']] + bn.r + im.r) }}>
       <img class="bw-av" src="/img/characters/{{ pe.id }}/portrait?size=64" width="38" height="38" alt="">
       <span class="bw-char-n"><b>{{ pe.name }}</b><small>{{ pe.jobs | length }} job{{ 's' if pe.jobs | length != 1 }} · {{ '{:,}'.format(pe.runs) }} runs{% if not pe.home %} · <i class="hv-pill pl-trade">Trade</i>{% endif %}</small></span>
       <span class="bw-dots">{% if k %}{% for d in k.dots %}<span><em>{{ d.label }}</em>{% for kind in d.kinds %}<i class="bw-dot is-{{ kind }}"></i>{% endfor %}</span>{% endfor %}{% endif %}</span>

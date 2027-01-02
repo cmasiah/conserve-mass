@@ -249,6 +249,7 @@ table.compact td.num { text-align: right; white-space: nowrap; font-variant-nume
 .tip { position: relative; display: inline-block; outline: none; }
 .tip.slotcell { display: block; cursor: help; padding: 4px 6px; margin: -4px -6px; border-radius: 6px; }
 .tip.slotcell:hover, .tip.slotcell:focus { background: rgba(79,179,217,.08); }
+a.tip.slotcell, a.tip.slotcell:hover { color: inherit; text-decoration: none; cursor: pointer; }
 .tip-body { position: absolute; z-index: 20; top: calc(100% + 8px); left: 0; min-width: 400px;
   display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px;
   background: #1a2230; border: 1px solid #34465c; box-shadow: 0 10px 28px rgba(0,0,0,.5);
@@ -879,7 +880,6 @@ input[placeholder="Search.."]::placeholder, input[placeholder="Reply.."]::placeh
 .sec-tabs { flex-wrap: nowrap; flex: none; white-space: nowrap; }
 .ore-hud .lg-bar { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
 .ore-hud .lg-bar .lg-ctl { display: flex; align-items: center; gap: .6rem; margin-left: auto; flex-wrap: wrap; }
-.ore-hud .nt-dcnav { margin-bottom: .9rem; }
 .hud.flat.ore table td { font-size: .95rem; }
 .hud.flat.ore .sec-head .btn, .hud.flat.ore .mat-total .muted, .hud.flat.ore .sec-head .switch-tg { font-family: "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .08em; text-transform: uppercase; }
 .hud.flat.ore .sec-head .sec-sub { margin-left: .3rem; }
@@ -899,7 +899,5 @@ input[placeholder="Search.."]::placeholder, input[placeholder="Reply.."]::placeh
 .nav-ico .pn-orb2 { animation-duration: 5.4s; animation-delay: -2s; opacity: .75; }
 @keyframes pn-orbit { from { offset-distance: 0%; } to { offset-distance: 100%; } }
 @media (prefers-reduced-motion: reduce) { .nav-ico [class*="sl-"], .nav-ico [class*="bx-"], .nav-ico [class*="pn-"] { animation: none !important; } .nav-ico .sl-fl { opacity: 0; } }
-/* Notifications is a System tab: its header has System's measures, so the tabs stay put. */
-.ore-hud.hv.hv-page.dc.dc-sys { padding: 1.2rem 1.4rem 2rem; }
-.ore-hud.hv.hv-page.dc.dc-sys > .ore-head { align-items: baseline; padding: 0 0 .6rem; margin: 0 0 1rem; }
-.ore-hud.hv.hv-page.dc.dc-sys > .ore-head h1 { font-size: 1.9rem; line-height: 1.5; }
+/* A pop-up's scrolling stops at its ends, on touch too (ui.js has the wheel) */
+dialog, .dock-scroll, .hv-drawer, .dc-vars, .dc-prev, .sysac { overscroll-behavior: contain; }
