@@ -271,7 +271,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             back = c.get("home") if c.get("moved") else None
             at = next((x for x in c.get("options", []) if x["current"]), None) or {}      # what it carries where it is now
             ctx["moved"].append({
-                "type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?"), "runs": c.get("runs"), "known": bool(back),
+                "type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?"), "runs": c.get("runs"), "known": bool(back), "done": bool(c.get("done")),
                 "jobs": back["delta"] if back else None, "haul": back["haul"] if back else None,
                 "m3": at.get("haul_m3", 0), "trips": at.get("haul_trips", 0), "save": back["net"] if back else None})
         ctx["moved"].sort(key=lambda m: (-(m["save"] or 0), m["name"]))

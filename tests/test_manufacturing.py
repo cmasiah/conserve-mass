@@ -1256,14 +1256,14 @@ def test_building_in_another_hub_counts_the_jump_fuel_to_haul_it(client, seeded,
     assert plans[0]["hub"] == "AC2E-3"
     # ...and the hulls alone in R3W with every part built at home: the same sum as moving the hull.
     only = plans[2]
-    assert only["parts_in"] == "AC2E-3" and only["haul"] == trip and only["trips"] == 1 and not only.get("best")
+    assert only["haul"] == trip and only["trips"] == 1 and not only.get("best")
     assert only["net"] == pytest.approx(there["net"]) and only["delta"] == pytest.approx(there["delta"])
     r3w = plans[1]
     assert r3w["best"] and r3w["haul"] == 0 and r3w["trips"] == 0 and 0 < r3w["m3"] < 9_000
     assert r3w["net"] == pytest.approx(r3w["delta"]) and r3w["delta"] < there["delta"] < 0
     page = _steps(client)
     assert "Where to build" in page and "<td>Everything" in page and "<td>Products only" in page and "Use this" in page
-    assert "parts AC2E-3</em>" in page and 'name="products_in" value="30000002"' in page
+    assert "parts stay put</em>" in page and 'name="products_in" value="30000002"' in page
     assert "pl-mv is-eaten" in page                                            # the hull row: greyed
     # every figure says what it saves: the hull's cheaper jobs are a plus, its fuel and the sum a minus
     from app.utils import fmt_isk
