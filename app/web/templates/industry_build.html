@@ -49,10 +49,23 @@
 {% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
 
 {% include "partials/build/switcher.html" %}
-{% include "partials/build/plan_verdict.html" %}
-{% from "partials/build/sell_card.html" import sell_tip, sell_badges with context %}
-
-{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}, waves=waves, sell_tip=sell_tip(), sell_badges=sell_badges()) }}
+{% import "partials/build/step_cards.html" as sc_ with context %}
+{% set sci_s = sc_.sci() | float %}{% set timed = slots is defined and slots and slots.total_seconds %}
+{#- The gauge along each card's foot: what is done against what is left; on Build, a block a wave. -#}
+{% set made_all = res.before.steps | map(attribute='type_id') | unique | list | length %}{% set bp_all = res.coverage | length %}
+{% set own = res.material_cost_before - res.material_cost %}
+{% set cards = {
+  'plan': {'gauge': [[made_all - made_n, 'g-own'], [made_n, 'g-none']] if made_all else [], 'rows': [['To make', made_n ~ ' items', '']] if made_n else []},
+  'blueprints': {'gauge': [[bp_all - gate.bps | length, 'g-own'], [gate.bps | length, 'g-left']] if bp_all else [], 'rows': [['Copies first', sci_s | duration, 'warn']] if sci_s else []},
+  'buy': {'main': (res.material_cost | isk) if gate.buy_n else '', 'tip': sc_.buy_tip(), 'gauge': [[own, 'g-own'], [res.material_cost, 'g-left']] if res.material_cost_before > 0 else [],
+          'rows': ([['To buy', gate.buy_n ~ ' item' ~ ('s' if gate.buy_n != 1 else ''), '']] if gate.buy_n else []) + ([['To pay', L.to_spend | isk, '']] if L.to_spend > 0.5 else [])},
+  'haul': {'gauge': [[1, 'g-left']] * ([moves_n, 12] | min), 'rows': [['Jump fuel', res.haul_cost | isk, '']] if res.haul_cost else []},
+  'build': {'main': ((slots.total_seconds + sci_s) | duration) if timed else '', 'tip': sc_.build_tip(sci_s), 'bars': wave_bars, 'badges': sc_.build_badges() | trim,
+            'rows': ([['Start final', ((final_start + sci_s) | duration) if final_start + sci_s >= 60 else 'now', '']] if timed and final_start is not none else [])
+                    + ([[((waves | length) ~ ' wave' ~ ('s' if waves | length != 1 else '')) if timed else 'To start', jobs_n ~ ' job' ~ ('s' if jobs_n != 1 else ''), '']] if waves else [])},
+  'sell': {'gauge': ([[L.cost, 'g-cost'], [L.profit, 'g-own']] if L.profit >= 0 else [[L.sale, 'g-cost'], [-L.profit, 'g-loss']]) if L.profit is not none else [], 'tip': sc_.sell_tip(), 'badges': sc_.sell_badges() | trim,
+           'rows': [['Sells for', L.sale | isk if L.sale else '—', ''], ['Costs', L.cost | isk, '']]}} %}
+{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}, waves=waves, cards=cards) }}
 {#- No task list on the steps: its tasks are the Buy and Haul steps' own lines, and the track says how many wait on each. -#}
 
 

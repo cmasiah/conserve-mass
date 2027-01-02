@@ -19,7 +19,7 @@ html.ftips [data-tip]:hover::after { display: none !important; content: none !im
 .ftip .ftip-rows { display: grid; grid-template-columns: auto auto; gap: 3px 12px; align-items: baseline; }
 .ftip .ftip-rows.has-notes { grid-template-columns: auto auto auto; }
 .ftip .ftip-rows span { color: #9ca3af; overflow-wrap: break-word; }
-.ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "JetBrains Mono", ui-monospace, monospace; text-align: right; }
+.ftip .ftip-rows b { color: #e6e6e6; font: 500 12px "Exo 2", sans-serif; text-align: right; }
 .ftip .ftip-rows i { color: #9ca3af; font-style: normal; font-size: 11px; text-align: right; overflow-wrap: break-word; }
 .ftip .ftip-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(148, 163, 184, .2); color: #c4c7cc; }
 /* The older in-place labels: tips.js floats them as the card instead. */
@@ -41,4 +41,4 @@ html.ftips .wb:hover .wb-tip, html.ftips .pi-ready:hover .wb-tip { display: none
 /* A hover about running jobs ends in their bar, the time left on it (tips.js, data-tip-time). */
 .ftip-bar { position: relative; height: 1.25rem; margin-top: .5rem; background: rgba(96, 165, 250, .18); }
 .ftip-bar i { display: block; height: 100%; background: #2563eb; }
-.ftip-bar b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 600 .78rem/1 "JetBrains Mono", ui-monospace, monospace; }
+.ftip-bar b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 600 .78rem/1 "Exo 2", sans-serif; }

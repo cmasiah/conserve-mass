@@ -17,7 +17,7 @@
 .ore-hud .pt-slide { border: 0; padding: .1rem 0; } .ore-hud .pt-slide label { font: 600 1rem "Rajdhani", sans-serif; color: var(--amber); }
 .ore-hud .pt-slide input { width: 100%; margin: 0; padding: 0; height: 28px; accent-color: var(--amber); background: none; border: 0; }
 .ore-hud .pt-sum { display: flex; flex-wrap: wrap; gap: .3rem 1.7rem; margin-top: .4rem; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--steel); }
-.ore-hud .pt-sum b { font: 700 .95rem "JetBrains Mono", ui-monospace, monospace; color: var(--bone); }
+.ore-hud .pt-sum b { font: 700 .95rem "Exo 2", sans-serif; color: var(--bone); }
 .ore-hud .pt-sum .neg { color: var(--red); } .ore-hud .pt-sum .pos { color: var(--green); } .ore-hud .pt-sum .warn { color: var(--amber); }
 .ore-hud .pt-two { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
 .ore-hud .pi-who { display: inline-flex; align-items: center; gap: .55rem; } .ore-hud .pi-who img { border-radius: 50%; }
@@ -25,7 +25,7 @@
 .ore-hud tr.is-pop, .ore-hud td.is-pop { cursor: pointer; }
 .ore-hud .pill-s.neg { border-color: var(--red); color: var(--red); } .ore-hud .pill-s.warn { color: var(--amber); }
 .ore-hud .pt-prog { width: 7rem; } .ore-hud .pt-facts { display: flex; flex-wrap: wrap; gap: .2rem 1.1rem; font-size: .9rem; color: var(--steel); }
-.ore-hud .pt-facts b { font-family: "JetBrains Mono", ui-monospace, monospace; color: var(--bone); } .ore-hud .pt-facts .pos { color: var(--green); } .ore-hud .pt-facts .neg { color: var(--red); } .ore-hud .pt-facts .warn { color: var(--amber); }
+.ore-hud .pt-facts b { font-family: "Exo 2", sans-serif; color: var(--bone); } .ore-hud .pt-facts .pos { color: var(--green); } .ore-hud .pt-facts .neg { color: var(--red); } .ore-hud .pt-facts .warn { color: var(--amber); }
 .ore-hud .pt-run-t td { padding-top: .3rem; padding-bottom: .3rem; vertical-align: middle; white-space: nowrap; } .ore-hud .pt-run-t tr:not(.is-first) td { border-top: 0; }
 .ore-hud .pt-run-t tr.is-first td { border-top: 1px solid var(--line); } .ore-hud .pt-run-t td { border-bottom: 0; }
 .ore-hud .pt-run-t tr.is-done td { opacity: .4; } .ore-hud .pt-tick { width: 19px; height: 19px; accent-color: var(--amber); cursor: pointer; }
@@ -54,7 +54,7 @@
 /* Find planets */
 .ore-hud .pf-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: 0; } .ore-hud .pf-bar label { display: inline-flex; align-items: center; gap: .45rem; margin: 0; } .ore-hud .pf-bar select { width: auto; max-width: 13rem; margin: 0; }
 .ore-hud .pf-slots { margin-bottom: 1rem; } .ore-hud .pf-slots > summary { font: 700 1.15rem "Rajdhani", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--amber); cursor: pointer; }
-.ore-hud .pf-d { white-space: nowrap; color: var(--steel); margin-right: .9rem; } .ore-hud .pf-d b { font-family: "JetBrains Mono", ui-monospace, monospace; color: var(--bone); }
+.ore-hud .pf-d { white-space: nowrap; color: var(--steel); margin-right: .9rem; } .ore-hud .pf-d b { font-family: "Exo 2", sans-serif; color: var(--bone); }
 .ore-hud .pf-link { display: flex; gap: .6rem; align-items: center; margin: .8rem 0 0; } .ore-hud .pf-link input[type="url"] { flex: 1; min-width: 16rem; margin: 0; } .ore-hud .pf-link button { white-space: nowrap; }
 .ore-hud .pf-plan tr:not(.is-first) td { border-top: 0; } .ore-hud .pf-plan td { padding-top: .35rem; padding-bottom: .35rem; border-bottom: 0; vertical-align: middle; } .ore-hud .pf-plan tr.is-first td { border-top: 1px solid var(--line); }
 
@@ -63,13 +63,13 @@
 .ore-hud .pm-two { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; height: max(30rem, calc(100vh - 21rem)); }
 .ore-hud .pm-box { position: relative; overflow: hidden; background: var(--canvas); cursor: grab; touch-action: none; user-select: none; } .ore-hud .pm-box:active { cursor: grabbing; }
 .ore-hud .pm-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ore-hud .pm-tip { position: absolute; z-index: 5; pointer-events: none; padding: .3rem .55rem; background: var(--panel); border: 1px solid var(--line); font: .78rem/1.5 "JetBrains Mono", ui-monospace, monospace; white-space: pre; } .ore-hud .pm-tip[hidden] { display: none; }
+.ore-hud .pm-tip { position: absolute; z-index: 5; pointer-events: none; padding: .3rem .55rem; background: var(--panel); border: 1px solid var(--line); font: .78rem/1.5 "Exo 2", sans-serif; white-space: pre; } .ore-hud .pm-tip[hidden] { display: none; }
 .ore-hud .pm-gates { fill: none; stroke: #2b2f37; stroke-width: 1.2; } .ore-hud .pm-dot { fill: #6b7280; } .ore-hud .pm-hit { fill: transparent; } .ore-hud .pm-node { cursor: pointer; }
 .ore-hud .pm-free { fill: #38bdf8; stroke: #38bdf8; stroke-opacity: .55; stroke-width: 1; } .ore-hud i.pm-k { background: rgba(56, 189, 248, .5); border-radius: 50%; height: 12px; width: 12px; vertical-align: -1px; }
 .ore-hud .pm-back { fill: #14171d; } .ore-hud .pm-cut { stroke: #0b0d11; stroke-width: 1.5; }
 .ore-hud .pm-svg .is-e { fill: var(--green); } .ore-hud .pm-svg .is-s { fill: #3b82f6; } .ore-hud .pm-svg .is-f { fill: #a78bfa; } .ore-hud .pm-svg .is-x { fill: var(--red); } .ore-hud .pm-svg .pm-fill { fill-opacity: .6; }
 .ore-hud .pm-hub { fill: var(--amber); stroke: #0b0d11; stroke-width: 1.5; } .ore-hud .pm-ring { fill: none; stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
-.ore-hud .pm-svg text { font: 10px "JetBrains Mono", ui-monospace, monospace; fill: #7d8490; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; pointer-events: none; }
+.ore-hud .pm-svg text { font: 10px "Exo 2", sans-serif; fill: #7d8490; text-anchor: middle; paint-order: stroke; stroke: var(--canvas); stroke-width: 3; pointer-events: none; }
 .ore-hud .pm-svg .pm-name.is-mine { fill: var(--bone); font-size: 11.5px; font-weight: 700; } .ore-hud .pm-svg .pm-sub.neg { fill: var(--red); } .ore-hud .pm-svg .pm-sub.warn { fill: var(--amber); }
 .ore-hud .pm-svg .pm-name.is-off, .ore-hud .pm-svg.no-own .pm-own, .ore-hud .pm-svg.no-free .pm-free, .ore-hud .pm-svg.no-gates .pm-gates, .ore-hud .pm-svg.no-names .pm-name { display: none; }
 .ore-hud .pm-side { overflow-y: auto; padding: .8rem; border-left: 1px solid var(--line); } .ore-hud .pm-h { display: flex; align-items: baseline; gap: .6rem; } .ore-hud .pm-h h2 { margin: 0; }

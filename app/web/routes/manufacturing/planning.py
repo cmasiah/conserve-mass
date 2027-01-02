@@ -305,8 +305,7 @@ def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
              db: Session = Depends(get_db, scope="function")):
     """Where this build's jobs run. all_here: every item is built in the build system again
     (the moves to other hubs are undone), for "build it all in this hub". products_in (a
-    system id): every product on the build list is built there, every part in the build
-    system."""
+    system id): every product on the build list is built there; the parts stay as they are."""
     require_csrf(request, csrf)
     row = mfg.draft(db)
     data = mfg.project_data(row)
@@ -316,7 +315,8 @@ def set_hubs(request: Request, csrf: str = Form(""), build_hub: str = Form(""),
             data["build_in"] = {}
     there = _int(products_in)
     if there and there in {h.system_id for h in mfg.hub_systems(db)}:
-        data["build_in"] = {str(r["type_id"]): there for r in data["rows"]}
+        usual = next((h.system_id for h in mfg.hub_systems(db) if h.name == (data.get("build_hub") or mfg.settings(db)["build_hub"])), None)
+        data["build_in"] = {**(data.get("build_in") or {}), **{str(r["type_id"]): 0 if there == usual else there for r in data["rows"]}}
     if reaction_hub:
         data["reaction_hub"] = reaction_hub
     mfg.save_project_data(row, data)

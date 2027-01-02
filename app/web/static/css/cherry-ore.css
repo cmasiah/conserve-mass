@@ -19,7 +19,7 @@
 .ore-hud .ch-cat > summary::-webkit-details-marker { display: none; }
 .ore-hud .ch-cat > summary::before { content: "▸"; color: var(--steel); }
 .ore-hud .ch-cat[open] > summary::before { content: "▾"; }
-.ore-hud .ch-cat .ch-total { color: var(--bone); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .95rem; }
+.ore-hud .ch-cat .ch-total { color: var(--bone); font-family: "Exo 2", sans-serif; font-size: .95rem; }
 .ore-hud .ch-cat-body { padding: .2rem .9rem .9rem; }
 
 /* Tiles: large by default, compact on request */
@@ -28,7 +28,7 @@
 /* Large: the picture is most of the card. Hulls fill the width with their render; parts only exist as 64px icons, shown at 96px. */
 .ore-hud .ch-tile img { display: block; margin: 0 auto .35rem; width: 96px; height: 96px; border-radius: 2px; }
 /* Hulls show their blueprint copy, like every other tile (the built hulls live in the shop) */
-.ore-hud .ch-tile .n { display: block; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
+.ore-hud .ch-tile .n { display: block; font-family: "Exo 2", sans-serif; font-size: 1.7rem; font-weight: 700; line-height: 1.1; color: var(--bone); }
 .ore-hud .ch-tile img { order: 0; } .ore-hud .ch-tile .nm { order: 1; } .ore-hud .ch-tile .n { order: 2; }
 /* Large: picture on top, then a two-line name block with the text pinned to its bottom, then the number */
 .ore-hud .ch-tile .nm { display: flex; align-items: flex-end; justify-content: center; width: 100%; min-height: 2.5em; margin: 0 0 .25rem; font-size: .85rem; line-height: 1.25; color: var(--steel); overflow: hidden; overflow-wrap: anywhere; }
@@ -125,7 +125,7 @@
 .ore-hud .ch-mutelist label { display: flex; align-items: center; gap: .5rem; padding: .2rem 0; }
 .ore-hud .ch-mutelist label[hidden] { display: none; }
 .ore-hud .ch-mn { flex: 1; } .ore-hud .ch-mg { color: var(--steel); font-size: .7rem; }
-.ore-hud .ch-mc { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .ch-mc { font-family: "Exo 2", sans-serif; font-size: .8rem; }
 .ore-hud .ch-mc.b1 { color: var(--ch-yellow); } .ore-hud .ch-mc.b2 { color: var(--ch-orange); } .ore-hud .ch-mc.b3 { color: var(--ch-pink); } .ore-hud .ch-mc.out { color: var(--red); }
 
 /* Low-stock flags: yellow "!" badge, orange "Warn", red out/low. Hover text only on the flag itself. */
@@ -171,7 +171,7 @@
 .ore-hud .ch-attn { display: flex; align-items: center; gap: .6rem; padding: .3rem .5rem; border: 1px solid var(--amber); border-radius: 2px; background: rgba(245, 158, 11, .08); }
 .ore-hud .ch-attn[hidden] { display: none; }
 .ore-hud .ch-attn .ch-an { flex: 1; }
-.ore-hud .ch-attn .ch-av { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
+.ore-hud .ch-attn .ch-av { font-family: "Exo 2", sans-serif; font-size: .85rem; }
 .ore-hud .ch-attn.b1 .ch-av { color: var(--ch-yellow); } .ore-hud .ch-attn.b2 .ch-av { color: var(--ch-orange); } .ore-hud .ch-attn.b3 .ch-av { color: var(--ch-pink); } .ore-hud .ch-attn.out .ch-av { color: var(--red); }
 .ore-hud .ch-attn-x { background: none; border: 1px solid transparent; border-radius: 2px; color: var(--red); font-size: 1rem; cursor: pointer; padding: 0 .2rem; }
 .ore-hud .ch-attn-x:hover, .ore-hud .ch-attn-x:focus-visible { color: #ff6b6b; border-color: var(--red); background: rgba(239, 68, 68, .14); }
@@ -241,7 +241,7 @@
 .ore-hud .dock[data-pane^="cherry"] .dock-card h4 { display: flex; align-items: center; margin: 0 0 .6rem; font: 700 .95rem "Rajdhani", sans-serif; letter-spacing: .1em; color: var(--amber); }
 .ore-hud .dock[data-pane^="cherry"] .dock-card h4 .ore-preset { margin-left: auto; }
 .ore-hud .dock[data-pane^="cherry"] input, .ore-hud .dock[data-pane^="cherry"] textarea { border-radius: 2px; }
-.ore-hud .dock[data-pane^="cherry"] input[type="number"] { font-family: "JetBrains Mono", ui-monospace, monospace; text-align: right; }
+.ore-hud .dock[data-pane^="cherry"] input[type="number"] { font-family: "Exo 2", sans-serif; text-align: right; }
 .ore-hud .dock[data-pane^="cherry"] .ch-th > span { font: 600 .85rem "Rajdhani", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
 .ore-hud .dock[data-pane^="cherry"] .ch-th .y::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .o::before, .ore-hud .dock[data-pane^="cherry"] .ch-th .r::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: .2rem; background: currentColor; border-radius: 1px; }
 /* Save sits beside ✕ (Settings and Alerts only). Quiet until something changes, then amber with a glint. */
@@ -256,7 +256,7 @@
 @media (prefers-reduced-motion: reduce) { .ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-hsave, .ore-hud .dock[data-pane^="cherry"] .dock-pane.is-dirty .dock-hsave::after { animation: none; } }
 .ore-hud .dock[data-pane^="cherry"] .ch-attn { border-radius: 2px; }
 .ore-hud .dock[data-pane^="cherry"] .ore-t td { font-size: .88rem; }
-.ore-hud .dock[data-pane^="cherry"] .ch-when { white-space: nowrap; color: var(--steel); font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8rem; }
+.ore-hud .dock[data-pane^="cherry"] .ch-when { white-space: nowrap; color: var(--steel); font-family: "Exo 2", sans-serif; font-size: .8rem; }
 .ore-hud .dock[data-pane^="cherry"] .ch-pos { color: var(--green); } .ore-hud .dock[data-pane^="cherry"] .ch-neg { color: var(--red); }
 .ore-hud .dock[data-pane^="cherry"] .dock-tab { border-radius: 0; background: var(--panel); color: var(--bone); border-color: var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; font-weight: 600; }
 .ore-hud .dock[data-pane^="cherry"] .dock-tab:hover { color: var(--amber); border-color: var(--amber); box-shadow: none; background: var(--panel); }
@@ -348,16 +348,16 @@
 .ore-hud .ch-card .ch-st.out { color: var(--red); border-color: rgba(239, 68, 68, .55); }
 .ore-hud .ch-card .ch-kv { display: grid; grid-template-columns: 1fr auto; column-gap: 18px; row-gap: 2px; align-items: baseline; }
 .ore-hud .ch-card .ch-kv > span { color: var(--steel); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ore-hud .ch-card .ch-kv > b { text-align: right; font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--bone); }
+.ore-hud .ch-card .ch-kv > b { text-align: right; font: 600 12px "Exo 2", sans-serif; color: var(--bone); }
 .ore-hud .ch-card .ch-kv > b.b1 { color: var(--ch-yellow); } .ore-hud .ch-card .ch-kv > b.b2 { color: var(--ch-orange); }
 .ore-hud .ch-card .ch-kv > b.b3 { color: var(--ch-pink); } .ore-hud .ch-card .ch-kv > b.out { color: var(--red); }
 .ore-hud .ch-card .ch-sec { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 1px;
   color: var(--steel); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
-.ore-hud .ch-card .ch-sec-n { font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--green); letter-spacing: 0; }
+.ore-hud .ch-card .ch-sec-n { font: 600 12px "Exo 2", sans-serif; color: var(--green); letter-spacing: 0; }
 .ore-hud .ch-card .ch-dim, .ore-hud .ch-card .ch-kv > .ch-dim { color: var(--steel); font-style: italic; }
 .ore-hud .ch-card .ch-job { display: grid; grid-template-columns: 1fr auto 56px 92px; align-items: center; column-gap: 10px; }
 .ore-hud .ch-card .ch-job > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ore-hud .ch-card .ch-job > b { font: 600 12px "JetBrains Mono", ui-monospace, monospace; color: var(--green); }
+.ore-hud .ch-card .ch-job > b { font: 600 12px "Exo 2", sans-serif; color: var(--green); }
 .ore-hud .ch-card .ch-job-bar { display: block; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .ore-hud .ch-card .ch-job-bar > i { display: block; height: 100%; background: color-mix(in srgb, var(--green) calc(30% + var(--p) * 70%), var(--steel)); }
 .ore-hud .ch-card .ch-job > em { font-style: normal; color: var(--steel); text-align: right; white-space: nowrap; }
@@ -422,7 +422,7 @@
   padding: 0 .35rem; border: 1px solid var(--line); border-radius: 2px; color: var(--steel); white-space: nowrap; }
 .ore-hud .ch-h-badge.ch-st-wait { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, .1); }
 .ore-hud .ch-h-badge.ch-st-bad { color: var(--red); border-color: var(--red); background: rgba(239, 68, 68, .1); }
-.ore-hud .ch-h-n { flex: none; min-width: 2.4rem; font: 700 1.05rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-n { flex: none; min-width: 2.4rem; font: 700 1.05rem "Exo 2", sans-serif; }
 .ore-hud .ch-h-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
 .ore-hud .ch-h-k { color: var(--steel); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
 .ore-hud .ch-h-by, .ore-hud .ch-h-ord, .ore-hud .ch-h-st { color: var(--steel); font-size: .76rem; }
@@ -431,8 +431,8 @@
 .ore-hud .ch-h-ln { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; font-size: .84rem; }
 .ore-hud .ch-h-ln img { border-radius: 2px; }
 .ore-hud .ch-h-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ore-hud .ch-h-ln b { font: 600 .82rem "JetBrains Mono", ui-monospace, monospace; }
-.ore-hud .ch-h-ln .ch-h-st { min-width: 4.2rem; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .ch-h-ln b { font: 600 .82rem "Exo 2", sans-serif; }
+.ore-hud .ch-h-ln .ch-h-st { min-width: 4.2rem; text-align: right; font-family: "Exo 2", sans-serif; }
 
 .ore-hud .ch-h-ord.ch-h-by { color: var(--steel); }
 

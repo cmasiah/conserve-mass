@@ -27,7 +27,7 @@
   font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
 .ore-hud .dc-count.over { color: var(--red); }
 .ore-hud #dc-body { width: 100%; box-sizing: border-box; min-height: 26rem; resize: vertical; padding: .7rem; background: #0c0e11;
-  color: var(--bone); border: 1px solid var(--line); border-radius: 2px; font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; tab-size: 2; }
+  color: var(--bone); border: 1px solid var(--line); border-radius: 2px; font: 13px/1.5 "Exo 2", sans-serif; tab-size: 2; }
 .ore-hud #dc-body:focus { outline: none; border-color: var(--amber); }
 .ore-hud .dc-problems { margin: .4rem 0 0; padding: 0; list-style: none; color: var(--red); font-size: .82rem; }
 .ore-hud .dc-problems li::before { content: "⚠ "; }
@@ -69,7 +69,7 @@
 .ore-hud .dc-head .ore-f-wide { min-width: 16rem; }
 .ore-hud .dc-vars h3 { margin: .8rem 0 .3rem; color: var(--steel); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .dc-how { padding: .55rem .7rem; border: 1px solid var(--line); border-left: 3px solid var(--amber); font-size: .84rem; line-height: 1.45; }
-.ore-hud .dc-how code, .ore-hud .dc-var { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .dc-how code, .ore-hud .dc-var { font-family: "Exo 2", sans-serif; }
 .ore-hud .dc-find { width: 100%; box-sizing: border-box; margin: .6rem 0 0; padding: .35rem .5rem; background: #0c0e11; color: var(--bone);
   border: 1px solid var(--line); border-radius: 2px; }
 .ore-hud .dc-varlist { margin: 0; padding: 0; list-style: none; }
@@ -246,7 +246,7 @@ html.dc-prev-instant main { transition: none; }
 /* Delivery DMs: header, field switches, sign-off; the preview's fields three to a row */
 .ore-hud #dc-body.dc-body-xs, .ore-hud #dc-signoff { min-height: 0; height: auto; }
 .ore-hud #dc-signoff, .ore-hud #dc-quips { width: 100%; box-sizing: border-box; resize: vertical; padding: .7rem; background: #0c0e11; color: var(--bone);
-  border: 1px solid var(--line); border-radius: 2px; font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; }
+  border: 1px solid var(--line); border-radius: 2px; font: 13px/1.5 "Exo 2", sans-serif; }
 .ore-hud #dc-signoff:focus, .ore-hud #dc-quips:focus { outline: none; border-color: var(--amber); }
 .ore-hud .dc-rows { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: .6rem 0 .8rem; padding: .5rem .6rem; border: 1px solid var(--line); }
 .ore-hud .dc-row-fixed { color: var(--bone); font-size: .82rem; }
@@ -320,7 +320,7 @@ html.dc-prev-instant main { transition: none; }
 .ore-hud .hub-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: .7rem; }
 .ore-hud .hub-kpi { padding: .4rem .55rem; border: 1px solid var(--line); border-radius: 2px; background: var(--canvas); }
 .ore-hud .hub-kpi i { display: block; font-style: normal; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
-.ore-hud .hub-kpi b { font: 500 1.05rem "JetBrains Mono", ui-monospace, monospace; color: var(--bone); white-space: nowrap; }
+.ore-hud .hub-kpi b { font: 500 1.05rem "Exo 2", sans-serif; color: var(--bone); white-space: nowrap; }
 .ore-hud .hub-ids { display: flex; flex-wrap: wrap; gap: .35rem; }
 .ore-hud .hub-id { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .2rem .15rem .35rem; border: 1px solid var(--line); border-radius: 2px; font-size: .85rem; color: var(--bone); background: var(--canvas); }
 .ore-hud .hub-id img { border-radius: 2px; }
@@ -377,4 +377,4 @@ html.dc-prev-instant main { transition: none; }
 .ore-hud .hub-dm.on { filter: none; opacity: 1; }
 .ore-hud .hub-inline { display: inline; margin-left: .25rem; }
 .ore-hud .hub-dmt td, .ore-hud .hub-dmt th { padding: .3rem .45rem; font-size: .84rem; vertical-align: middle; }
-.ore-hud .dc-fields-in { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .85rem; }
+.ore-hud .dc-fields-in { font-family: "Exo 2", sans-serif; font-size: .85rem; }

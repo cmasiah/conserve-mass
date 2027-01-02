@@ -9,10 +9,10 @@
 .ore-hud .bw-step:hover { border-color: var(--amber); }
 .ore-hud .bw-step > b {
   grid-row: 1 / 3; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border: 1px solid var(--line);
-  border-radius: 50%; font-family: "JetBrains Mono", monospace; font-size: .8rem; color: var(--steel);
+  border-radius: 50%; font-family: "Exo 2", sans-serif; font-size: .8rem; color: var(--steel);
 }
 .ore-hud .bw-step-n { min-width: 0; font-weight: 600; font-size: .92rem; letter-spacing: .04em; text-transform: uppercase; }
-.ore-hud .bw-step-s { font-style: normal; font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ore-hud .bw-step-s { font-style: normal; font-family: "Exo 2", sans-serif; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .bw-step.is-here { border-bottom-color: var(--amber); background: #15171c; color: var(--bone); }
 .ore-hud .bw-step.is-here > b { background: var(--amber); border-color: var(--amber); color: #0b0c0f; }
 .ore-hud .bw-step.is-next .bw-step-s, .ore-hud .bw-step.is-todo .bw-step-s { color: var(--amber); }      /* every step with something waiting is lit */
@@ -38,9 +38,6 @@
 .ore-hud .bw-nav .bw-next-s { padding-left: .7rem; border-left: 1px solid rgba(245, 158, 11, .4); font-weight: 600; color: var(--bone); opacity: .85; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .bw-nav .bw-go, .ore-hud .bw-nav .bw-go::before, .ore-hud .bw-nav .bw-go::after { transition: none; } }
 .ore-hud .bw-empty { display: grid; gap: .7rem; }
-@media (max-width: 1100px) {
-  .ore-hud .bw-track, .ore-hud .bw-track:has(.bw-pay) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 
 /* Projects and bulk add; the extra % presets; small switches in a step's head. */
 .ore-hud .bw-projects { margin-bottom: .9rem; }
@@ -62,7 +59,7 @@
 .ore-hud .bw-pj-row .pl-inline { margin-left: .35rem; }
 .ore-hud .bw-pj-saved tr.is-now td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
 .ore-hud .bw-pj-paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
-.ore-hud .bw-paste { width: 100%; min-height: 4.2rem; resize: vertical; font-family: "JetBrains Mono", monospace; font-size: .8rem; }
+.ore-hud .bw-paste { width: 100%; min-height: 4.2rem; resize: vertical; font-family: "Exo 2", sans-serif; font-size: .8rem; }
 @media (max-width: 900px) { .ore-hud .bw-pj-paste { grid-template-columns: 1fr; } .ore-hud .bw-pj-h { width: auto; max-width: 14rem; } }
 
 /* Copies and invention to run first: its own block on the Blueprints step. */
@@ -99,7 +96,7 @@
 .ore-hud .bw-have.is-plain > summary:hover .bw-have-bar, .ore-hud .bw-have.is-plain > summary:focus-visible .bw-have-bar { border-color: var(--amber); background: rgba(245, 158, 11, .08); box-shadow: none; }
 .ore-hud .bw-have.is-plain .bw-have-drop { border-top-color: var(--line); }
 .ore-hud .bw-have.is-plain[open]::details-content { overflow: visible; }      /* its search list hangs out of it */
-.ore-hud .bw-have-t b { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 1.05em; }
+.ore-hud .bw-have-t b { font-family: "Exo 2", sans-serif; font-size: 1.05em; }
 .ore-hud .bw-chev { width: .5rem; height: .5rem; border-right: 2px solid var(--green); border-bottom: 2px solid var(--green);
   transform: translateY(-.14rem) rotate(45deg); transition: transform .32s cubic-bezier(.2, .8, .2, 1); animation: bw-chev-nod 2.6s ease-in-out infinite; }
 .ore-hud .bw-have[open] .bw-chev { transform: translateY(.1rem) rotate(-135deg); animation: none; }
@@ -233,7 +230,7 @@
 .ore-hud .bw-chipw { display: inline-flex; align-items: stretch; }
 .ore-hud .bw-chipw > .pl-inline:not(#_) { display: flex; align-items: stretch; margin: 0; }
 .ore-hud .bw-chipw .bw-chip { position: relative; padding-bottom: .5rem; border-right: 0; border-radius: 2px 0 0 2px; overflow: hidden; }
-.ore-hud .bw-chip-t { color: var(--steel); font: 600 .72rem "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .bw-chip-t { color: var(--steel); font: 600 .72rem "Exo 2", sans-serif; }
 .ore-hud .bw-chip.is-here .bw-chip-t { color: var(--amber); }
 .ore-hud .bw-chip-p { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(148, 163, 184, .16); }
 .ore-hud .bw-chip-p i { display: block; height: 100%; min-width: 2px; background: var(--steel); }
@@ -321,10 +318,10 @@
   font: 600 .7rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .1em; text-align: center; text-transform: uppercase; font-style: normal; }
 .ore-hud .pl-kind.is-react { border-color: rgba(167, 139, 250, .6); color: #c4b5fd; }
 .ore-hud .pl-job { display: block; color: var(--steel); font-size: .92rem; white-space: nowrap; }
-.ore-hud .pl-job b { color: var(--bone); font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 600; }
+.ore-hud .pl-job b { color: var(--bone); font-family: "Exo 2", sans-serif; font-weight: 600; }
 .ore-hud .pl-wh { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Stockpiles: the header's button (amber when the build is not counting everything) and its pop-up */
-.ore-hud #bw-stockb i { margin-left: .3rem; font-style: normal; font-family: "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; }
+.ore-hud #bw-stockb i { margin-left: .3rem; font-style: normal; font-family: "Exo 2", sans-serif; letter-spacing: 0; text-transform: none; }
 .ore-hud .bw-stockb-off { border-color: var(--amber); color: var(--amber); }
 .ore-hud .bw-su { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: .9rem 1rem; margin-top: .9rem; align-items: start; }
 .ore-hud .bw-su-l { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; padding-top: .1rem; color: var(--steel); font: 600 .78rem "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; }
@@ -372,11 +369,27 @@
 
 /* A wave's colour: none of the ones that already mean something (stock, running, buy, react) */
 .ore-hud .wv-1 { --wv: #22d3ee; } .ore-hud .wv-2 { --wv: #f472b6; } .ore-hud .wv-3 { --wv: #bef264; } .ore-hud .wv-4 { --wv: #fb923c; } .ore-hud .wv-5 { --wv: #e9d5ff; } .ore-hud .wv-6 { --wv: #94a3b8; }
-/* The Sell card: the profit, and in its corner what the profit stands on */
-.ore-hud .bw-track:has(.bw-pay) { grid-template-columns: 1fr 1.12fr 1fr 1fr 1fr 1.35fr; }
-.ore-hud .bw-pay { position: relative; display: grid; min-width: 0; }
-.ore-hud .bw-pay-b { position: absolute; top: .4rem; right: .5rem; display: flex; flex-flow: column; align-items: flex-end; gap: .2rem; } .ore-hud .bw-pay-b .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
-.ore-hud .bw-pay .bw-step-s { font-size: .85rem; font-weight: 700; }
+/* The steps as full cards: the name, one figure, two lines under it, warnings in the corner */
+.ore-hud .bw-track.is-full { grid-template-columns: 1fr 1.1fr 1.15fr 1fr 1.2fr 1.35fr; }
+.ore-hud .bw-cell { position: relative; display: grid; min-width: 0; }
+.ore-hud .is-full .bw-step { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; row-gap: .1rem; padding: .55rem .75rem .6rem; }
+.ore-hud .is-full .bw-step > b { grid-row: 1; width: 1.35rem; height: 1.35rem; font-size: .72rem; }
+.ore-hud .is-full .bw-step-s { grid-column: 1 / -1; margin: .3rem 0 .2rem; font-size: 1.15rem; font-weight: 700; line-height: 1.25; color: var(--bone); }
+.ore-hud .is-full .bw-step.is-clear .bw-step-s { color: var(--green); } .ore-hud .is-full .bw-step.is-todo .bw-step-s, .ore-hud .is-full .bw-step.is-next:not(.is-clear) .bw-step-s { color: var(--amber); }
+.ore-hud .is-full .bw-step .bw-step-s.pos { color: var(--green); } .ore-hud .is-full .bw-step .bw-step-s.neg { color: var(--red); }
+.ore-hud .bw-step-r { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; font-size: .78rem; line-height: 1.45; color: var(--steel); white-space: nowrap; }
+.ore-hud .bw-step-r em { overflow: hidden; text-overflow: ellipsis; font: 400 .76rem/1.5 "Exo 2", sans-serif; color: var(--bone); } .ore-hud .bw-step-r em.warn { color: var(--amber); }
+.ore-hud .is-full .bw-step-s.is-word { margin: .45rem 0 .25rem; font-size: .9rem; font-weight: 400; } .ore-hud .is-full .bw-step.is-clear .bw-step-s.is-word { color: #4d9a80; }
+/* the gauge at the foot: done, left, and each wave as long as it takes */
+.ore-hud .is-full .bw-step { position: relative; border-bottom: 1px solid var(--line); padding-bottom: .95rem; } .ore-hud .is-full .bw-step.is-here { border-color: var(--amber); background: linear-gradient(rgba(245, 158, 11, .09), rgba(245, 158, 11, .02)); }
+.ore-hud .bw-g { position: absolute; left: .75rem; right: .75rem; bottom: .45rem; display: flex; gap: 2px; height: 4px; overflow: hidden; }
+.ore-hud .bw-g i { flex: 1 1 0; min-width: 3px; background: var(--wv, #2b2f37); } .ore-hud .bw-g .g-own { background: var(--green); } .ore-hud .bw-g .g-left { background: var(--amber); } .ore-hud .bw-g .g-cost { background: #5b6272; } .ore-hud .bw-g .g-loss { background: var(--red); }
+/* a wave: finished work, the jobs running now (filling as they run: times.js), and what is left */
+.ore-hud .bw-gw { flex: 1 1 0; display: flex; min-width: 6px; } .ore-hud .bw-gw i { min-width: 2px; } .ore-hud .bw-g .g-run { display: block; background: rgba(96, 165, 250, .28); } .ore-hud .bw-g .g-run b { display: block; height: 100%; width: 0; background: #60a5fa; transition: width .6s; }
+.ore-hud .bw-step.is-next .bw-g::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .75), transparent); animation: bw-sweep 3.2s ease-in-out infinite; }
+@keyframes bw-sweep { from { transform: translateX(-110%); } 60%, to { transform: translateX(450%); } }
+@media (prefers-reduced-motion: reduce) { .ore-hud .bw-step.is-next .bw-g::after { animation: none; display: none; } }
+.ore-hud .bw-step-b { position: absolute; top: .5rem; right: .55rem; display: flex; flex-flow: column; align-items: flex-end; gap: .2rem; } .ore-hud .bw-step-b .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
 .ore-hud .pl-wave .pl-hl-h th { border-bottom-color: var(--wv); } .ore-hud .pl-wave .pl-hl-ht { color: var(--wv); } .ore-hud .pl-wave .pl-fh-t { color: var(--wv); }
 .ore-hud .pl-wave tr:not(.pl-hl-h) > td:first-child { box-shadow: inset 2px 0 0 var(--wv); padding-left: .7rem; }
 
@@ -393,3 +406,6 @@
 .ore-hud .pl-fh-t .bw-chev { width: .3rem; height: .3rem; border-color: currentColor; border-width: 0 1.5px 1.5px 0; }
 .ore-hud tbody.is-shut > tr:not(.pl-hl-h), .ore-hud tbody.is-shut .pl-fh { display: none; } .ore-hud tbody.is-shut .pl-fh-s { display: flex; }
 .ore-hud tbody.is-shut > .pl-hl-h th:not(#_) { padding: .45rem 0 .3rem; border-bottom: 0; }
+@media (max-width: 1100px) {
+  .ore-hud .bw-track, .ore-hud .bw-track.is-full { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

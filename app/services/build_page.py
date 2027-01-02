@@ -208,6 +208,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             return sl, slot_use_of(res, db), wave_rows(res, _build_order(res), sl), _job_sheet(res, sl)
         slots, ctx["slot_use"], ctx["waves"], ctx["job_sheet"] = mfg.kept_part(kept, "slots", slot_parts)
         ctx["slots"] = slots
+        ctx["wave_bars"] = wave_bars(db, res, data, rec, ctx["waves"])
         ctx["final_start"] = final_start(slots, {r["type_id"] for r in data["rows"]})
         lap("slots")
         pct = float(s.get("buy_buffer_pct", 15) or 0)
@@ -271,7 +272,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             back = c.get("home") if c.get("moved") else None
             at = next((x for x in c.get("options", []) if x["current"]), None) or {}      # what it carries where it is now
             ctx["moved"].append({
-                "type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?"), "runs": c.get("runs"), "known": bool(back),
+                "type_id": t, "name": res.names.get(t, str(t)), "hub": hub_names.get(sid, "?"), "runs": c.get("runs"), "known": bool(back), "done": bool(c.get("done")),
                 "jobs": back["delta"] if back else None, "haul": back["haul"] if back else None,
                 "m3": at.get("haul_m3", 0), "trips": at.get("haul_trips", 0), "save": back["net"] if back else None})
         ctx["moved"].sort(key=lambda m: (-(m["save"] or 0), m["name"]))
@@ -449,6 +450,45 @@ def job_times(db: Session, res: mfg.Result, data: dict, tiles: dict[str, dict], 
         if span:
             out[key] = span
     return out
+
+
+def wave_bars(db: Session, res: mfg.Result, data: dict, rec: dict, waves: list[dict]) -> list[dict]:
+    """The WHOLE build's waves, for the gauge on the Build card: each {len (its longest job),
+    done, left (shares of its work), n (the wave its open jobs are in now, for the colour), run
+    (share in running jobs), spans ([[start, end], ...] of those, so the page moves them itself)}.
+    What is in stock, delivered, or no longer needed is done."""
+    steps: dict[int, list] = {}
+    for st in res.before.steps:
+        steps.setdefault(st.type_id, []).append(st)
+    level: dict[int, int] = {}
+
+    def deep(t: int, seen: frozenset = frozenset()) -> int:
+        if t not in level:
+            level[t] = 1 + max((deep(m, seen | {t}) for st in steps[t] for m in st.materials if m in steps and m not in seen and m != t), default=0)
+        return level[t]
+    left: dict[int, int] = {}
+    for st in res.plan.steps:
+        left[st.type_id] = left.get(st.type_id, 0) + st.runs
+    tops = {int(r["type_id"]) for r in data["rows"]}
+    spare = data.get("_spare") or {}
+    spans = job_times(db, res, data, {str(t): {"id": t, "coming": n, "kind": "final" if t in tops else "made", "lent": int(spare.get(t, 0) or 0)}
+                                      for t, n in res.plan.from_jobs.items() if n > 0}, rec)
+    at = {r["type_id"]: w["n"] for w in reversed(waves or []) for r in w["rows"]}
+    out: dict[int, dict] = {}
+    for t, sts in steps.items():
+        w = out.setdefault(deep(t), {"len": 1.0, "all": 0.0, "run": 0.0, "left": 0.0, "n": 0, "spans": []})
+        runs, secs = sum(st.runs for st in sts) or 1, sts[0].recipe.time or 1
+        todo = min(runs, left.get(t, 0))
+        going = min(runs - todo, res.plan.from_jobs.get(t, 0) / (sts[0].recipe.units_per_run or 1)) if str(t) in spans else 0
+        w["len"] = max(w["len"], secs * max((r for st in sts for r in st.jobs), default=1))
+        w["all"] += runs * secs
+        w["left"] += todo * secs
+        w["run"] += going * secs
+        if todo and at.get(t):
+            w["n"] = min(w["n"] or at[t], at[t])
+        w["spans"] += spans.get(str(t), [])
+    return [{"len": w["len"], "left": w["left"] / w["all"], "run": w["run"] / w["all"], "done": max(0.0, 1 - (w["left"] + w["run"]) / w["all"]),
+             "n": w["n"] or 1, "spans": sorted(w["spans"])[:60]} for _k, w in sorted(out.items())]
 
 
 def own_reaction_runs(db: Session, rec: dict) -> dict[int, int]:

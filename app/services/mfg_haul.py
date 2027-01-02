@@ -221,44 +221,51 @@ class Flows:
     wherever it is used. Final products are not moved (a capital flies itself).
 
     steps: {made item: {material: units}}; where: {made item: system id}; volume: {type: m3
-    each, packaged}."""
+    each, packaged}; held: {type: {system id: units}} what is already there (stock, and running
+    jobs where they run): used where it lies first, and carried from there otherwise."""
 
     def __init__(self, db: Session, steps: dict[int, dict[int, float]], where: dict[int, int | None],
-                 volume: dict[int, float], home: int | None, local: set[int]):
+                 volume: dict[int, float], home: int | None, local: set[int], held: dict[int, dict[int, float]] | None = None):
         self.db, self.steps, self.where = db, steps, dict(where)
-        self.volume, self.home, self.local = volume, home, local
-        self.users: dict[int, list[tuple[int, float]]] = {}
+        self.volume, self.home, self.local, self.held = volume, home, local, held or {}
+        self.users: dict[int, list[tuple[int, float]]] = {}            # {material: [(made item, units)]}
         for t, mats in steps.items():
             for m, q in mats.items():
-                if m in steps:
-                    self.users.setdefault(m, []).append((t, q))
+                self.users.setdefault(m, []).append((t, q))
         self._costs: dict[tuple, dict | None] = {}
         self.base = self._all(self.where)
         self.now = self.total(self.base)
 
-    def _source(self, m: int, where: dict) -> int | None:
-        if m in self.steps:
-            return where.get(m)
-        return self.home if m in self.local else None
-
-    def _into(self, t: int, at: int | None, where: dict):
-        """What arrives for building t at `at`: ((from, to), m3)."""
-        for m, q in self.steps[t].items():
-            src = self._source(m, where)
-            if src and at and src != at:
-                yield (src, at), q * self.volume.get(m, 0.0)
-
-    def _out_of(self, t: int, at: int | None, where: dict):
-        """What leaves when t is built at `at` and used elsewhere."""
-        for c, q in self.users.get(t, ()):
-            dst = where.get(c)
-            if dst and at and dst != at:
-                yield (at, dst), q * self.volume.get(t, 0.0)
+    def _carry(self, m: int, need: dict[int, float], where: dict):
+        """What travels so that each system has the m it needs: ((from, to), m3). What lies in
+        a system is used there first, then it goes where it lacks; the rest comes from where m
+        is made, or from home when it is bought there."""
+        need, lie, vol = dict(need), dict(self.held.get(m) or {}), self.volume.get(m, 0.0)
+        for d in need:
+            n = min(need[d], lie.get(d, 0.0))
+            if n:
+                need[d] -= n
+                lie[d] -= n
+        for s in sorted(lie, key=lambda s: -lie[s]):
+            for d in need:
+                n = min(need[d], lie[s])
+                if n > 0:
+                    need[d] -= n
+                    lie[s] -= n
+                    yield (s, d), n * vol
+        src = where.get(m) if m in self.steps else self.home if m in self.local else None
+        for d, n in need.items():
+            if n > 1e-9 and src and src != d:
+                yield (src, d), n * vol
 
     def _all(self, where: dict) -> dict[tuple[int, int], float]:
         flows: dict[tuple[int, int], float] = {}
-        for t in self.steps:
-            for k, v in self._into(t, where.get(t), where):
+        for m, users in self.users.items():
+            need: dict[int, float] = {}
+            for t, q in users:
+                if where.get(t):
+                    need[where[t]] = need.get(where[t], 0.0) + q
+            for k, v in self._carry(m, need, where):
                 flows[k] = flows.get(k, 0.0) + v
         return flows
 
@@ -293,27 +300,28 @@ class Flows:
         """Building t in `to` instead of where it is now: {isk, trips} are the change in the
         whole build's jump fuel and trips (it shares trips with everything else moved);
         m3 is what t itself would then send between systems."""
-        cur = self.where.get(t)
-        if cur == to or t not in self.steps:
-            return {"isk": 0.0, "trips": 0, "m3": sum(v for _k, v in self._touching(t, cur, self.where)), "unpriced": False}
+        if t not in self.steps:
+            return {"isk": 0.0, "trips": 0, "m3": 0.0, "unpriced": False}
         there = {**self.where, t: to}
-        flows = dict(self.base)
-        touched = set()
-        for k, v in self._touching(t, cur, self.where):
-            flows[k] = flows.get(k, 0.0) - v
-            touched.add((min(k), max(k)))
-        mine = 0.0
-        for k, v in self._touching(t, to, there):
-            flows[k] = flows.get(k, 0.0) + v
-            touched.add((min(k), max(k)))
-            mine += v
+        mine = self._own(t, to, there)
+        if self.where.get(t) == to:
+            return {"isk": 0.0, "trips": 0, "m3": mine, "unpriced": False}
+        flows = self._all(there)
+        touched = {(min(k), max(k)) for k in self.base.keys() | flows.keys() if abs(self.base.get(k, 0.0) - flows.get(k, 0.0)) > 1e-6}
         was, then = self.total(self.base, touched), self.total(flows, touched)
         return {"isk": then["isk"] - was["isk"], "trips": then["trips"] - was["trips"], "m3": mine,
                 "unpriced": was["unpriced"] or then["unpriced"]}
 
-    def _touching(self, t: int, at: int | None, where: dict):
-        yield from self._into(t, at, where)
-        yield from self._out_of(t, at, where)
+    def _own(self, t: int, at: int | None, where: dict) -> float:
+        """The m3 that arrive for building t at `at`, and what leaves of it for where it is used."""
+        if not at:
+            return 0.0
+        into = sum(v for m, q in self.steps[t].items() for _k, v in self._carry(m, {at: q}, where))
+        need: dict[int, float] = {}
+        for c, q in self.users.get(t, ()):
+            if where.get(c):
+                need[where[c]] = need.get(where[c], 0.0) + q
+        return into + sum(v for (src, _d), v in self._carry(t, need, where) if src == at)
 
     def with_moves(self, where: dict[int, int]) -> dict:
         """The whole build's fuel with these items built where `where` says (the rest as now)."""

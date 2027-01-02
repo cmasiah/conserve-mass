@@ -131,7 +131,7 @@ def test_ore_css_is_fully_scoped_and_fonts_are_shipped_locally():
     text = (root / "css" / "ore.css").read_text()
     for f in re.findall(r'url\("\.\./fonts/([^"]+)"\)', text):
         assert (root / "fonts" / f).exists()
-    assert "googleapis" not in text and "#0b0c0e" in text and "Rajdhani" in text and "JetBrains Mono" in text
+    assert "googleapis" not in text and "#0b0c0e" in text and "Rajdhani" in text and "Exo 2" in text
 
 
 def _seed_research(db):

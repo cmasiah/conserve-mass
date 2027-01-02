@@ -54,8 +54,8 @@ def test_the_build_page_shows_the_build_and_the_money_the_costing_gives(client, 
     seeded.expire_all()
     page = _steps(client)
     assert 'class="ore-hud pl plan bw"' in page and "planner-ore.css" in page and "/static/css/ore.css" in page
-    for label in ("Sells for", "Costs", "Still to buy"):
-        assert f'k-l">{label}</span>' in page
+    for label in ("Sells for", "Costs"):
+        assert f'bw-step-r"><span>{label}</span>' in page
     assert "Wave 1" in page and "Wave 3" in page
     # the same numbers the costing gives
     data = mfg.project_data(mfg.draft(seeded))
@@ -685,8 +685,8 @@ def test_the_plan_step_shows_the_verdict_and_one_tree_for_the_whole_build(client
     assert "no sale price" not in page
     assert 'class="ore-hud pl plan bw"' in page and "plan-ore.css" in page and "/static/plan.js" in page
     assert 'href="/industry/build" aria-pressed="true"' in page                 # Build is lit in the strip
-    for label in ("Sells for", "Costs", "Still to buy"):
-        assert f'k-l">{label}</span>' in page
+    for label in ("Sells for", "Costs"):
+        assert f'bw-step-r"><span>{label}</span>' in page
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data)
@@ -1108,7 +1108,7 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     for k, page in pages.items():
         assert page.count('<a class="bw-step') == 6 and 'aria-current="step"' in page, k      # the track, with where you are
         assert f'href="/industry/build/{k}" aria-current="step"' in page, k
-        assert "bw-todo" not in page and 'class="bw-pay"' in page, k                              # the verdict on every step, and no instructions
+        assert "bw-todo" not in page and 'bw-cell is-sell"' in page and "ore-kpis" not in page.split('class="bw-track')[0], k                              # the verdict on every step, and no instructions
     # Each step has its own part of the build, and only that.
     assert 'id="pn-tree"' in pages["plan"] and 'id="pn-model"' in pages["plan"] and "plan.js" in pages["plan"]
     assert 'id="pn-tree"' not in pages["buy"] and "plan.js" not in pages["buy"]
@@ -1182,7 +1182,7 @@ def test_home_says_what_needs_you_now(client, seeded, monkeypatch):
     # The build on the list: every waiting step is a row, and the track marks the first one.
     needs = page.split('id="needs"')[1].split("</section>")[0]
     assert 'href="/industry/build/blueprints">Blueprints</a>' in needs and "short ·" in needs and ">Buy</a>" in needs
-    assert 'class="bw-track"' in needs and 'class="bw-step is-next is-todo" href="/industry/build/blueprints"' in needs
+    assert 'class="bw-track' in needs and 'class="bw-step is-next is-todo" href="/industry/build/blueprints"' in needs
     assert "started</a>" not in needs
     client.post("/industry/planner/start", data={"csrf": csrf, "name": "Pair"})
     needs = client.get("/").text.split('id="needs"')[1].split("</section>")[0]
@@ -1203,7 +1203,7 @@ def test_homes_list_is_built_again_as_soon_as_something_is_saved(client, seeded,
     assert len(made) == 1                                             # nothing written in between: shown as it was
     _naglfar_x2(client, seeded, monkeypatch)                   # a build goes on the list
     page = client.get("/").text
-    assert len(made) == 2 and 'class="bw-track"' in page
+    assert len(made) == 2 and 'class="bw-track' in page
 
 
 def test_home_never_sets_off_a_price_or_order_fetch(client, seeded, monkeypatch):
@@ -1215,7 +1215,7 @@ def test_home_never_sets_off_a_price_or_order_fetch(client, seeded, monkeypatch)
     monkeypatch.setattr(routes, "_refresh_prices", lambda *a, **k: asked.append("prices"))
     monkeypatch.setattr(routes, "_fetch_once", lambda *a, **k: asked.append("depth"))
     monkeypatch.setattr(routes, "fetch_home_orders", lambda *a, **k: asked.append("orders"))
-    assert 'class="bw-track"' in client.get("/").text and asked == []
+    assert 'class="bw-track' in client.get("/").text and asked == []
     client.get("/industry/build/buy")
     assert "prices" in asked and "orders" in asked
 
@@ -1436,7 +1436,7 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
         return mfg.compute(seeded, data), data
     res, data = now()
     # The verdict says when it finishes, on every step.
-    assert "Finishes in" in Path("app/web/templates/partials/build/plan_verdict.html").read_text()   # shown once the slot plan has a length
+    assert "Start final" in Path("app/web/templates/partials/build/step_cards.html").read_text()   # shown once the slot plan has a length
     # Buy: the extra % is a click or any number; the exact list has no extra.
     buy = client.get("/industry/build/buy").text
     assert buy.count('name="buy_buffer_pct"') == 6 and "Copy exact" in buy and f"Tritanium {res.plan.buy[TRIT]}" in buy
@@ -1494,7 +1494,7 @@ def test_the_steps_carry_their_own_controls_and_the_phase_4_helpers(client, seed
     # Projects: save this build, see it on the overview, open it again.
     client.post("/industry/manufacturing/projects/save", data={"csrf": csrf, "name": "Two Naglfars"})
     over = client.get("/industry/build/plan").text
-    assert "Two Naglfars" in over and 'class="bw-track"' in over and "/projects/" in over and "1 saved" in over
+    assert "Two Naglfars" in over and 'class="bw-track' in over and "/projects/" in over and "1 saved" in over
     # A pasted fit counts its hull, modules, rigs and drones; loaded charges and empty slots are left out.
     fit = "[Naglfar, Siege]\nCapital Armor Plates\nCapital Armor Plates\n[Empty Low slot]\n\nSiege Module II, Fusion XL\nHornet II x5\n"
     assert mfg.fit_as_lines(fit) == "Naglfar 1\nCapital Armor Plates 2\nSiege Module II 1\nHornet II 5"

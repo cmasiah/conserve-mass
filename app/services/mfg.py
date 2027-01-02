@@ -1010,6 +1010,7 @@ class Result:
     haul_unpriced: int = 0             # hauls between systems that could not be priced (no jump pilot or route)
     spare_sold: list = None            # parts made on top of the need, and what they bring in: [{type_id, units, how, each, isk}]
     spare_sale: float = 0.0            # ...in all: counted in the profit
+    stock_sites: dict = None           # {structure: {type: units}} the stock this build counts, where it lies
 
     @property
     def total(self) -> float:
@@ -1727,6 +1728,7 @@ def _compute(db: Session, data: dict) -> Result:
         haul_unpriced=sum(1 for h in hauls if h.get("unpriced")),
         react_site=rsite, site_warn=site_warn, build_in=build_in, hangar_leads=leads, auto_in=auto_in,
         hauling=hauling, home_watch=home_wid, build_site=site, never=never, always=always,
+        stock_sites={**at_home, **{st: dict(d) for st, d in pool.items()}},
         site_units={st: sum(d.values()) for (_w, st), d in chosen_sites.items()},
         stock_places={w: sum(d.values()) for w, d in places.items()}, manual=manual, manual_bad=manual_bad, gas=gas, alchemy=alch, alchemy_credit=alch_credit)
 
@@ -1821,9 +1823,10 @@ SPRINT_DAYS = 30
 
 
 def hub_flows(db: Session, res: Result, data: dict) -> mfg_haul.Flows:
-    """This build's traffic between systems as it is planned now (see mfg_haul.Flows): made
-    items go from where they are built to where they are used, and materials bought where
-    you live go from the build system in Settings to where they are used."""
+    """What the jobs still to install move between systems (see mfg_haul.Flows): made items go
+    from where they are built to where they are used, materials bought where you live go from
+    the build system in Settings, and what you hold or have in a job already goes from where
+    it is. Parts that are finished need no more jobs: only their way to the next job counts."""
     s = settings(db)
     by_name = {h.name: h for h in hub_systems(db)}
     home = by_name.get(s["build_hub"])
@@ -1832,7 +1835,7 @@ def hub_flows(db: Session, res: Result, data: dict) -> mfg_haul.Flows:
     moved = res.build_in or {}
     steps: dict[int, dict[int, float]] = {}
     where: dict[int, int | None] = {}
-    for st in res.before.steps:
+    for st in res.plan.steps:
         mats = steps.setdefault(st.type_id, {})
         for m, q in st.materials.items():
             mats[m] = mats.get(m, 0) + q
@@ -1840,19 +1843,47 @@ def hub_flows(db: Session, res: Result, data: dict) -> mfg_haul.Flows:
             where[st.type_id] = r_hub.system_id if r_hub is not None else None
         else:
             where[st.type_id] = moved.get(st.type_id) or (default.system_id if default is not None else None)
-    leaves = {m for mats in steps.values() for m in mats} - set(steps)
+    used = {m for mats in steps.values() for m in mats}
+    leaves = used - set(steps)
     volume = {t: ((v.packaged_volume or v.volume or 0) if v else 0)
               for t in leaves | set(steps) for v in [res.types.get(t)]}
     return mfg_haul.Flows(db, steps, where, volume, home.system_id if home is not None else None,
-                          {m for m in leaves if bought_locally(res.price_detail, m)})
+                          {m for m in leaves if bought_locally(res.price_detail, m)}, _held_in(db, res, used, home))
+
+
+def _held_in(db: Session, res: Result, used: set[int], home) -> dict[int, dict[int, float]]:
+    """{material: {system: units}}: the stock and the running jobs this build takes them from,
+    by system. Stock whose place is not known (pasted in) counts as being home."""
+    at = home.system_id if home is not None else None
+    sites = supply.site_info(db, set(res.stock_sites or {}))
+    lie: dict[int, dict[int, float]] = {}
+    for st, d in (res.stock_sites or {}).items():
+        sid = (sites.get(st) or {}).get("system_id") or at
+        for m, n in d.items():
+            if sid and n and m in used and res.plan.from_stock.get(m):
+                lie.setdefault(m, {})[sid] = lie.get(m, {}).get(sid, 0.0) + n
+    for m, n in res.plan.from_stock.items():
+        if m in used and n and m not in lie and at:
+            lie[m] = {at: float(n)}
+    jobs = [j for m in used & set(res.plan.from_jobs) for j in res.jobs_running.get(m, ())]
+    places = supply.job_systems(db, jobs) if jobs else {}
+    for m in used & set(res.plan.from_jobs):
+        js = res.jobs_running.get(m, ())
+        runs = sum(j.runs or 0 for j in js)
+        for j in js:
+            sid = places.get(j.job_id) or at
+            if sid and runs:
+                lie.setdefault(m, {})[sid] = lie.get(m, {}).get(sid, 0.0) + res.plan.from_jobs[m] * (j.runs or 0) / runs
+    return lie
 
 
 def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | None = None) -> list[dict]:
-    """For every manufacturing step: what it would cost in each hub (job fee, plus the
-    materials if the rigs differ, plus the jump fuel to carry its inputs there and bring it
-    back to where it is used), against where it's built now. "delta" is fees and materials
-    alone; "haul" the change in the build's jump fuel (None when it can't be priced: no jump
-    pilot set up, or no route); "net" the two together, which is what picks the best hub.
+    """For every manufactured item: what the jobs STILL TO INSTALL would cost in each hub (job
+    fee, plus the materials if the rigs differ, plus the jump fuel to carry its inputs there
+    and bring it back to where it is used), against where it's built now. "delta" is fees and
+    materials alone; "haul" the change in the build's jump fuel (None when it can't be priced:
+    no jump pilot set up, or no route); "net" the two together, which is what picks the best
+    hub. An item with no job left ("done") can save nothing any more: all its figures are 0.
     Planning-only hubs (a monthly window) are included for planning, with how many runs fit
     in a 30-day job."""
     s = settings(db)
@@ -1863,11 +1894,18 @@ def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | No
     default = s["build_hub"] if not data.get("build_hub") else data["build_hub"]
     moved = res.build_in or {}
     flows = flows or hub_flows(db, res, data)
-    out = []
+    left: dict[int, list] = {}                          # an item can have two steps: on the build list, and as a part
+    for st in res.plan.steps:
+        left.setdefault(st.type_id, []).append(st)
+    out, seen = [], set()
     for st in res.before.steps:
-        if st.recipe.activity == "reaction" or not st.eiv:
+        if st.recipe.activity == "reaction" or not st.eiv or st.type_id in seen:
             continue
-        here_cost = (st.fee.total if st.fee else 0.0) + sum(q * res.price.get(m, 0) for m, q in st.materials.items())
+        seen.add(st.type_id)
+        todo = left.get(st.type_id, [])
+        mat = lambda x, ratio=1.0: sum(q * ratio * res.price.get(m, 0) for m, q in x.materials.items())
+        here_fee, here_mats = sum(x.fee.total for x in todo if x.fee), sum(mat(x) for x in todo)
+        here_cost = here_fee + here_mats
         cur_sys = moved.get(st.type_id)
         unit_time = calc.planned_time(st.recipe, 1, st.te, st.facility) or 1.0
         per_run_secs = (st.seconds / st.runs) if st.runs else 0.0
@@ -1876,27 +1914,25 @@ def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | No
             if (h.name in (s.get("super_hubs") or [])) != is_super(db, st.type_id):
                 continue                # the alliance's super hub is only for supers and titans, and they for it
             fac = facility(db, h, st.recipe.activity, st.recipe.family)
-            fee = calc.job_fee(st.eiv, fac).total
-            mod = calc.material_modifier(st.recipe.activity, st.me, fac)
-            ratio = (mod / st.modifier) if st.modifier else 1.0
-            mats = sum(q * ratio * res.price.get(m, 0) for m, q in st.materials.items())
+            fee = sum(calc.job_fee(x.eiv, fac).total for x in todo)
+            mats = sum(mat(x, calc.material_modifier(st.recipe.activity, x.me, fac) / x.modifier if x.modifier else 1.0) for x in todo)
             cost = fee + mats
             current = (cur_sys == h.system_id) if cur_sys else (h.name == default)
             secs = per_run_secs * (calc.planned_time(st.recipe, 1, st.te, fac) / unit_time)
             mv = flows.moved(st.type_id, h.system_id)
             haul = None if mv["unpriced"] else mv["isk"]
-            opts.append({"system_id": h.system_id, "name": h.name, "fee": fee, "mat_delta": mats - (here_cost - (st.fee.total if st.fee else 0.0)),
+            opts.append({"system_id": h.system_id, "name": h.name, "fee": fee, "mat_delta": mats - here_mats,
                          "cost": cost, "delta": cost - here_cost, "current": current, "default": h.name == default,
                          "haul": haul, "haul_m3": mv["m3"], "haul_trips": mv["trips"],
                          "net": cost - here_cost + (haul or 0.0),
                          "planning": h.name in plan_only, "structure": fac.name != "no structure pinned",
                          "runs_30d": int(SPRINT_DAYS * 86400 // secs) if secs else 0})
-        made = st.runs * st.recipe.units_per_run or 1
+        runs = sum(x.runs for x in todo)
         best = min((o for o in opts if not o["current"] and o["structure"] and not o["planning"]),
                    key=lambda o: o["net"], default=None)
         plan_best = min((o for o in opts if o["planning"] and o["structure"]), key=lambda o: o["delta"], default=None)
-        out.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "runs": st.runs,
-                    "made": made, "cost": here_cost, "fee": st.fee.total if st.fee else 0.0, "options": opts,
+        out.append({"type_id": st.type_id, "name": res.names.get(st.type_id, str(st.type_id)), "runs": runs, "done": not todo,
+                    "made": runs * st.recipe.units_per_run or 1, "cost": here_cost, "fee": here_fee, "options": opts,
                     "moved": cur_sys, "home": next((o for o in opts if o["default"]), None),
                     "best": best if best and best["net"] < 0 else None,
                     # cheaper on fees and materials alone, but the haul eats it (shown, never suggested)
@@ -1909,62 +1945,47 @@ def hub_compare(db: Session, res: Result, data: dict, flows: mfg_haul.Flows | No
 
 def hub_plans(db: Session, res: Result, data: dict, cmp_rows: list[dict] | None = None,
               flows: mfg_haul.Flows | None = None) -> list[dict]:
-    """The whole build, one row for the way it's planned now and one for building every
-    manufacturing job in each hub: what the jobs and materials come to, what crosses
-    between systems, the jump freighter trips and fuel for that, and the total against now.
-    Reactions stay where they run. Planning-only hubs and the alliance's super hub are left
-    out. Empty with fewer than two hubs to build in."""
+    """What is left of the build, one row for the way it's planned now, one for building all
+    of it in each hub, and one for building the products alone there while every part stays
+    where it is planned: what the jobs and materials come to, what crosses between systems,
+    the jump freighter trips and fuel for that, and the total against now. Reactions stay
+    where they run. Planning-only hubs and the alliance's super hub are left out. Empty with
+    fewer than two hubs to build in, or with no job left to install."""
     s = settings(db)
     skip = set(s.get("planning_hubs") or []) | set(s.get("super_hubs") or [])
     hubs = [h for h in hub_systems(db) if h.name not in skip]
-    if len(hubs) < 2 or res is None or not res.before.steps:
+    if len(hubs) < 2 or res is None or not res.plan.steps:
         return []
     flows = flows or hub_flows(db, res, data)
-    cmp_rows = hub_compare(db, res, data, flows) if cmp_rows is None else cmp_rows
+    cmp_rows = [c for c in (hub_compare(db, res, data, flows) if cmp_rows is None else cmp_rows) if not c["done"]]
     if not cmp_rows:
         return []
     now = flows.now
-    here = sum(c["cost"] for c in cmp_rows)
-    away = sum(1 for c in cmp_rows for o in c["options"] if o["current"] and not o["default"])
     default = data.get("build_hub") or s["build_hub"]
-    rows = [{"system_id": None, "name": "As planned", "now": True, "jobs": here, "delta": 0.0,
-             "haul": None if now["unpriced"] else now["isk"], "m3": now["m3"], "trips": now["trips"],
-             "net": 0.0, "moved": away, "hub": default}]
-    for h in hubs:
-        opt = {c["type_id"]: next((o for o in c["options"] if o["system_id"] == h.system_id), None) for c in cmp_rows}
-        if any(o is None or not o["structure"] for o in opt.values()):
-            continue                                  # something on the list can't be built there
-        jobs = sum(o["cost"] for o in opt.values())
-        f = flows.everything_in(h.system_id, set(opt))
-        priced = not (f["unpriced"] or now["unpriced"])
-        if all(o["current"] for o in opt.values()):
-            continue                                  # that is the plan as it stands
-        rows.append({"system_id": h.system_id, "name": h.name, "now": False, "jobs": jobs, "delta": jobs - here,
-                     "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"], "trips": f["trips"],
-                     "net": jobs - here + ((f["isk"] - now["isk"]) if priced else 0.0)})
-    # The products alone in another hub, every part in the build system: the parts are hauled
-    # over once made, the hulls are assembled there.
-    home = next((h for h in hubs if h.name == default), None)
+    rows = [{"system_id": None, "name": "As planned", "now": True, "jobs": sum(c["fee"] for c in cmp_rows), "delta": 0.0,
+             "haul": None if now["unpriced"] else now["isk"], "m3": now["m3"], "trips": now["trips"], "net": 0.0, "hub": default,
+             "moved": sum(1 for c in cmp_rows for o in c["options"] if o["current"] and not o["default"])}]
     finals = {int(r["type_id"]) for r in data.get("rows") or []} & {c["type_id"] for c in cmp_rows}
-    for h in hubs if home is not None and finals else []:
-        if h.system_id == home.system_id:
-            continue
-        pick = {c["type_id"]: next((o for o in c["options"]
-                                    if o["system_id"] == (h.system_id if c["type_id"] in finals else home.system_id)), None)
-                for c in cmp_rows}
-        if any(o is None or not o["structure"] for o in pick.values()) or all(o["current"] for o in pick.values()):
-            continue
-        jobs = sum(o["cost"] for o in pick.values())
-        f = flows.with_moves({t: o["system_id"] for t, o in pick.items()})
+
+    def add(h, which: set[int], **extra) -> None:
+        pick = {c["type_id"]: next((o for o in c["options"] if o["system_id"] == h.system_id), None) for c in cmp_rows if c["type_id"] in which}
+        if not pick or any(o is None or not o["structure"] for o in pick.values()) or all(o["current"] for o in pick.values()):
+            return                                    # something can't be built there, or that is the plan as it stands
+        delta = sum(o["delta"] for o in pick.values())
+        f = flows.everything_in(h.system_id, set(pick))
         priced = not (f["unpriced"] or now["unpriced"])
-        rows.append({"system_id": h.system_id, "name": h.name, "now": False, "split": True, "parts_in": home.name,
-                     "jobs": jobs, "delta": jobs - here, "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"],
-                     "trips": f["trips"], "net": jobs - here + ((f["isk"] - now["isk"]) if priced else 0.0)})
+        rows.append({"system_id": h.system_id, "name": h.name, "now": False, "delta": delta, **extra,
+                     "haul": None if f["unpriced"] else f["isk"], "m3": f["m3"], "trips": f["trips"],
+                     "net": delta + ((f["isk"] - now["isk"]) if priced else 0.0)})
+    every = {c["type_id"] for c in cmp_rows}
+    for h in hubs if every - finals else []:          # (only products left: "everything" is the products)
+        add(h, every)
+    for h in hubs:
+        add(h, finals, split=True)
     best = min((r for r in rows if not r["now"]), key=lambda r: r["net"], default=None)
     if best is not None and best["net"] < -0.5:
         best["best"] = True
     return rows if len(rows) > 1 else []
-
 
 
 def what_ifs(db: Session, data: dict) -> list[dict]:

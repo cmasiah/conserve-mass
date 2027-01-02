@@ -277,7 +277,7 @@ def test_a_job_priced_without_a_cost_index_is_flagged(client, seeded, monkeypatc
     _naglfar_x2(client, seeded, monkeypatch)
     data = lambda: mfg.project_data(mfg.draft(seeded))
     res = mfg.compute(seeded, data())
-    assert res.no_index == [] and "no cost index" not in client.get("/industry/build/plan").text
+    assert res.no_index == [] and ">no index</a>" not in client.get("/industry/build/plan").text
     hub = mfg.settings(seeded)["build_hub"]
     seeded.execute(delete(CostIndex).where(CostIndex.activity == "manufacturing"))
     seeded.commit()
@@ -287,8 +287,8 @@ def test_a_job_priced_without_a_cost_index_is_flagged(client, seeded, monkeypatc
     assert all(x["activity"] == "manufacturing" for x in res2.no_index)          # reactions still have theirs
     assert res2.job_cost < res.job_cost
     page = client.get("/industry/build/plan").text
-    assert "no cost index" in page and 'href="/industry/build/settings#hubs"' in page
-    assert '"no_idx": true' in page and "no cost index" in client.get("/industry/build/build").text
+    assert ">no index</a>" in page and 'href="/industry/build/settings#hubs"' in page
+    assert '"no_idx": true' in page and ">no index</a>" in client.get("/industry/build/build").text
 
 
 # ------------------------------------------------------------------ R1: two writers of one settings row
