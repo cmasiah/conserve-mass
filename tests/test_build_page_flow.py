@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from tests.test_manufacturing import _naglfar_x2, client, seeded  # noqa: F401
+from tests.test_manufacturing import _as_logged_in_pilot, _naglfar_x2, client, seeded  # noqa: F401
 
 APP = Path(__file__).resolve().parents[1] / "app" / "web"
 
@@ -119,7 +119,7 @@ def test_each_cards_gauge_is_drawn_from_the_builds_own_figures(client, seeded, m
     page = client.get("/industry/build/plan").text
     gauge = lambda p, k: [(c, float(n)) for c, n in re.findall(r'<i class="([\w-]+)" style="flex-grow:([\d.]+)">', p.split(f'bw-cell is-{k}"')[1].split("</div>")[0])]
     assert gauge(page, "plan") == [("g-none", 3.0)] and [c for c, _n in gauge(page, "buy")] == ["g-left"]      # nothing made, nothing owned
-    assert [c for c, _n in gauge(page, "build")] == ["wv-1", "wv-2", "wv-3"] and gauge(page, "sell") == []     # no sale price yet: no split
+    assert gauge(page, "build") == [("wv-1", 1.0), ("wv-2", 1.0), ("wv-3", 1.0)] and gauge(page, "sell") == []     # no sale price yet: no split
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
     assert [c for c, _n in gauge(client.get("/industry/build/plan").text, "sell")] == ["g-cost", "g-own"]
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "1m"})
@@ -133,3 +133,79 @@ def test_the_number_font_is_served_by_the_app_and_nothing_names_the_old_one():
         text = f.read_text()
         assert "jetbrains" not in text.lower(), f
         assert "Exo 2\", monospace" not in text, f
+
+
+def test_the_build_gauge_fills_as_jobs_run_and_finish(client, seeded, monkeypatch):  # noqa: F811
+    """A part half in the hangar: half its wave is done. The other half in a job: that half is
+    running, with the job's own times for the page to move it by."""
+    from datetime import timedelta
+
+    from pytest import approx
+
+    from app.db import utcnow
+    from app.models import Asset, AssetWatch, IndustryJob
+    from app.services import build_page, mfg
+    from tests.test_manufacturing import PART, _pin_sites
+    csrf, site = _naglfar_x2(client, seeded, monkeypatch), 1_035_000_000_031
+    _pin_sites(seeded, mfg_id=site)
+    seeded.add(AssetWatch(kind="site", target_id=site, label="Build"))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+
+    def bars():
+        seeded.expire_all()
+        data = mfg.project_data(mfg.draft(seeded))
+        res = mfg.compute(seeded, data)
+        order = [{"n": n, "rows": items} for n, items in enumerate(build_page._build_order(res), 1)]
+        need = sum(st.runs for st in res.before.steps if st.type_id == PART)
+        return [(w["done"], w["run"], w["left"], w["n"], w["spans"]) for w in build_page.wave_bars(seeded, res, data, mfg.recipes(seeded), order)], need
+    b, need = bars()
+    assert b == [(0, 0, 1, 1, []), (0, 0, 1, 2, []), (0, 0, 1, 3, [])] and need % 2 == 0
+    seeded.add(Asset(item_id=99, owner_type="character", owner_id=1, type_id=PART, quantity=need // 2, location_id=site,
+                     location_flag="Hangar", is_singleton=False, site_id=site))
+    seeded.commit()
+    b, _n = bars()
+    assert b[1][:3] == approx((.5, 0, .5)) and b[0][0] == 0              # one reaction run either way
+    now = utcnow()
+    seeded.add(IndustryJob(job_id=5, owner_type="character", owner_id=1, installer_id=1, activity_id=1, blueprint_id=1, blueprint_type_id=9002,
+                           product_type_id=PART, runs=need // 2, status="active", start_date=now - timedelta(hours=1), end_date=now + timedelta(hours=3)))
+    seeded.commit()
+    b, _n = bars()
+    assert b[1][:3] == approx((.5, .5, 0)) and b[0][:3] == approx((1, 0, 0)) and b[2][:4] == (0, 0, 1, 1)
+    (start, end), = b[1][4]
+    assert end - start == 4 * 3600
+    for step in ("sell", "plan"):                                        # on every step, the short ones too
+        page = client.get(f"/industry/build/{step}").text
+        assert 'class="g-run"' in page and "data-job-bar=" in page.split('bw-cell is-build"')[1].split("</div>")[0], step
+
+
+def test_a_started_builds_own_ship_in_a_job_fills_the_last_wave(client, seeded, monkeypatch):  # noqa: F811
+    """One of two hulls is in its job: its parts are all done, and half the last wave is running."""
+    from datetime import timedelta
+
+    from pytest import approx
+
+    from app.db import utcnow
+    from app.models import Asset, AssetWatch, IndustryJob
+    from app.services import build_page, mfg, planner
+    from tests.test_manufacturing import HULL, PART, _pin_sites
+    csrf, site, now = _naglfar_x2(client, seeded, monkeypatch), 1_035_000_000_031, utcnow()
+    _pin_sites(seeded, mfg_id=site)
+    seeded.add(AssetWatch(kind="site", target_id=site, label="Build"))
+    seeded.commit()
+    client.post("/industry/manufacturing/stock", data={"csrf": csrf, "stock_mode": "watched", "use_jobs": "1"})
+    client.post("/industry/planner/start", data={"csrf": csrf, "name": "Two hulls"})
+    seeded.add(Asset(item_id=99, owner_type="character", owner_id=1, type_id=PART, quantity=10, location_id=site,
+                     location_flag="Hangar", is_singleton=False, site_id=site))
+    seeded.add(IndustryJob(job_id=6, owner_type="character", owner_id=1, installer_id=1, activity_id=1, blueprint_id=6, blueprint_type_id=9002,
+                           product_type_id=HULL, runs=1, status="active", start_date=now + timedelta(minutes=1), end_date=now + timedelta(hours=6)))
+    seeded.commit()
+    planner.observe(seeded)
+    seeded.commit()
+    seeded.expire_all()
+    data = mfg.project_data(mfg.draft(seeded))
+    data.update(planner.holds(seeded, data))
+    res = mfg.compute(seeded, data)
+    b = build_page.wave_bars(seeded, res, data, mfg.recipes(seeded), [{"n": n, "rows": r} for n, r in enumerate(build_page._build_order(res), 1)])
+    assert [(w["done"], w["run"], w["left"]) for w in b] == [approx((1, 0, 0)), approx((1, 0, 0)), approx((0, .5, .5))]
+    assert len(b[2]["spans"]) == 1 and not b[0]["spans"]

@@ -384,6 +384,8 @@
 .ore-hud .is-full .bw-step { position: relative; border-bottom: 1px solid var(--line); padding-bottom: .95rem; } .ore-hud .is-full .bw-step.is-here { border-color: var(--amber); background: linear-gradient(rgba(245, 158, 11, .09), rgba(245, 158, 11, .02)); }
 .ore-hud .bw-g { position: absolute; left: .75rem; right: .75rem; bottom: .45rem; display: flex; gap: 2px; height: 4px; overflow: hidden; }
 .ore-hud .bw-g i { flex: 1 1 0; min-width: 3px; background: var(--wv, #2b2f37); } .ore-hud .bw-g .g-own { background: var(--green); } .ore-hud .bw-g .g-left { background: var(--amber); } .ore-hud .bw-g .g-cost { background: #5b6272; } .ore-hud .bw-g .g-loss { background: var(--red); }
+/* a wave: finished work, the jobs running now (filling as they run: times.js), and what is left */
+.ore-hud .bw-gw { flex: 1 1 0; display: flex; min-width: 6px; } .ore-hud .bw-gw i { min-width: 2px; } .ore-hud .bw-g .g-run { display: block; background: rgba(96, 165, 250, .28); } .ore-hud .bw-g .g-run b { display: block; height: 100%; width: 0; background: #60a5fa; transition: width .6s; }
 .ore-hud .bw-step.is-next .bw-g::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .75), transparent); animation: bw-sweep 3.2s ease-in-out infinite; }
 @keyframes bw-sweep { from { transform: translateX(-110%); } 60%, to { transform: translateX(450%); } }
 @media (prefers-reduced-motion: reduce) { .ore-hud .bw-step.is-next .bw-g::after { animation: none; display: none; } }
