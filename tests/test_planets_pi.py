@@ -410,7 +410,7 @@ def test_only_the_planets_opened_in_game_are_read_again(db, monkeypatch):
         return None
     monkeypatch.setattr(market, "_tokens_with", lambda db, scope: [db.get(EsiToken, 11)])
     for mod, name, fn in ((esi, "access_token", token), (esi, "get_cached_paged", listing), (esi, "get", get),
-                          (pi, "resolve_schematics", nothing), (prices, "ensure", nothing)):
+                          (pi, "resolve_schematics", nothing), (prices, "ensure", nothing), (market, "resolve_names", nothing)):
         monkeypatch.setattr(mod, name, fn)
     asyncio.run(market.sync_planets())
     assert sorted(read) == [1, 2]
