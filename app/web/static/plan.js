@@ -69,7 +69,7 @@
     const t = T[key], [cls, text] = state(t, qty === t.qty);
     const [stock, jobs] = t.bar, rows = t.card;
     const el = document.createElement('div');
-    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${t.below ? ' has-below b-' + (t.below.react ? 'react' : t.below.build ? 'build' : 'run') : ''}${st.open.has(path) ? ' is-open' : ''}`;
+    el.className = `pn-tile k-${t.kind} s-${cls}${t.act === 'reaction' && t.kind === 'made' ? ' a-react' : ''}${isSet(t) ? ' is-set' : ''}${t.at ? ' has-at' : ''}${t.wave ? ' wv-' + ((t.wave - 1) % 6 + 1) : ''}${t.below ? ' has-below b-' + (t.below.react ? 'react' : t.below.build ? 'build' : 'run') : ''}${st.open.has(path) ? ' is-open' : ''}`;
     el.dataset.key = key; el.dataset.path = path; el.tabIndex = 0;
     el.setAttribute('role', 'button'); el.setAttribute('aria-expanded', st.open.has(path) ? 'true' : 'false');
     el.dataset.tipHead = t.name; el.dataset.tipRows = JSON.stringify(rows);
@@ -79,7 +79,7 @@
       ${t.below ? `<i class="pn-b">▾${t.below.react + t.below.build + t.below.run}</i>` : ''}
       <span class="pn-n">${esc(t.name)}</span>
       ${t.at ? `<i class="pn-at${t.moved ? ' is-set' : ''}">${esc(t.at)}</i>` : ''}
-      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span></span>
+      <span class="pn-l num"><b>${amt(qty)}</b><span class="pn-s"${run && text === 'Building' ? ` data-job-left="${Math.max(...t.run.map(j => j[1]))}" data-job-note=" left"` : ''}>${esc(text)}</span>${t.wave ? `<i class="pn-w">W${t.wave}</i>` : ''}</span>
       ${t.kind === 'final' ? '' : `<span class="pn-m${run && jobs ? ' is-run' : ''}"><i class="m-stock" style="width:${stock}%"></i><i class="m-jobs${t.part ? ' is-part' : ''}${run ? ' is-run' : ''}" style="width:${jobs}%">${run ? `<b data-job-bar="${run}"></b><s></s>` : ''}</i></span>`}
       <button type="button" class="pn-dots" aria-label="Change ${esc(t.name)}">⋯</button>`;
     if (run && window.cmassTimes) window.cmassTimes.apply(el);          // at once, also on a tile drawn later by opening its parent
@@ -115,8 +115,13 @@
   // is can only be told once everything around it is on the page (a column narrows when the
   // next one is added beside it), so open panels wait in a queue until the tree is laid out.
   const waiting = [];
+  // Every part keeps its place. Once fewer than half of a row are left to make or buy, those
+  // are lit, so the last ones don't sink among the finished; a build just started is not.
+  const left = key => !['stock', 'jobs'].includes(T[key].state);
   function row(host, items, base, f, animate) {
     host.classList.add('pn-row');
+    const n = items.filter(([key]) => left(key)).length;
+    host.classList.toggle('is-few', n > 0 && n * 2 < items.length);
     const els = items.map(([key, qty]) => host.appendChild(tile(key, base + '/' + key, qty)));
     requestAnimationFrame(() => els.forEach(fitName));
     for (const el of els) if (st.open.has(el.dataset.path)) waiting.push([host, el, f, animate === el.dataset.path]);

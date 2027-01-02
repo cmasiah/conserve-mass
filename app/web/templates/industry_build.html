@@ -44,27 +44,15 @@
   'buy': (gate.buy_n ~ ' to buy') if gate.buy_n else 'Stocked',
   'haul': (moves_n ~ ' to move') if moves_n else 'Nothing',
   'build': (waves | length) ~ ' wave' ~ ('s' if waves | length != 1 else ''),
-  'sell': (L.profit | isk) if L.profit is not none else ('Price missing' if L.unpriced_mats and not L.unpriced else 'Set a price')} %}
-{% set todo = {'plan': 0, 'blueprints': gate.bps | length, 'buy': gate.buy_n, 'haul': moves_n, 'build': 1, 'sell': 0} %}
+  'sell': ((L.profit | isk) ~ (' · %.1f%%' | format(L.margin) if L.margin is not none else '')) if L.profit is not none else ('Price missing' if L.unpriced_mats and not L.unpriced else 'Set a price')} %}
+{% set todo = {'plan': 0, 'blueprints': gate.bps | length, 'buy': gate.buy_n, 'haul': moves_n, 'build': 1, 'sell': 1 if L.profit is none else 0} %}
 {% set ns = namespace(next='') %}{% for k, _n in steps if not ns.next and todo[k] %}{% set ns.next = k %}{% endfor %}
 
 {% include "partials/build/switcher.html" %}
 {% include "partials/build/plan_verdict.html" %}
+{% from "partials/build/sell_card.html" import sell_tip, sell_badges with context %}
 
-{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}) }}
-{#- What to do on this step, in order: a few words each, and only what applies to this build. -#}
-{% set has_fountain = gate.shop | selectattr('key', 'equalto', 'fountain') | list | length %}
-{% set jf_n = (gate.hauls + gate.later) | selectattr('leg') | list | length %}
-{% set TODO = {
-  'plan': ['Check the tree', 'Right-click a tile to change it', 'Pick where it is built'] + ([] if mine else ['Commit the build when you take the job']),
-  'blueprints': (['Ask the Orchard for the copies short', 'Or copy the list and get them yourself'] if gate.bps else ['Nothing to do: every blueprint is covered']),
-  'buy': ((['Open a list to see its items', 'Copy it and paste it into multibuy'] + (['The Fountain list is bought in the Keepstar, the rest in Jita'] if has_fountain else [])) if gate.buy_n else ['Nothing to buy: stock covers it']),
-  'haul': ((['Open a haul to see its load', 'Fly it in the ship on its badge, or buy instead'] + (['Trades are item exchanges between hangars'] if gate.moves else [])) if moves_n or gate.later else ['Nothing to move']),
-  'build': ([] if mine else ['Commit the build so it is tracked']) + ['Install wave 1', 'Come back when a wave ends'],
-  'sell': ['Set a price for each product', 'Check the profit', 'Release the build when sold']} %}
-<div class="bw-todo" aria-label="What to do here">
-  {% for line in TODO[step] %}<span><b>{{ loop.index }}</b>{{ line }}</span>{% endfor %}
-</div>
+{{ track(steps, status, todo, ns.next, step, {'sell': ('pos' if L.profit >= 0 else 'neg') if L.profit is not none else ''}, waves=waves, sell_tip=sell_tip(), sell_badges=sell_badges()) }}
 {#- No task list on the steps: its tasks are the Buy and Haul steps' own lines, and the track says how many wait on each. -#}
 
 

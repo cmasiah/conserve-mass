@@ -54,6 +54,12 @@ def slot_use_of(res: mfg.Result, db: Session) -> dict:
             "short": max(0, need["manufacturing"] - free["manufacturing"]) + max(0, need["reaction"] - free["reactions"])}
 
 
+def final_start(slots, finals: set[int]) -> float | None:
+    """Seconds until the first job of a final product can be installed, with every job before
+    it installed the moment a slot and its parts are there. None when no such job is left."""
+    return min((j["start"] for b in (slots.builders if slots else []) for j in b.jobs if j["type_id"] in finals), default=None)
+
+
 def wave_rows(res: mfg.Result, order: list[list[dict]], slots=None) -> list[dict]:
     """The build order as waves, each job with exactly what the game will take for it. How
     long an item and a wave take comes from the slot plan (jobs spread over everyone's
@@ -202,6 +208,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             return sl, slot_use_of(res, db), wave_rows(res, _build_order(res), sl), _job_sheet(res, sl)
         slots, ctx["slot_use"], ctx["waves"], ctx["job_sheet"] = mfg.kept_part(kept, "slots", slot_parts)
         ctx["slots"] = slots
+        ctx["final_start"] = final_start(slots, {r["type_id"] for r in data["rows"]})
         lap("slots")
         pct = float(s.get("buy_buffer_pct", 15) or 0)
 
@@ -245,7 +252,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             # The tree is drawn from one model: what every tile says ("m" on a tile).
             hub_cmp = {c["type_id"]: c for c in cmp_rows}
             view = ctx["plan_view"] = _plan_view(res, slots, _build_order(res), hub_cmp, rec, _picks(data, s))
-            model = ctx["model"] = plan_model(db, s, res, data, rec, view, hub_cmp, tree)
+            model = ctx["model"] = plan_model(db, s, res, data, rec, view, hub_cmp, tree, ctx.get("waves"))
             for t in [x for lv in tree["levels"] for x in lv] + tree["buys"]:
                 t["m"] = model["tiles"][t["key"]]
         units: dict[int, int] = {}
@@ -347,7 +354,7 @@ def builds_bar(db: Session, builds: list[dict], mine: dict | None, data: dict, a
 
 
 def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, view: dict, hub_cmp: dict,
-                tree: dict | None = None) -> dict:
+                tree: dict | None = None, waves: list[dict] | None = None) -> dict:
     """What the tree is drawn from: every item once (planner.merged_tree), with what each
     one takes of its inputs, where it stands (planner.says: words, bar and hover card), and
     the choices that can be set on it."""
@@ -408,7 +415,9 @@ def plan_model(db: Session, s: dict, res: mfg.Result, data: dict, rec: dict, vie
                      for ix in [mfg.cost_index(db, o["system_id"], act)]]}
     times = job_times(db, res, data, tiles, rec)
     below = planner.work_below(tiles)
+    wave = {r["type_id"]: w["n"] for w in reversed(waves or []) for r in w["rows"]}        # the first wave an item is in
     for key, t in tiles.items():
+        t["wave"] = wave.get(t["id"]) if t["kind"] != "buy" and t["short"] else None
         t["below"] = below.get(key)
         t["run"] = times.get(key)
         t.update(planner.says(t))

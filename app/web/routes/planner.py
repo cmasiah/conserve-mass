@@ -183,13 +183,6 @@ async def start_build(request: Request, db: Session = Depends(get_db, scope="fun
     return _back()
 
 
-def _step_for(request: Request, key: str) -> str:
-    """The step a build (or the plan) was last looked at on in this browser, else Plan."""
-    from app.web.routes.workspace import BASE as WORK, KEYS
-    step = (request.session.get("build_steps") or {}).get(key)
-    return f"{WORK}/{step if step in KEYS else 'plan'}"
-
-
 def _current(db: Session):
     """The list on screen, the committed build it shows (if any), and that list costed."""
     row, data = _draft(db)
@@ -266,7 +259,7 @@ async def switch_build(request: Request, db: Session = Depends(get_db, scope="fu
             new.update(rows=[], buy=[], overrides={})
     mfg.save_project_data(row, new)
     db.commit()
-    return RedirectResponse(_step_for(request, target["id"] if target else "plan"), status_code=303)
+    return RedirectResponse("/industry/build/plan", status_code=303)      # another build always opens on its plan
 
 
 @router.post("/began")

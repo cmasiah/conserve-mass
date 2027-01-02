@@ -166,7 +166,6 @@
 .ore-hud .pl-hl-t td { vertical-align: middle; }
 .ore-hud .pl-hl-h th { padding: 1rem 0 .35rem; background: none; border-bottom: 1px solid rgba(245, 158, 11, .35); text-align: left; }
 .ore-hud .pl-hl-t tbody:first-of-type .pl-hl-h th { padding-top: .5rem; }
-.ore-hud .pl-hl-h th > b { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-right: .6rem; border: 1px solid var(--amber); border-radius: 50%; color: var(--amber); font: 700 .85rem "Rajdhani", sans-serif; }
 .ore-hud .pl-hl-ht { margin-right: .7rem; color: var(--amber); font: 700 1.05rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
 .ore-hud tr.pl-hl { cursor: pointer; }
 .ore-hud tr.pl-hl:hover .pl-hl-p b { color: var(--amber); }
@@ -201,7 +200,7 @@
 .ore-hud .pl-w tr.is-eaten td { opacity: .7; }
 .ore-hud .pl-w tbody:first-of-type .pl-hl-h th { padding-top: .5rem; }
 .ore-hud .pl-w tr.pl-mv.is-menu td { background: rgba(245, 158, 11, .08); }
-.ore-hud .pl-w .pl-w-undo { float: right; }
+.ore-hud .pl-w .pl-w-undo { margin: 0; }
 .ore-hud .pl-w .pl-hl-a .pl-mv-m { margin-left: .35rem; }
 
 /* The build list: what you are building reads as the thing itself, in the stock green. */

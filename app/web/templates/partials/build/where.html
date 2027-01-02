@@ -6,7 +6,7 @@
 {% macro sv(v) -%}{% if v is none %}<span class="dim">not priced</span>{% elif v | abs > 0.5 %}<span class="{{ 'pos' if v > 0 else 'neg' }}">{{ ('+' if v > 0 else '−') ~ (v | abs | isk) }}</span>{% else %}<span class="dim">—</span>{% endif %}{%- endmacro %}
 {% macro carried(m3, trips) -%}{% if m3 and m3 >= 1 %}{{ m3 | m3 }}{% if trips %} <em>{{ trips }} trip{{ 's' if trips != 1 }}</em>{% endif %}{% else %}<span class="dim">—</span>{% endif %}{%- endmacro %}
 {% macro cols() %}<colgroup><col class="c-nm"><col class="c-hb"><col class="c-jb"><col class="c-ha"><col class="c-fu"><col class="c-sv"><col class="c-ac"></colgroup>{% endmacro %}
-{% macro stage(n, title, tag) %}<tr class="pl-hl-h"><th colspan="7"><b>{{ n }}</b><span class="pl-hl-ht">{{ title }}</span>{% if tag %}<span class="ore-tag">{{ tag }}</span>{% endif %}{{ caller() if caller }}</th></tr>{% endmacro %}
+{% from "partials/build/fold.html" import fold_h %}
 {% if elsewhere or moved or hub_plans %}
 {% set worth = elsewhere | selectattr('worth') | list %}
 {% set sn = namespace(n=0) %}
@@ -18,7 +18,7 @@
     <thead><tr><th>What</th><th>Build in</th><th class="num">Jobs + materials</th><th class="num">Hauled</th><th class="num">Jump fuel</th><th class="num">Saves</th><th></th></tr></thead>
     {% if hub_plans %}{% set sn.n = sn.n + 1 %}
     {% set now = hub_plans | selectattr('now') | first %}
-    <tbody id="pl-w-plans">{{ stage(sn.n, 'Whole build', '') }}
+    <tbody id="pl-w-plans" data-fold="where-plans">{{ fold_h('Whole build', '', sn.n) }}
       {% for r in hub_plans %}<tr class="{{ 'is-now' if r.now }}">
         <td>{{ 'As planned' if r.now else 'Products only' if r.split else 'Everything' }}{% if r.best %} <i class="hv-pill hv-pill-ok">Cheapest</i>{% endif %}</td>
         <td><i class="hv-pill">{{ r.hub if r.now else r.name }}</i>{% if r.now and r.moved %} <em>{{ r.moved }} elsewhere</em>{% elif r.split %} <em>parts {{ r.parts_in }}</em>{% endif %}</td>
@@ -28,7 +28,7 @@
           <input type="hidden" name="build_hub" value="{{ r.parts_in if r.split else r.name }}">{% if r.split %}<input type="hidden" name="products_in" value="{{ r.system_id }}">{% endif %}<button class="ore-chip {{ '' if r.best else 'dim' }}">Use this</button></form></td>{% endif %}</tr>{% endfor %}
     </tbody>{% endif %}
     {% if moved %}{% set sn.n = sn.n + 1 %}
-    <tbody id="pl-w-moved">{% call stage(sn.n, 'Moved by you', moved | length) %}<form method="post" action="/industry/manufacturing/build-in/reset" data-post class="pl-inline pl-w-undo"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim">Undo all {{ moved | length }}</button></form>{% endcall %}
+    <tbody id="pl-w-moved" data-fold="where-moved">{% call fold_h('Moved by you', moved | length, sn.n) %}<form method="post" action="/industry/manufacturing/build-in/reset" data-post class="pl-inline pl-w-undo"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ore-chip dim">Undo all {{ moved | length }}</button></form>{% endcall %}
       {% for m in moved %}<tr class="pl-mv{{ ' pl-w-more' if loop.index > 8 }}" data-item="{{ m.type_id }}"{{ ' hidden' if loop.index > 8 }}>
         <td>{{ ic(m.type_id) }} <span data-copy="{{ m.name }}">{{ m.name }}</span>{% if m.runs %} <em>{{ '{:,}'.format(m.runs) }} run{{ 's' if m.runs != 1 }}</em>{% endif %}</td>
         <td><i class="hv-pill hv-pill-front">{{ m.hub }}</i></td>

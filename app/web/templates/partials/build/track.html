@@ -1,9 +1,13 @@
 {#- The six steps of a build as a track: where you are, what each has waiting, which is next. -#}
-{% macro track(steps, status, todo, next, here='', tone={}, base='/industry/build') -%}
+{#- A wave's colour, the same in the waves table and on the tree's tiles. -#}
+{% macro wv(n) %}wv-{{ (n - 1) % 6 + 1 }}{% endmacro %}
+{% macro track(steps, status, todo, next, here='', tone={}, base='/industry/build', waves=[], sell_tip='', sell_badges='') -%}
 <nav class="bw-track" aria-label="Steps">
-  {% for k, label in steps %}
-  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}{{ ' is-todo' if todo.get(k) and k in ('blueprints', 'buy', 'haul') }}" href="{{ base }}/{{ k }}" {{ 'aria-current="step"' | safe if k == here }}>
-    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s{{ ' ' ~ tone[k] if tone.get(k) }}">{{ status[k] }}</i></a>
+  {% for k, label in steps %}{#- A step with nothing left to do is dimmed, never the one you are on. -#}
+  {% set idle = k != 'sell' and not todo.get(k) or (k == 'build' and not waves) %}{#- (Sell carries the profit: always read) -#}
+  {% set pay = k == 'sell' and sell_tip %}{% if pay %}<div class="bw-pay">{% endif %}
+  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}{{ ' is-idle' if idle and k != here }}{{ ' is-todo' if todo.get(k) and k in ('blueprints', 'buy', 'haul') }}" href="{{ base }}/{{ k }}" {{ 'aria-current="step"' | safe if k == here }} {{ sell_tip if pay }}>
+    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s{{ ' ' ~ tone[k] if tone.get(k) }}">{{ status[k] }}</i></a>{% if pay %}<span class="bw-pay-b">{{ sell_badges }}</span></div>{% endif %}
   {% endfor %}
 </nav>
 {%- endmacro %}

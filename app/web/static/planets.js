@@ -54,6 +54,14 @@
     if (t.checked) done[t.dataset.key] = t.dataset.stamp; else delete done[t.dataset.key];
     keep(done); count(t.closest('.pt-run'));
   });
+  // For sale or stockpile: saved without leaving the page; the lists and totals follow in place.
+  let saving = Promise.resolve();
+  document.addEventListener('submit', e => {
+    const f = e.target.closest('form[data-pi-dest]'); if (!f || !window.oreSwap) return;
+    e.preventDefault();
+    const body = new URLSearchParams(new FormData(f));
+    saving = saving.then(() => fetch(f.action, { method: 'POST', body, redirect: 'manual', headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })).then(() => window.oreSwap()).catch(() => {});
+  });
   const all = () => { timeline(); ticks(); };
   document.addEventListener('cmass:live', all);
   all();

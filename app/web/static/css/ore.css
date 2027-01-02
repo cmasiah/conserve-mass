@@ -67,6 +67,8 @@
 .ore-hud .ore-t .num { text-align: right; }
 .ore-hud .ore-t tr[data-set], .ore-hud .ore-t tr.is-link { cursor: pointer; }
 .ore-hud .ore-t tbody tr:hover { background: rgba(245, 158, 11, .06); }
+.ore-hud .ore-t tbody tr:has(> th[colspan]):hover { background: none; }
+.ore-hud .ore-t tbody tr:has(> td[colspan]:only-child):hover { background: none; }
 .ore-hud .ore-t tr.is-chosen { background: rgba(245, 158, 11, .12); box-shadow: inset 2px 0 0 var(--amber); }
 .ore-hud .ore-chip { display: inline-block; margin-left: .4rem; padding: 0 .4rem; border: 1px solid var(--amber); border-radius: 2px; color: var(--amber); font-family: "Rajdhani", sans-serif; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
 .ore-hud .ore-foot { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: .8rem 0 0; color: var(--steel); font-size: .85rem; }

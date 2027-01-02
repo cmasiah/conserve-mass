@@ -1,7 +1,6 @@
 /* Industry › Planner › Plan on the shared ORE look: the verdict, the folded build list, the
    stock line and the tree you work from. Every rule lives under .ore-hud. */
-.ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .95rem; color: var(--steel); }
-.ore-hud.plan .pn-verdict .k-v { font-size: 2.1rem; }
+.ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .8rem; color: var(--steel); }
 
 /* The build list: its products and its projects on one line, and under it the fold that changes it */
 .ore-hud .pn-list { padding: .7rem 1.1rem .6rem; }
@@ -115,6 +114,12 @@
 .ore-hud .m-jobs.is-run s { flex: 1 1 0; position: relative; height: 100%; overflow: hidden; }
 .ore-hud .m-jobs.is-run s::after { content: ""; position: absolute; inset: 0; background: var(--pulse); transform-origin: left center; transform: scaleX(0); animation: pn-fill 11s cubic-bezier(.35, 0, .25, 1) infinite; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .m-jobs.is-run s::after { animation: none; } }
+/* its wave, in that wave's colour */
+.ore-hud .pn-w { flex: none; margin-left: auto; padding: 0 .25rem; border-radius: 2px; background: var(--wv); color: #0b0d11; font: 700 .62rem/1.4 "JetBrains Mono", monospace; font-style: normal; }
+.ore-hud .pn-legend .pn-w { margin-left: .6rem; }
+/* a few left among many done: lit, in the colour of their wave (or amber, to buy) */
+.ore-hud .pn-row.is-few > .pn-tile.s-todo, .ore-hud .pn-row.is-few > .pn-tile.s-buy { --on: var(--wv, var(--amber)); border-color: var(--on); background: linear-gradient(90deg, color-mix(in srgb, var(--on) 14%, transparent), transparent 75%), var(--panel); box-shadow: inset 3px 0 0 var(--on); }
+.ore-hud .pn-row.is-few > .pn-tile.s-todo .pn-s { color: var(--bone); }
 /* set by you */
 .ore-hud .pn-tile.is-set::after { content: ""; position: absolute; top: .4rem; right: .45rem; width: .4rem; height: .4rem; border-radius: 50%; background: var(--amber); }
 .ore-hud .pn-dots { position: absolute; right: 0; bottom: 3px; width: 1.5rem; height: 1.6rem; padding: 0; border: 0 !important; border-radius: 0 !important; background: none !important;
@@ -198,6 +203,15 @@
 
 /* The verdict row holds as many cards as it is given (a fifth when the finish time is known). */
 .ore-hud .pn-kpis { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
-/* five boxes are narrow at 1280: a long warning takes a second line instead of spilling */
-.ore-hud .pn-verdict .k-m .hv-pill { white-space: normal; text-align: left; line-height: 1.25; }
-.ore-hud .pn-verdict .k-v { display: flex; flex-wrap: wrap; align-items: baseline; }   /* the margin drops under a long profit */
+/* One slim row: the label, and the figure with its badges beside it */
+.ore-hud .pn-kpis { margin-bottom: .7rem; }
+.ore-hud .pn-kpis .ore-kpi { flex-flow: row wrap; align-content: center; align-items: center; gap: .05rem .55rem; padding: .4rem .8rem; }
+.ore-hud .pn-kpis .k-l { flex: 0 0 100%; font-size: .74rem; line-height: 1.2; }
+.ore-hud.plan .pn-kpis .k-v, .ore-hud .pn-kpis .k-v { font-size: 1.3rem; line-height: 1.25; white-space: nowrap; }
+.ore-hud .pn-kpis .k-m { display: flex; flex-wrap: wrap; gap: .2rem; margin: 0; min-height: 0; } .ore-hud .pn-kpis .k-m:empty { display: none; }
+.ore-hud .pn-kpis .k-m .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
+/* what it sells for against what it costs, in one box */
+@media (min-width: 1101px) { .ore-hud .pn-kpis:has(> .pn-duo) { grid-template-columns: 1.5fr 1.15fr 1.15fr; } }
+.ore-hud .pn-kpis .pn-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.ore-hud .pn-duo > div { display: flex; flex-flow: row wrap; align-items: center; gap: .05rem .55rem; min-width: 0; } .ore-hud .pn-duo > div + div { padding-left: .9rem; border-left: 1px solid var(--line); }
+.ore-hud .pn-kpis .k-s { color: var(--steel); font: 400 .8rem "JetBrains Mono", monospace; white-space: nowrap; } .ore-hud .pn-kpis .k-s b { color: var(--bone); }

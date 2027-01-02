@@ -22,6 +22,8 @@
     return new Date(t * 1000).toLocaleDateString(undefined, n > 1 && n < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
   };
   const at = t => `${day(t)} ${clock(t)}`;
+  // "Thu, Jan 7, 3:12 PM": a date to plan by, for a hover ([data-tip-at])
+  const date = t => new Date(t * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const nums = s => String(s).split(',').map(Number);
   // "10h 52m – 14h 51m"; one of them when both read the same
   const span = (a, b, f) => { const x = f(a), y = b ? f(b) : x; return x === y ? x : `${x} – ${b && f === at && day(a) === day(b) ? clock(b) : y}`; };
@@ -46,7 +48,7 @@
     root.querySelectorAll('[data-job-at]').forEach(el => { const [a, b] = nums(el.dataset.jobAt); put(el, span(a, b, at)); });
     root.querySelectorAll('[data-job-bar]').forEach(el => { el.style.width = pct(JSON.parse(el.dataset.jobBar)).toFixed(1) + '%'; });
   }
-  window.cmassTimes = { apply, rows, pct, rest };
+  window.cmassTimes = { apply, rows, pct, rest, date };
   apply(document);
   document.addEventListener('cmass:live', () => apply(document));
   setInterval(() => apply(document), 30000);

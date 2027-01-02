@@ -40,20 +40,10 @@ def step_of(referer: str) -> str | None:
     return None
 
 
-def _on_screen(db: Session) -> str:
-    """What the steps show: a committed build (its id) or the plan."""
-    from app.services import mfg, planner
-    mine = planner.own(db, mfg.project_data(mfg.draft(db)))
-    return mine["id"] if mine else "plan"
-
-
 @router.get("")
-def first_step(request: Request, db: Session = Depends(get_db, scope="function")):
-    """Build, from the menu: back to the step you were last on for what is on screen (so a
-    build in progress carries on where you left it), else the Plan step."""
-    to = planner_routes._step_for(request, _on_screen(db))
-    db.commit()
-    return RedirectResponse(to, status_code=307)
+def first_step():
+    """Build, from the menu: always the Plan step of what is on screen."""
+    return RedirectResponse(f"{BASE}/plan", status_code=307)
 
 
 @router.get("/settings")
@@ -101,10 +91,7 @@ async def page(step: str, request: Request, db: Session = Depends(get_db, scope=
     if step not in KEYS:
         raise HTTPException(404)
     i = KEYS.index(step)
-    seen = dict(request.session.get("build_steps") or {})       # where each build was last looked at (this browser)
-    here = _on_screen(db)
-    if seen.get(here) != step:
-        request.session["build_steps"] = {**{k: v for k, v in list(seen.items())[-11:] if k != here}, here: step}
+    request.session.pop("build_steps", None)                     # (kept by versions before 0.12.28)
     extra = {"tab": "workspace", "step": step, "steps": STEPS,
              "prev_step": STEPS[i - 1] if i else None, "next_step": STEPS[i + 1] if i + 1 < len(STEPS) else None}
     extra["whatif"] = request.query_params.get("whatif") == "1"

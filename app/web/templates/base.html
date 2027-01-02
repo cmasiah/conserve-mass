@@ -314,6 +314,8 @@
 <script src="/static/times.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/tips.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/ui.js?v={{ ASSET_V }}" defer></script>
+{% set levels = pi_levels() %}{% if levels %}<script type="application/json" id="pi-levels">{{ levels | tojson }}</script>
+<script src="/static/pi-levels.js?v={{ ASSET_V }}" defer></script>{% endif %}
 <script src="/static/system-ac.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/wait.js?v={{ ASSET_V }}" defer></script>
 <script src="/static/sync.js?v={{ ASSET_V }}" defer></script>

@@ -559,8 +559,8 @@ def test_a_plan_is_not_tracked_until_it_is_committed_and_then_stays_on_screen_as
 def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_between_them(client, seeded, monkeypatch):
     """A new order comes in while a build is 70% through: "+ New" in the builds bar
     opens an empty plan, the running build keeps its own list, and the bar puts either back
-    on the steps. A plan that is set aside is not lost, and each build is found again on the
-    step it was last looked at. Build, from the menu, carries on where you were."""
+    on the steps. A plan that is set aside is not lost, and another build, like
+    Build in the menu, always opens on its plan, whatever step was looked at last."""
     from app.services import mfg, planner
     from tests.test_manufacturing import HULL, PART, _naglfar_x2
     csrf = _naglfar_x2(client, seeded, monkeypatch)
@@ -580,14 +580,14 @@ def test_a_second_build_is_planned_while_the_first_runs_and_one_click_switches_b
     bar = client.get("/industry/build/plan").text.split('id="bw-builds"')[1].split("</div>")[0]
     assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and 'name="to" value="%s"' % first["id"] in bar
 
-    # back to the running build: the plan is set aside, and the build opens on the step it was left on
+    # back to the running build: the plan is set aside, and the build opens on its plan
     r = client.post("/industry/planner/switch", data={"csrf": csrf, "to": first["id"]}, follow_redirects=False)
-    assert r.headers["location"].endswith("/industry/build/build")
+    assert r.headers["location"].endswith("/industry/build/plan")
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
     assert planner.own(seeded, data)["id"] == first["id"] and [r["type_id"] for r in data["rows"]] == [HULL]
     assert [r["type_id"] for r in planner.parked(seeded)["rows"]] == [PART]
-    assert client.get("/industry/build", follow_redirects=False).headers["location"].endswith("/industry/build/build")
+    assert client.get("/industry/build", follow_redirects=False).headers["location"].endswith("/industry/build/plan")
     bar = client.get("/industry/build/build").text.split('id="bw-builds"')[1].split("</div>")[0]
     assert "Not committed" in bar and "5 × Capital Armor Plates" in bar and "+ New</button>" not in bar
 

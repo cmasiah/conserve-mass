@@ -382,7 +382,7 @@ def test_a_planets_tax_is_learned_from_what_was_paid_there_before(db):
 
 def test_only_the_planets_opened_in_game_are_read_again(db, monkeypatch):
     import asyncio
-    from app.esi import client as esi
+    from app.esi import client as esi, resolver
     from app.models import EsiToken, SyncState
     from app.services import market, pi, prices
     _add_char(db, 11, "Planeteer", "esi-planets.manage_planets.v1")
@@ -410,7 +410,7 @@ def test_only_the_planets_opened_in_game_are_read_again(db, monkeypatch):
         return None
     monkeypatch.setattr(market, "_tokens_with", lambda db, scope: [db.get(EsiToken, 11)])
     for mod, name, fn in ((esi, "access_token", token), (esi, "get_cached_paged", listing), (esi, "get", get),
-                          (pi, "resolve_schematics", nothing), (prices, "ensure", nothing)):
+                          (pi, "resolve_schematics", nothing), (prices, "ensure", nothing), (resolver, "resolve_names", nothing)):
         monkeypatch.setattr(mod, name, fn)
     asyncio.run(market.sync_planets())
     assert sorted(read) == [1, 2]

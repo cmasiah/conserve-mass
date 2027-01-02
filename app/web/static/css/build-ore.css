@@ -1,6 +1,6 @@
-/* Industry › Build: the step track, the numbered "what to do here" line and Back / Next.
+/* Industry › Build: the step track.
    Everything inside a step is drawn by the shared partials and their own stylesheets. */
-.ore-hud .bw-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem; margin: .9rem 0 .5rem; }
+.ore-hud .bw-track { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem; margin: .9rem 0 1rem; }
 .ore-hud .bw-step {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: .55rem; align-items: center;
   padding: .5rem .7rem; background: var(--panel); border: 1px solid var(--line); border-bottom: 2px solid var(--line);
@@ -11,7 +11,7 @@
   grid-row: 1 / 3; width: 1.6rem; height: 1.6rem; display: grid; place-items: center; border: 1px solid var(--line);
   border-radius: 50%; font-family: "JetBrains Mono", monospace; font-size: .8rem; color: var(--steel);
 }
-.ore-hud .bw-step-n { font-weight: 600; font-size: .92rem; letter-spacing: .04em; text-transform: uppercase; }
+.ore-hud .bw-step-n { min-width: 0; font-weight: 600; font-size: .92rem; letter-spacing: .04em; text-transform: uppercase; }
 .ore-hud .bw-step-s { font-style: normal; font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .bw-step.is-here { border-bottom-color: var(--amber); background: #15171c; color: var(--bone); }
 .ore-hud .bw-step.is-here > b { background: var(--amber); border-color: var(--amber); color: #0b0c0f; }
@@ -19,11 +19,10 @@
 .ore-hud .bw-step.is-todo > b { border-color: rgba(245, 158, 11, .55); }
 .ore-hud .bw-step.is-next > b { border-color: var(--amber); color: var(--amber); }
 .ore-hud .bw-step.is-clear .bw-step-s { color: var(--green); }
+/* nothing left to do there: dimmed, so the steps that need you stand out */
+.ore-hud .bw-step.is-idle { background: none; } .ore-hud .bw-step.is-idle > * { opacity: .5; } .ore-hud .bw-step.is-idle:hover > *, .ore-hud .bw-step.is-idle:focus-visible > * { opacity: 1; }
 .ore-hud .bw-step .bw-step-s.pos { color: var(--green); }
 .ore-hud .bw-step .bw-step-s.neg { color: var(--red); }
-.ore-hud .bw-todo { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: 0 0 .9rem; padding: .45rem .7rem; border-left: 2px solid var(--amber); color: var(--steel); font-size: .88rem; }
-.ore-hud .bw-todo span { display: inline-flex; align-items: center; gap: .45rem; }
-.ore-hud .bw-todo b { font-family: "JetBrains Mono", monospace; font-size: .74rem; color: var(--amber); }
 .ore-hud .bw-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
 /* Back and Next are one size. Next is the one filled button on the page: it is where the eye should land. */
 .ore-hud .bw-nav .bw-go { display: inline-flex; align-items: center; justify-content: center; gap: .7rem; min-width: 15rem; padding: .75rem 1.5rem;
@@ -40,7 +39,7 @@
 @media (prefers-reduced-motion: reduce) { .ore-hud .bw-nav .bw-go, .ore-hud .bw-nav .bw-go::before, .ore-hud .bw-nav .bw-go::after { transition: none; } }
 .ore-hud .bw-empty { display: grid; gap: .7rem; }
 @media (max-width: 1100px) {
-  .ore-hud .bw-track { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ore-hud .bw-track, .ore-hud .bw-track:has(.bw-pay) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Projects and bulk add; the extra % presets; small switches in a step's head. */
@@ -317,13 +316,6 @@
 .ore-hud .pl-wave-t .c-wh { width: 23%; } .ore-hud .pl-wave-t .c-tm { width: 9%; }
 .ore-hud .pl-wave-t .pl-runs { color: var(--bone); font-weight: 700; }
 .ore-hud .pl-wave-t td { vertical-align: middle; }
-.ore-hud .pl-wave-h th { padding: .9rem 0 .3rem; background: none; border-bottom: 1px solid rgba(245, 158, 11, .35); text-align: left; }
-.ore-hud .pl-wave:first-of-type .pl-wave-h th { padding-top: .5rem; }
-.ore-hud .pl-wave-b:not(#_) { display: inline-flex; align-items: baseline; gap: .7rem; padding: 0; border: 0; background: none; color: #f59e0b; cursor: pointer;
-  font: 700 1.05rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
-.ore-hud .pl-wave-b::before { content: "▾"; font-size: .8em; }
-.ore-hud .pl-wave-b[aria-expanded="false"]::before { content: "▸"; }
-.ore-hud .pl-wave.is-shut tr:not(.pl-wave-h) { display: none; }
 .ore-hud .pl-it { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ore-hud .pl-kind { display: inline-block; width: 3.4rem; margin-right: .6rem; padding: .05rem 0; border: 1px solid rgba(16, 185, 129, .55); border-radius: 2px; color: #34d399;
   font: 600 .7rem "Rajdhani", "Arial Narrow", sans-serif; letter-spacing: .1em; text-align: center; text-transform: uppercase; font-style: normal; }
@@ -377,3 +369,27 @@
 .ore-hud .bw-all-buy { table-layout: auto; } .ore-hud .bw-all-buy th.num { width: auto; } .ore-hud .bw-all-buy td:first-child { width: 60%; }
 .ore-hud .bw-ftn { padding: 0 .35rem; vertical-align: middle; margin-right: .25rem; }
 .ore-hud .bw-jan { display: inline-flex; gap: .4rem; align-items: center; }
+
+/* A wave's colour: none of the ones that already mean something (stock, running, buy, react) */
+.ore-hud .wv-1 { --wv: #22d3ee; } .ore-hud .wv-2 { --wv: #f472b6; } .ore-hud .wv-3 { --wv: #bef264; } .ore-hud .wv-4 { --wv: #fb923c; } .ore-hud .wv-5 { --wv: #e9d5ff; } .ore-hud .wv-6 { --wv: #94a3b8; }
+/* The Sell card: the profit, and in its corner what the profit stands on */
+.ore-hud .bw-track:has(.bw-pay) { grid-template-columns: 1fr 1.12fr 1fr 1fr 1fr 1.35fr; }
+.ore-hud .bw-pay { position: relative; display: grid; min-width: 0; }
+.ore-hud .bw-pay-b { position: absolute; top: .4rem; right: .5rem; display: flex; flex-flow: column; align-items: flex-end; gap: .2rem; } .ore-hud .bw-pay-b .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
+.ore-hud .bw-pay .bw-step-s { font-size: .85rem; font-weight: 700; }
+.ore-hud .pl-wave .pl-hl-h th { border-bottom-color: var(--wv); } .ore-hud .pl-wave .pl-hl-ht { color: var(--wv); } .ore-hud .pl-wave .pl-fh-t { color: var(--wv); }
+.ore-hud .pl-wave tr:not(.pl-hl-h) > td:first-child { box-shadow: inset 2px 0 0 var(--wv); padding-left: .7rem; }
+
+/* A group's heading: a click folds it; folded, a pale tab in the middle is all that is left */
+.ore-hud .pl-fh { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ore-hud .pl-fh-b:not(#_) { display: inline-flex; align-items: center; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.ore-hud .pl-fh-b > b { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-right: .6rem; border: 1px solid var(--amber); border-radius: 50%; color: var(--amber); font: 700 .85rem "Rajdhani", sans-serif; }
+.ore-hud .pl-fh-b .bw-chev { width: .35rem; height: .35rem; margin-left: .7rem; border-color: var(--steel); border-width: 0 1.5px 1.5px 0; transform: translateY(.08rem) rotate(-135deg); animation: none; }
+.ore-hud .pl-fh-b:hover .bw-chev, .ore-hud .pl-fh-b:focus-visible .bw-chev { border-color: var(--bone); }
+.ore-hud .pl-fh-s { display: none; align-items: center; gap: .6rem; }
+.ore-hud .pl-fh-s::before, .ore-hud .pl-fh-s::after { content: ""; flex: 1 1 0; height: 1px; background: linear-gradient(90deg, transparent, #4b5160); } .ore-hud .pl-fh-s::after { background: linear-gradient(270deg, transparent, #4b5160); }
+.ore-hud .pl-fh-t:not(#_) { display: inline-flex; align-items: center; gap: .5rem; margin: 0; padding: .1rem .7rem; border: 1px solid #4b5160; border-radius: 2px; background: none; color: #a9b0bd; font: 600 .78rem/1.5 "Rajdhani", sans-serif; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.ore-hud .pl-fh-t:not(#_):hover, .ore-hud .pl-fh-t:not(#_):focus-visible { border-color: var(--amber); color: var(--amber); }
+.ore-hud .pl-fh-t .bw-chev { width: .3rem; height: .3rem; border-color: currentColor; border-width: 0 1.5px 1.5px 0; }
+.ore-hud tbody.is-shut > tr:not(.pl-hl-h), .ore-hud tbody.is-shut .pl-fh { display: none; } .ore-hud tbody.is-shut .pl-fh-s { display: flex; }
+.ore-hud tbody.is-shut > .pl-hl-h th:not(#_) { padding: .45rem 0 .3rem; border-bottom: 0; }

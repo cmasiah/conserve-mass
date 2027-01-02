@@ -15,8 +15,8 @@ APP = Path(__file__).parent.parent / "app"
 MODEL = ("build_page", "build_parts", "tool_pages", "background")
 # plain functions a route module may keep: redirects, form reading, thin calls into a service
 ALLOWED = {
-    "web/routes/planner.py": {"_remember_referer", "_back", "_build_page", "build_ctx", "_step_for", "_current", "_f", "_end_build"},
-    "web/routes/workspace.py": {"step_of", "_on_screen"},
+    "web/routes/planner.py": {"_remember_referer", "_back", "_build_page", "build_ctx", "_current", "_f", "_end_build"},
+    "web/routes/workspace.py": {"step_of"},
     "web/routes/manufacturing/_common.py": {"bind_owner", "_back", "_int", "_float", "_split_days", "_units", "too_big", "_isk_amount"},
     "web/routes/manufacturing/rows.py": set(),
     "web/routes/manufacturing/planning.py": set(), "web/routes/manufacturing/projects.py": set(),

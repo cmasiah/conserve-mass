@@ -211,7 +211,7 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     data = lambda: mfg.project_data(mfg.draft(seeded))
     before = mfg.compute(seeded, data())
     assert before.profit is not None and before.unpriced_mats == []
-    assert "has no price" not in client.get("/industry/build/plan").text
+    assert "1 no price" not in client.get("/industry/build/plan").text
 
     seeded.execute(delete(MarketPrice).where(MarketPrice.type_id == GAS))
     seeded.execute(delete(AdjustedPrice).where(AdjustedPrice.type_id == GAS))
@@ -223,8 +223,8 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     assert res.profit is None                                   # the profit is not shown
     assert planner.ladder(res, data())["unpriced_mats"] == [GAS]
     page = client.get("/industry/build/plan").text
-    assert "Atmospheric Gases has no price" in page and 'href="/industry/build/settings#st-buying"' in page
-    assert "Atmospheric Gases has no price" in client.get("/industry/build/buy").text       # on every step
+    assert "1 no price</a>" in page and '["Atmospheric Gases", "no price", "counted as 0"]' in page.replace("&#34;", '"') and 'href="/industry/build/settings#st-buying"' in page
+    assert "1 no price</a>" in client.get("/industry/build/buy").text       # on every step
     assert "1 material with no price" in client.get("/").text                             # Home's "Needs you" list
     prices_page = client.get("/industry/build/prices").text
     assert "1 with no price" in prices_page and "Counted as 0" in prices_page
@@ -235,7 +235,7 @@ def test_a_material_with_no_price_holds_the_profit_and_says_so(client, seeded, m
     mfg.clear_caches()
     fixed = mfg.compute(seeded, data())
     assert fixed.unpriced_mats == [] and fixed.profit is not None
-    assert "has no price" not in client.get("/industry/build/plan").text
+    assert "1 no price" not in client.get("/industry/build/plan").text
 
 
 # ------------------------------------------------------------------ L2: how old the prices are

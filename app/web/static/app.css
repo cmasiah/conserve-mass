@@ -175,8 +175,13 @@ tbody tr > :first-child { position: relative; }
 tbody tr > :first-child::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 4px; border-radius: 2px;
   border: 1px solid transparent; box-sizing: border-box; pointer-events: none; transition: border-color .15s; }
 tbody tr:hover > :first-child::before { border-color: rgba(232,163,60,.8); }
+/* (a heading across the table, or a row opened under another, is no line to pick) */
+tbody tr:hover > th[colspan]:first-child::before, tbody tr:hover > td[colspan]:only-child::before { border-color: transparent; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); }
+/* a planetary good's level (pi-levels.js) */
+pi-p::before { content: attr(data-p); display: inline-block; margin-right: .4em; padding: 0 .3em; border: 1px solid #5b6272; border-radius: 2px; color: #b6bcc8;
+  font: 700 .68em/1.45 "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0; vertical-align: .12em; }
 .small { font-size: 12px; }
 .mono { font-family: var(--mono); }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
