@@ -104,7 +104,7 @@
 .ore-hud .pl-cap { width: 6.5rem; text-align: right; padding: .25rem .4rem; }
 .ore-hud .pl-two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .ore-hud .pl-pick td:first-child { box-shadow: inset 2px 0 0 var(--green); }
-.ore-hud .pl-shop { width: 100%; min-height: 9rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; font: .85rem "JetBrains Mono", ui-monospace, monospace; resize: vertical; }
+.ore-hud .pl-shop { width: 100%; min-height: 9rem; background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .5rem; font: .85rem "Exo 2", sans-serif; resize: vertical; }
 @media (max-width: 1100px) { .ore-hud .pl-cols { grid-template-columns: 1fr; } .ore-hud .pl-two { grid-template-columns: 1fr; } }
 .ore-hud .pl-groups { max-height: 18rem; overflow: auto; gap: .35rem 1.2rem; }
 .ore-hud .pl-groups .ore-check { min-width: 17rem; }

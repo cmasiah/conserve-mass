@@ -14,7 +14,7 @@
 .or-role { font-style: normal; color: var(--or-teal); border: 1px solid var(--or-teal); padding: 0 .35rem; border-radius: 2px; font-size: .75rem; text-transform: uppercase; }
 .or-cartbtn { position: relative; display: grid; place-items: center; width: 42px; height: 38px; background: var(--or-panel2); color: var(--or-ink); border: 1px solid var(--or-line); border-radius: 2px; cursor: pointer; }
 .or-cartbtn:hover { border-color: var(--or-teal); color: var(--or-teal); }
-.or-cartbtn b { position: absolute; top: -7px; right: -7px; min-width: 20px; padding: 0 5px; background: var(--or-cherry); color: #fff; font: 700 12px/20px "JetBrains Mono", monospace; border-radius: 2px; }
+.or-cartbtn b { position: absolute; top: -7px; right: -7px; min-width: 20px; padding: 0 5px; background: var(--or-cherry); color: #fff; font: 700 12px/20px "Exo 2", sans-serif; border-radius: 2px; }
 .or-cartbtn.bump { animation: or-bump .35s ease-out; }
 @keyframes or-bump { 40% { transform: scale(1.18); } }
 

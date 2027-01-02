@@ -80,7 +80,7 @@
 .ore-hud .hv-steps li.is-next .st-n { background: var(--amber); color: var(--canvas); }
 .ore-hud .hv-tickbox { position: relative; display: block; width: 1.7rem; height: 1.7rem; cursor: pointer; }
 .ore-hud .hv-tickbox .hv-tick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
-.ore-hud .hv-tickbox .st-n { width: 1.7rem; height: 1.7rem; font-size: .8rem; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.ore-hud .hv-tickbox .st-n { width: 1.7rem; height: 1.7rem; font-size: .8rem; font-family: "Exo 2", sans-serif; }
 .ore-hud .hv-tickbox .st-n-act { border-style: dashed; transform: scale(.6) rotate(45deg); }   /* load and deliver: done, not numbered */
 .ore-hud .hv-wait { display: flex; align-items: center; gap: .4rem; margin-bottom: .3rem; color: #5eead4; font-size: .82rem; letter-spacing: .02em; cursor: default; }
 .ore-hud .hv-wait b { color: #ccfbf1; }
@@ -118,7 +118,7 @@
 .ore-hud .hv-simform { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: .55rem; padding: 0; margin: 0; background: none; border: 0; }
 .ore-hud .hv-simform .ore-f, .ore-hud .hv-simform .ore-f-wide { min-width: 0; }
 .ore-hud .hv-simform input, .ore-hud .hv-simform select, .ore-hud .hv-simform textarea { width: 100%; }
-.ore-hud textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .45rem .6rem; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .82rem; resize: vertical; }
+.ore-hud textarea { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .45rem .6rem; font-family: "Exo 2", sans-serif; font-size: .82rem; resize: vertical; }
 .ore-hud textarea:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
 .ore-hud .hv-simform .ore-drawer-grid { flex-direction: column; flex-wrap: nowrap; }
 .ore-hud .hv-simform .ore-drawer-grid input { width: 100%; }
@@ -142,7 +142,7 @@
 .ore-hud .hv-map-box { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); cursor: grab; touch-action: none; user-select: none; }
 .ore-hud .hv-map-box.is-drag { cursor: grabbing; }
 .ore-hud .hv-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ore-hud .hv-tip { position: absolute; z-index: 5; pointer-events: none; padding: .2rem .45rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .74rem; white-space: pre; line-height: 1.5; }
+.ore-hud .hv-tip { position: absolute; z-index: 5; pointer-events: none; padding: .2rem .45rem; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; font-family: "Exo 2", sans-serif; font-size: .74rem; white-space: pre; line-height: 1.5; }
 .ore-hud .hv-menu { position: absolute; z-index: 6; display: flex; flex-direction: column; min-width: 10.5rem; background: var(--panel); border: 1px solid var(--amber); border-radius: 2px; }
 .ore-hud .hv-menu[hidden], .ore-hud .hv-tip[hidden], .ore-hud .hv-drawer[hidden], .ore-hud .hv-menu button[hidden] { display: none; }
 .ore-hud .hv-menu b { padding: .3rem .6rem; border-bottom: 1px solid var(--line); font-family: "Rajdhani", sans-serif; letter-spacing: .08em; }
@@ -161,7 +161,7 @@
 .ore-hud .hv-svg .g-dots { fill: none; stroke: #52525b; stroke-width: 6.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .ore-hud .hv-svg.no-gates .g-gates, .ore-hud .hv-svg.no-jam .m-jam, .ore-hud .hv-svg.no-tether .m-tether, .ore-hud .hv-svg.no-tether .m-kick,
 .ore-hud .hv-svg.no-hubs .m-hub, .ore-hud .hv-svg.no-pilots .m-pilot, .ore-hud .hv-svg.no-names .m-name { display: none; }
-.ore-hud .hv-svg text { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; fill: var(--steel); pointer-events: none; }
+.ore-hud .hv-svg text { font-family: "Exo 2", sans-serif; font-size: 10px; fill: var(--steel); pointer-events: none; }
 .ore-hud .hv-svg .m-hub rect { fill: var(--canvas); stroke: var(--amber); stroke-width: 1.5; }
 .ore-hud .hv-svg .m-hub.is-home rect { fill: var(--amber); }
 .ore-hud .hv-svg .m-hub text, .ore-hud .hv-svg .m-stop text { fill: var(--bone); font-size: 11px; font-weight: 700; }
@@ -520,7 +520,7 @@
 .ore-hud .hv-prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; gap: .3rem; align-items: center; }
 .ore-hud .hv-prow .hv-pill-btn { opacity: .7; cursor: pointer; }
 /* What a typed amount was read as (hauling-v2.js): under its box, quiet. */
-.ore-hud .hv-read { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .72rem; color: var(--bone); opacity: .75; text-align: right; font-variant-numeric: tabular-nums; }
+.ore-hud .hv-read { font-family: "Exo 2", sans-serif; font-size: .72rem; color: var(--bone); opacity: .75; text-align: right; font-variant-numeric: tabular-nums; }
 .ore-hud .hv-read[hidden] { display: none; }
 .ore-hud .hv-prow .hv-read { grid-column: 2 / -1; margin-top: -.1rem; }
 .ore-hud .hv-addrow { align-self: flex-start; }

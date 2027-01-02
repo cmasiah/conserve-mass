@@ -3,8 +3,8 @@
    under .ore-hud. A page adds only its own sheet after this one. */
 @font-face { font-family: "Rajdhani"; font-weight: 600; font-display: swap; src: url("../fonts/rajdhani-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("../fonts/rajdhani-latin-700-normal.woff2") format("woff2"); }
-@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("../fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Exo 2"; font-weight: 400; font-display: swap; src: url("../fonts/exo2-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Exo 2"; font-weight: 700; font-display: swap; src: url("../fonts/exo2-latin-700-normal.woff2") format("woff2"); }
 
 .ore-hud { --canvas: #0b0c0e; --panel: #131519; --line: #272a30; --amber: #f59e0b; --green: #10b981;
   --bone: #e4e4e7; --steel: #71717a; --red: #ef4444;
@@ -17,7 +17,7 @@
 .ore-hud h1, .ore-hud h2, .ore-hud h3, .ore-hud .k-l, .ore-hud .ore-preset, .ore-hud summary, .ore-hud .ore-f span,
 .ore-hud .ore-t th { font-family: "Rajdhani", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .08em; }
 .ore-hud .num, .ore-hud .ore-t td.num, .ore-hud .k-v, .ore-hud input, .ore-hud .st-m, .ore-hud .ore-foot {
-  font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  font-family: "Exo 2", sans-serif; font-variant-numeric: tabular-nums; }
 .ore-hud .ore-head { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
 .ore-hud h1 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--bone); }
 .ore-hud .ore-sub { color: var(--steel); font-family: "Rajdhani", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
@@ -86,7 +86,7 @@
 /* Hover text (replaces the browser's title tooltips) */
 @layer oretip { .ore-hud [data-tip] { position: relative; } }  /* layered: an element that positions itself (the dock pin) keeps its place when hovered */
 .ore-hud [data-tip]:hover::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 50; white-space: nowrap; padding: .3rem .55rem; background: var(--canvas); color: var(--bone);
-  border: 1px solid var(--line); border-radius: 2px; font-size: .8rem; font-family: "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0; text-transform: none; }
+  border: 1px solid var(--line); border-radius: 2px; font-size: .8rem; font-family: "Exo 2", sans-serif; letter-spacing: 0; text-transform: none; }
 @media (max-width: 1100px) { .ore-hud .ore-cols { grid-template-columns: 1fr; } .ore-hud .ore-kpis { grid-template-columns: repeat(2, 1fr); } }
 .ore-hud button.ore-chip { cursor: pointer; background: transparent; }
 .ore-hud button.ore-chip:hover { background: var(--amber); color: #0b0d11; }
@@ -146,7 +146,7 @@
 .ore-hud .meter { height: 5px; background: #20232a; border-radius: 0; }
 .ore-hud .meter > span { background: var(--amber); border-radius: 0; }
 .ore-hud .meter.done > span { background: var(--green); }
-.ore-hud .bp-count { border-radius: 2px; border-color: var(--amber); color: var(--amber); background: none; font-family: "JetBrains Mono", monospace; }
+.ore-hud .bp-count { border-radius: 2px; border-color: var(--amber); color: var(--amber); background: none; font-family: "Exo 2", sans-serif; }
 .ore-hud .bp-count.one { border-color: var(--line); color: var(--steel); }
 .ore-hud tbody.grp.open .grp-row td { background: rgba(245, 158, 11, .05); }
 .ore-hud .grp-item td { background: rgba(255, 255, 255, .015); }
@@ -154,7 +154,7 @@
 .ore-hud .ore-head .ore-r { margin-left: auto; display: flex; gap: .5rem; align-items: center; }
 .ore-hud .ore-bar select { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .3rem .4rem; }
 .ore-hud tr.beaten td:first-child { box-shadow: inset 3px 0 0 var(--red); }
-.ore-hud .ore-find { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .35rem .6rem; font: .9rem "JetBrains Mono", ui-monospace, monospace; min-width: 12rem; }
+.ore-hud .ore-find { background: var(--canvas); color: var(--bone); border: 1px solid var(--line); border-radius: 2px; padding: .35rem .6rem; font: .9rem "Exo 2", sans-serif; min-width: 12rem; }
 .ore-hud .ore-find:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
 .ore-hud .ore-ic { vertical-align: middle; }
 .ore-hud .hv-err { display: block; color: var(--red); font-family: "Rajdhani", sans-serif; text-transform: uppercase; letter-spacing: .08em; font-size: .85rem; padding: .3rem 0; }

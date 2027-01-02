@@ -1,5 +1,5 @@
 {#- The six steps of a build as a track: where you are, what each has waiting, which is next.
-    cards: {step: {main, rows: [[label, value, tone]], tip, badges}} makes each step a full card
+    cards: {step: {main, rows: [[label, value, tone]], tip, badges, gauge: [[share, class]]}} makes each step a full card
     (the Build page); without it a step is its name and its status (Home, All builds). -#}
 {#- A wave's colour, the same in the waves table and on the tree's tiles. -#}
 {% macro wv(n) %}wv-{{ (n - 1) % 6 + 1 }}{% endmacro %}
@@ -9,8 +9,8 @@
   {% set c = cards.get(k) %}{% set idle = not (c and k == 'sell') and not todo.get(k) or (k == 'build' and not waves) %}{#- (Sell carries the profit: always read) -#}
   {% if c %}<div class="bw-cell is-{{ k }}">{% endif %}
   <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}{{ ' is-idle' if idle and k != here }}{{ ' is-todo' if todo.get(k) and k in ('blueprints', 'buy', 'haul') }}" href="{{ base }}/{{ k }}" {{ 'aria-current="step"' | safe if k == here }} {{ c.tip if c }}>
-    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s{{ ' ' ~ tone[k] if tone.get(k) }}">{{ c.main if c and c.main else status[k] }}</i>
-    {%- if c %}{% for l, v, t in c.rows %}<span class="bw-step-r"><span>{{ l }}</span><em{% if t %} class="{{ t }}"{% endif %}>{{ v }}</em></span>{% endfor %}{% endif %}</a>
+    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span>{% set main = c.main if c and c.main else status[k] %}<i class="bw-step-s{{ ' ' ~ tone[k] if tone.get(k) }}{{ ' is-word' if main[:1].isalpha() }}">{{ main }}</i>
+    {%- if c %}{% for l, v, t in c.rows %}<span class="bw-step-r"><span>{{ l }}</span><em{% if t %} class="{{ t }}"{% endif %}>{{ v }}</em></span>{% endfor %}{% if c.gauge %}<span class="bw-g" aria-hidden="true">{% for share, cls in c.gauge if share > 0 %}<i class="{{ cls }}" style="flex-grow:{{ '%.4f' | format(share) }}"></i>{% endfor %}</span>{% endif %}{% endif %}</a>
   {%- if c %}{% if c.badges %}<span class="bw-step-b">{{ c.badges }}</span>{% endif %}</div>{% endif %}
   {% endfor %}
 </nav>

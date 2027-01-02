@@ -10,7 +10,7 @@
 .ore-hud .pn-prods { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; min-width: 0; }
 .ore-hud .pn-prod { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 .ore-hud .pn-prod img { width: 28px; height: 28px; border-radius: 2px; }
-.ore-hud .pn-prod b { color: var(--amber); font: 700 1.05rem "JetBrains Mono", monospace; letter-spacing: 0; }
+.ore-hud .pn-prod b { color: var(--amber); font: 700 1.05rem "Exo 2", sans-serif; letter-spacing: 0; }
 .ore-hud .pn-prod i { color: var(--steel); font-style: normal; }
 .ore-hud .pn-prod em { color: var(--green); font: 700 1.02rem "Rajdhani", sans-serif; font-style: normal; letter-spacing: .07em; text-transform: uppercase; }
 .ore-hud .pn-list .bw-have { margin-top: .35rem; }
@@ -28,7 +28,7 @@
 .ore-hud .pn-bus { width: 1px; height: .9rem; margin: 0 auto; background: var(--line); }
 .ore-hud .pn-band { margin-top: 1rem; padding: .8rem; border: 1px solid var(--line); border-radius: 2px; background: rgba(255, 255, 255, .015); }
 .ore-hud .pn-band > h3, .ore-hud .pn-col > h3 { display: flex; align-items: baseline; gap: .6rem; margin: 0 0 .6rem; font-size: .9rem; color: var(--steel); }
-.ore-hud .pn-band > h3 span { color: var(--steel); font: 400 .8rem "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; }
+.ore-hud .pn-band > h3 span { color: var(--steel); font: 400 .8rem "Exo 2", sans-serif; letter-spacing: 0; text-transform: none; }
 .ore-hud .pn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 .ore-hud .pn-col > .pn-row { border-top: 1px solid var(--line); padding-top: .8rem; }
 .ore-hud .pn-band > h3 { justify-content: center; }
@@ -77,7 +77,7 @@
 .ore-hud .pn-tile.has-below.b-react { --below: #a78bfa; }
 .ore-hud .pn-tile.has-below.b-run { --below: #60a5fa; }
 .ore-hud .pn-b { position: absolute; left: .3rem; top: .25rem; z-index: 1; padding: 0 .28rem; border: 1px solid var(--below); border-radius: 2px; background: var(--canvas); color: var(--below);
-  font: 700 .66rem/1.35 "JetBrains Mono", monospace; font-style: normal; }
+  font: 700 .66rem/1.35 "Exo 2", sans-serif; font-style: normal; }
 .ore-hud .pn-legend .pn-b { --below: #a78bfa; position: static; margin-left: .6rem; }
 /* in stock: settled, so quiet. What still needs you keeps the colour. */
 .ore-hud .pn-tile.s-stock .pn-s { color: #4d9a80; }
@@ -114,7 +114,7 @@
 .ore-hud .m-jobs.is-run s::after { content: ""; position: absolute; inset: 0; background: var(--pulse); transform-origin: left center; transform: scaleX(0); animation: pn-fill 11s cubic-bezier(.35, 0, .25, 1) infinite; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .m-jobs.is-run s::after { animation: none; } }
 /* its wave, in that wave's colour */
-.ore-hud .pn-w { flex: none; margin-left: auto; padding: 0 .25rem; border-radius: 2px; background: var(--wv); color: #0b0d11; font: 700 .62rem/1.4 "JetBrains Mono", monospace; font-style: normal; }
+.ore-hud .pn-w { flex: none; margin-left: auto; padding: 0 .25rem; border-radius: 2px; background: var(--wv); color: #0b0d11; font: 700 .62rem/1.4 "Exo 2", sans-serif; font-style: normal; }
 .ore-hud .pn-legend .pn-w { margin-left: .6rem; }
 /* a few left among many done: lit, in the colour of their wave (or amber, to buy) */
 .ore-hud .pn-row.is-few > .pn-tile.s-todo, .ore-hud .pn-row.is-few > .pn-tile.s-buy { --on: var(--wv, var(--amber)); border-color: var(--on); background: linear-gradient(90deg, color-mix(in srgb, var(--on) 14%, transparent), transparent 75%), var(--panel); box-shadow: inset 3px 0 0 var(--on); }
@@ -145,7 +145,7 @@
 .ore-hud .pn-sub.is-bare .pn-sub-b { padding-bottom: 0; }
 .ore-hud .pn-sub.is-bare .pn-sub-h { margin-bottom: 0; border-bottom: 0; }
 .ore-hud .pn-facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--steel); font-size: .8rem; }
-.ore-hud .pn-facts span b { color: var(--bone); font-weight: 400; font-family: "JetBrains Mono", monospace; }
+.ore-hud .pn-facts span b { color: var(--bone); font-weight: 400; font-family: "Exo 2", sans-serif; }
 .ore-hud .pn-sub-x { grid-column: 3; grid-row: 1; }
 .ore-hud .pn-sub-c { grid-column: 4; grid-row: 1; }
 
@@ -160,7 +160,7 @@
   background: none !important; border: 0 !important; border-radius: 0 !important; color: var(--bone); font: inherit; font-size: .86rem; line-height: 1.2rem; cursor: pointer; }
 .ore-hud .pn-menu button.pn-opt:hover, .ore-hud .pn-menu button.pn-opt:focus-visible { background: rgba(245, 158, 11, .12) !important; color: var(--amber); outline: none; }
 .ore-hud .pn-menu button.pn-opt[aria-checked="true"]::before { content: "✓"; position: absolute; left: .8rem; color: var(--amber); }
-.ore-hud .pn-menu button.pn-opt small { margin-left: auto; color: var(--steel); font-family: "JetBrains Mono", monospace; font-size: .74rem; white-space: nowrap; }
+.ore-hud .pn-menu button.pn-opt small { margin-left: auto; color: var(--steel); font-family: "Exo 2", sans-serif; font-size: .74rem; white-space: nowrap; }
 .ore-hud .pn-menu button.pn-opt small.pos { color: var(--green); }
 .ore-hud .pn-menu button.pn-opt:disabled { color: var(--steel); cursor: default; }
 /* a hub, and beside it the same move with every part under the item */

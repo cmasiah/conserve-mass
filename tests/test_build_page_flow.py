@@ -111,3 +111,25 @@ def test_a_characters_implants_are_named_not_printed_as_data(client, seeded, mon
     assert mine and mine[0] == ["Implant", "Zainou 'Beancounter' Industry BX-804", "4% faster"]
     for rows in tips:                                           # no hover on the page prints a piece of data as it is stored
         assert not any(re.search(r"\{'|\['|<[a-z_.]+ object|None", str(c)) for r in rows for c in r if isinstance(c, str)), rows
+
+
+def test_each_cards_gauge_is_drawn_from_the_builds_own_figures(client, seeded, monkeypatch):  # noqa: F811
+    from tests.test_manufacturing import HULL
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    page = client.get("/industry/build/plan").text
+    gauge = lambda p, k: [(c, float(n)) for c, n in re.findall(r'<i class="([\w-]+)" style="flex-grow:([\d.]+)">', p.split(f'bw-cell is-{k}"')[1].split("</div>")[0])]
+    assert gauge(page, "plan") == [("g-none", 3.0)] and [c for c, _n in gauge(page, "buy")] == ["g-left"]      # nothing made, nothing owned
+    assert [c for c, _n in gauge(page, "build")] == ["wv-1", "wv-2", "wv-3"] and gauge(page, "sell") == []     # no sale price yet: no split
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
+    assert [c for c, _n in gauge(client.get("/industry/build/plan").text, "sell")] == ["g-cost", "g-own"]
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "1m"})
+    assert [c for c, _n in gauge(client.get("/industry/build/plan").text, "sell")] == ["g-cost", "g-loss"]
+
+
+def test_the_number_font_is_served_by_the_app_and_nothing_names_the_old_one():
+    fonts = APP / "static/fonts"
+    assert all((fonts / f"exo2-latin-{w}-normal.woff2").stat().st_size > 5000 for w in (400, 700)) and (fonts / "Exo2-OFL.txt").exists()
+    for f in [*(APP / "static").rglob("*.css"), *(APP / "templates").rglob("*.html")]:
+        text = f.read_text()
+        assert "jetbrains" not in text.lower(), f
+        assert "Exo 2\", monospace" not in text, f
