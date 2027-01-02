@@ -19,12 +19,11 @@ def test_build_always_opens_on_the_plan(client, seeded, monkeypatch):  # noqa: F
         assert client.get("/industry/build", follow_redirects=False).headers["location"] == "/industry/build/plan"
 
 
-def test_a_wave_has_one_colour_on_its_step_its_table_and_its_tiles(client, seeded, monkeypatch):  # noqa: F811
+def test_a_wave_has_one_colour_in_its_table_and_on_its_tiles(client, seeded, monkeypatch):  # noqa: F811
     _naglfar_x2(client, seeded, monkeypatch)
     page = client.get("/industry/build/build").text
     waves = re.findall(r'<tbody class="pl-wave (wv-\d)" data-fold="">', page)
-    card = page.split('class="bw-waves"')[1].split("</span>")[0]
-    assert waves == ["wv-1", "wv-2", "wv-3"] and re.findall(r'<em class="(wv-\d)">(\d)</em>', card) == [("wv-1", "1"), ("wv-2", "2"), ("wv-3", "3")]
+    assert waves == ["wv-1", "wv-2", "wv-3"] and ">3 waves</i>" in page
     tiles = _model(client.get("/industry/build/plan").text)["tiles"]
     named = {re.search(r'data-copy="([^"]+)"', t).group(1): n for n, t in enumerate(page.split('<tbody class="pl-wave')[1:], 1)}
     for t in tiles.values():
@@ -52,3 +51,40 @@ def test_steps_with_nothing_left_are_dimmed_but_never_the_one_you_are_on(client,
             if k in ("blueprints", "buy", "haul"):
                 assert ("is-idle" in c) == ("is-clear" in c), k
     assert "is-idle" in cards["plan"]
+
+
+def test_the_first_final_job_starts_when_everything_before_it_is_made():
+    from types import SimpleNamespace as N
+    from app.services.build_page import final_start
+    job = lambda t, at: {"type_id": t, "start": at}
+    plan = N(builders=[N(jobs=[job(1, 0.0), job(9, 7200.0)]), N(jobs=[job(9, 3600.0), job(8, 9000.0)])])
+    assert final_start(plan, {9}) == 3600.0 and final_start(plan, {8, 9}) == 3600.0
+    assert final_start(plan, {5}) is None and final_start(None, {9}) is None
+
+
+def test_the_sell_card_carries_the_profit_and_no_box_repeats_it(client, seeded, monkeypatch):  # noqa: F811
+    from tests.test_manufacturing import HULL
+    csrf = _naglfar_x2(client, seeded, monkeypatch)
+    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
+    page = client.get("/industry/build/plan").text.replace("&#34;", '"')
+    boxes = page.split('class="ore-kpis pn-kpis"')[1].split('class="bw-track"')[0]
+    card = page.split('class="bw-pay"')[1].split("</div>")[0]
+    assert "Profit" not in boxes and boxes.count('class="ore-kpi pn-duo"') == 1
+    assert '["Margin", ' in card and re.search(r'bw-step-s (pos|neg)">[^<]+ · -?[\d.]+%</i>', card)
+
+
+def test_start_final_is_on_the_page_once_someone_can_build_it(client, seeded, monkeypatch):  # noqa: F811
+    from app.models import Character
+    from app.services import mfg
+    from tests.test_db_locking import CHARS
+    from tests.test_manufacturing import _skills
+    _naglfar_x2(client, seeded, monkeypatch)
+    for cid in CHARS:
+        seeded.get(Character, cid).track_slots = True
+        _skills(seeded, cid, {"Industry": 5, "Advanced Industry": 5, "Mass Production": 4, "Reactions": 5, "Capital Ship Construction": 3})
+    seeded.commit()
+    mfg.clear_caches()
+    page = client.get("/industry/build/plan").text.replace("&#34;", '"')
+    box = page.split('data-tip-at="')[1].split("</div>")[0]
+    at = dict(json.loads(box.split(']]"')[0] + "]]"))
+    assert re.search(r"Start Final: <b>\d+[dhm]", box) and at["Start final"] < at["All done"]

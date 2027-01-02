@@ -49,6 +49,8 @@
     const text = t.dataset.tip || '', head = t.dataset.tipHead || '';
     let rows = [];
     if (t.dataset.tipRows) { try { rows = JSON.parse(t.dataset.tipRows) || []; } catch (_) { rows = []; } }
+    // data-tip-at='[[label, epoch],...]': those moments first, as dates in the reader's own time zone
+    if (t.dataset.tipAt && window.cmassTimes) rows = JSON.parse(t.dataset.tipAt).map(([k, at]) => [k, window.cmassTimes.date(at), '']).concat(rows);
     // data-tip-time='[[start,end],...]': the card opens with those jobs' percentage and finish, and ends in their bar and the time left
     let bar = '';
     if (t.dataset.tipTime && window.cmassTimes) {

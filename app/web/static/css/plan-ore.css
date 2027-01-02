@@ -207,9 +207,6 @@
 
 /* The verdict row holds as many cards as it is given (a fifth when the finish time is known). */
 .ore-hud .pn-kpis { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
-/* five boxes are narrow at 1280: a long warning takes a second line instead of spilling */
-.ore-hud .pn-verdict .k-m .hv-pill { white-space: normal; text-align: left; line-height: 1.25; }
-.ore-hud .pn-verdict .k-v { display: flex; flex-wrap: wrap; align-items: baseline; }   /* the margin drops under a long profit */
 /* One slim row: the label, and the figure with its badges beside it */
 .ore-hud .pn-kpis { margin-bottom: .7rem; }
 .ore-hud .pn-kpis .ore-kpi { flex-flow: row wrap; align-content: center; align-items: center; gap: .05rem .55rem; padding: .4rem .8rem; }
@@ -217,5 +214,8 @@
 .ore-hud.plan .pn-kpis .k-v, .ore-hud .pn-kpis .k-v { font-size: 1.3rem; line-height: 1.25; white-space: nowrap; }
 .ore-hud .pn-kpis .k-m { display: flex; flex-wrap: wrap; gap: .2rem; margin: 0; min-height: 0; } .ore-hud .pn-kpis .k-m:empty { display: none; }
 .ore-hud .pn-kpis .k-m .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
-/* five boxes: the two that carry badges get the room for them */
-@media (min-width: 1101px) { .ore-hud .pn-kpis:has(> :nth-child(5)) { grid-template-columns: 1.15fr 1fr 1fr 1.4fr 1fr; } }
+/* what it sells for against what it costs, in one box */
+@media (min-width: 1101px) { .ore-hud .pn-kpis:has(> .pn-duo) { grid-template-columns: 1.5fr 1.15fr 1.15fr; } }
+.ore-hud .pn-kpis .pn-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.ore-hud .pn-duo > div { display: flex; flex-flow: row wrap; align-items: center; gap: .05rem .55rem; min-width: 0; } .ore-hud .pn-duo > div + div { padding-left: .9rem; border-left: 1px solid var(--line); }
+.ore-hud .pn-kpis .k-s { color: var(--steel); font: 400 .8rem "JetBrains Mono", monospace; white-space: nowrap; } .ore-hud .pn-kpis .k-s b { color: var(--bone); }

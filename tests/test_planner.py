@@ -54,7 +54,7 @@ def test_the_build_page_shows_the_build_and_the_money_the_costing_gives(client, 
     seeded.expire_all()
     page = _steps(client)
     assert 'class="ore-hud pl plan bw"' in page and "planner-ore.css" in page and "/static/css/ore.css" in page
-    for label in ("Profit", "Sells for", "Costs", "Still to buy"):
+    for label in ("Sells for", "Costs", "Still to buy"):
         assert f'k-l">{label}</span>' in page
     assert "Wave 1" in page and "Wave 3" in page
     # the same numbers the costing gives
@@ -679,13 +679,13 @@ def test_the_plan_step_shows_the_verdict_and_one_tree_for_the_whole_build(client
     client.post("/industry/planner/add", data={"csrf": csrf, "type_id": PART, "units": "5", "me": "10", "te": "20"})
     # a hull sold on contract has no price until you set one: no profit, and the page names it
     page = _steps(client, "plan")
-    assert "Naglfar has no sale price" in page and 'k-v dim">—' in page
+    assert '["Naglfar", "no sale price", ""]' in page.replace("&#34;", '"') and "Set a price" in page
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
     page = _steps(client, "plan")
-    assert "has no sale price" not in page
+    assert "no sale price" not in page
     assert 'class="ore-hud pl plan bw"' in page and "plan-ore.css" in page and "/static/plan.js" in page
     assert 'href="/industry/build" aria-pressed="true"' in page                 # Build is lit in the strip
-    for label in ("Profit", "Sells for", "Costs", "Still to buy"):
+    for label in ("Sells for", "Costs", "Still to buy"):
         assert f'k-l">{label}</span>' in page
     seeded.expire_all()
     data = mfg.project_data(mfg.draft(seeded))
@@ -1108,7 +1108,7 @@ def test_the_build_workspace_walks_one_build_through_its_steps(client, seeded, m
     for k, page in pages.items():
         assert page.count('<a class="bw-step') == 6 and 'aria-current="step"' in page, k      # the track, with where you are
         assert f'href="/industry/build/{k}" aria-current="step"' in page, k
-        assert "bw-todo" not in page and "pn-verdict" in page, k                              # the verdict on every step, and no instructions
+        assert "bw-todo" not in page and 'class="bw-pay"' in page, k                              # the verdict on every step, and no instructions
     # Each step has its own part of the build, and only that.
     assert 'id="pn-tree"' in pages["plan"] and 'id="pn-model"' in pages["plan"] and "plan.js" in pages["plan"]
     assert 'id="pn-tree"' not in pages["buy"] and "plan.js" not in pages["buy"]

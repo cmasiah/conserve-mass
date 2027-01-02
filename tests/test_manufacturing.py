@@ -566,7 +566,7 @@ def test_price_sources_shipping_and_selling(client, seeded, monkeypatch):
     assert sv["export"] == 0 and sv["fee_pct"] == 0 and "no contract price set" in sv["source"]
     assert res.unpriced == [HULL] and res.profit is None and res.sell_net == 0
     page = _steps(client)
-    assert "Naglfar has no sale price" in page
+    assert '["Naglfar", "no sale price", ""]' in page.replace("&#34;", '"')
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.5b"})
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.6b"})
     seeded.expire_all()

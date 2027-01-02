@@ -54,6 +54,12 @@ def slot_use_of(res: mfg.Result, db: Session) -> dict:
             "short": max(0, need["manufacturing"] - free["manufacturing"]) + max(0, need["reaction"] - free["reactions"])}
 
 
+def final_start(slots, finals: set[int]) -> float | None:
+    """Seconds until the first job of a final product can be installed, with every job before
+    it installed the moment a slot and its parts are there. None when no such job is left."""
+    return min((j["start"] for b in (slots.builders if slots else []) for j in b.jobs if j["type_id"] in finals), default=None)
+
+
 def wave_rows(res: mfg.Result, order: list[list[dict]], slots=None) -> list[dict]:
     """The build order as waves, each job with exactly what the game will take for it. How
     long an item and a wave take comes from the slot plan (jobs spread over everyone's
@@ -202,6 +208,7 @@ def context(loop, db: Session, extra: dict | None = None, more=None, lean: bool 
             return sl, slot_use_of(res, db), wave_rows(res, _build_order(res), sl), _job_sheet(res, sl)
         slots, ctx["slot_use"], ctx["waves"], ctx["job_sheet"] = mfg.kept_part(kept, "slots", slot_parts)
         ctx["slots"] = slots
+        ctx["final_start"] = final_start(slots, {r["type_id"] for r in data["rows"]})
         lap("slots")
         pct = float(s.get("buy_buffer_pct", 15) or 0)
 
