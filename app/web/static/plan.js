@@ -115,23 +115,14 @@
   // is can only be told once everything around it is on the page (a column narrows when the
   // next one is added beside it), so open panels wait in a queue until the tree is laid out.
   const waiting = [];
-  // What still needs you comes first, then what is running, then what is settled, each under
-  // its own small heading. A row all in one state has nothing to sort and gets no heading, so
-  // a build just started looks as it always did; a few left among many done are lit.
-  const GROUPS = [['todo', 'Still to do'], ['jobs', 'Building'], ['stock', 'Ready']];
-  const group = key => { const s = T[key].state; return s === 'stock' || s === 'jobs' ? s : 'todo'; };
+  // Every part keeps its place. Once fewer than half of a row are left to make or buy, those
+  // are lit, so the last ones don't sink among the finished; a build just started is not.
+  const left = key => !['stock', 'jobs'].includes(T[key].state);
   function row(host, items, base, f, animate) {
     host.classList.add('pn-row');
-    const packs = GROUPS.map(([g, label]) => [g, label, items.filter(([key]) => group(key) === g)]).filter(p => p[2].length);
-    const split = packs.length > 1 && items.length > 5;
-    const left = packs.length && packs[0][0] === 'todo' ? packs[0][2].length : 0;
-    host.classList.toggle('is-few', split && left > 0 && left * 3 <= items.length);
-    const els = [];
-    for (const [g, label, of] of packs) {
-      if (split) { const h = document.createElement('div'); h.className = 'pn-grp g-' + g; h.innerHTML = `<span>${label} <b>${of.length}</b></span>`; host.append(h); }
-      for (const [key, qty] of split ? of : []) els.push(host.appendChild(tile(key, base + '/' + key, qty)));
-    }
-    if (!split) for (const [key, qty] of items) els.push(host.appendChild(tile(key, base + '/' + key, qty)));
+    const n = items.filter(([key]) => left(key)).length;
+    host.classList.toggle('is-few', n > 0 && n * 2 < items.length);
+    const els = items.map(([key, qty]) => host.appendChild(tile(key, base + '/' + key, qty)));
     requestAnimationFrame(() => els.forEach(fitName));
     for (const el of els) if (st.open.has(el.dataset.path)) waiting.push([host, el, f, animate === el.dataset.path]);
   }
