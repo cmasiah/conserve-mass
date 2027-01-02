@@ -19,6 +19,8 @@
 .ore-hud .bw-step.is-todo > b { border-color: rgba(245, 158, 11, .55); }
 .ore-hud .bw-step.is-next > b { border-color: var(--amber); color: var(--amber); }
 .ore-hud .bw-step.is-clear .bw-step-s { color: var(--green); }
+/* nothing left to do there: dimmed, so the steps that need you stand out */
+.ore-hud .bw-step.is-idle { background: none; } .ore-hud .bw-step.is-idle > * { opacity: .5; } .ore-hud .bw-step.is-idle:hover > *, .ore-hud .bw-step.is-idle:focus-visible > * { opacity: 1; }
 .ore-hud .bw-step .bw-step-s.pos { color: var(--green); }
 .ore-hud .bw-step .bw-step-s.neg { color: var(--red); }
 .ore-hud .bw-nav { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; }
@@ -370,8 +372,8 @@
 
 /* A wave's colour: none of the ones that already mean something (stock, running, buy, react) */
 .ore-hud .wv-1 { --wv: #22d3ee; } .ore-hud .wv-2 { --wv: #f472b6; } .ore-hud .wv-3 { --wv: #bef264; } .ore-hud .wv-4 { --wv: #fb923c; } .ore-hud .wv-5 { --wv: #e9d5ff; } .ore-hud .wv-6 { --wv: #94a3b8; }
-.ore-hud .bw-waves { display: inline-flex; gap: .2rem; margin-left: .5rem; }
-.ore-hud .bw-waves em { min-width: 1.15rem; padding: 0 .2rem; border-radius: 2px; background: var(--wv); color: #0b0d11; font-style: normal; font-weight: 700; text-align: center; }
+.ore-hud .bw-step { position: relative; } .ore-hud .bw-waves { position: absolute; top: .4rem; right: .45rem; display: flex; gap: .15rem; }
+.ore-hud .bw-waves em { min-width: .9rem; padding: 0 .12rem; border-radius: 2px; background: var(--wv, #5b6272); color: #0b0d11; font: 700 .6rem/1.5 "JetBrains Mono", monospace; text-align: center; }
 .ore-hud .pl-wave .pl-hl-h th { border-bottom-color: var(--wv); } .ore-hud .pl-wave .pl-hl-ht { color: var(--wv); } .ore-hud .pl-wave .pl-fh-t { color: var(--wv); }
 .ore-hud .pl-wave tr:not(.pl-hl-h) > td:first-child { box-shadow: inset 2px 0 0 var(--wv); padding-left: .7rem; }
 

@@ -1,7 +1,6 @@
 /* Industry › Planner › Plan on the shared ORE look: the verdict, the folded build list, the
    stock line and the tree you work from. Every rule lives under .ore-hud. */
-.ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .95rem; color: var(--steel); }
-.ore-hud.plan .pn-verdict .k-v { font-size: 2.1rem; }
+.ore-hud.plan .pn-kpis .k-v small { margin-left: .5rem; font-size: .8rem; color: var(--steel); }
 
 /* The build list: its products and its projects on one line, and under it the fold that changes it */
 .ore-hud .pn-list { padding: .7rem 1.1rem .6rem; }
@@ -211,3 +210,12 @@
 /* five boxes are narrow at 1280: a long warning takes a second line instead of spilling */
 .ore-hud .pn-verdict .k-m .hv-pill { white-space: normal; text-align: left; line-height: 1.25; }
 .ore-hud .pn-verdict .k-v { display: flex; flex-wrap: wrap; align-items: baseline; }   /* the margin drops under a long profit */
+/* One slim row: the label, and the figure with its badges beside it */
+.ore-hud .pn-kpis { margin-bottom: .7rem; }
+.ore-hud .pn-kpis .ore-kpi { flex-flow: row wrap; align-content: center; align-items: center; gap: .05rem .55rem; padding: .4rem .8rem; }
+.ore-hud .pn-kpis .k-l { flex: 0 0 100%; font-size: .74rem; line-height: 1.2; }
+.ore-hud.plan .pn-kpis .k-v, .ore-hud .pn-kpis .k-v { font-size: 1.3rem; line-height: 1.25; white-space: nowrap; }
+.ore-hud .pn-kpis .k-m { display: flex; flex-wrap: wrap; gap: .2rem; margin: 0; min-height: 0; } .ore-hud .pn-kpis .k-m:empty { display: none; }
+.ore-hud .pn-kpis .k-m .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
+/* five boxes: the two that carry badges get the room for them */
+@media (min-width: 1101px) { .ore-hud .pn-kpis:has(> :nth-child(5)) { grid-template-columns: 1.15fr 1fr 1fr 1.4fr 1fr; } }

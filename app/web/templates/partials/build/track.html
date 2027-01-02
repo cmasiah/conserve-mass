@@ -3,9 +3,10 @@
 {% macro wv(n) %}wv-{{ (n - 1) % 6 + 1 }}{% endmacro %}
 {% macro track(steps, status, todo, next, here='', tone={}, base='/industry/build', waves=[]) -%}
 <nav class="bw-track" aria-label="Steps">
-  {% for k, label in steps %}
-  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}{{ ' is-todo' if todo.get(k) and k in ('blueprints', 'buy', 'haul') }}" href="{{ base }}/{{ k }}" {{ 'aria-current="step"' | safe if k == here }}>
-    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s{{ ' ' ~ tone[k] if tone.get(k) }}">{{ status[k] }}{% if k == 'build' and waves %}<span class="bw-waves" aria-hidden="true">{% for w in waves[:6] %}<em class="{{ wv(w.n) }}">{{ w.n }}</em>{% endfor %}</span>{% endif %}</i></a>
+  {% for k, label in steps %}{#- A step with nothing left to do is dimmed, never the one you are on. -#}
+  {% set idle = not todo.get(k) or (k == 'build' and not waves) %}
+  <a class="bw-step{{ ' is-here' if k == here }}{{ ' is-next' if k == next and k != here }}{{ ' is-clear' if not todo.get(k) and k not in ('plan', 'sell', 'build') }}{{ ' is-idle' if idle and k != here }}{{ ' is-todo' if todo.get(k) and k in ('blueprints', 'buy', 'haul') }}" href="{{ base }}/{{ k }}" {{ 'aria-current="step"' | safe if k == here }}>
+    <b>{{ loop.index }}</b><span class="bw-step-n">{{ label }}</span><i class="bw-step-s{{ ' ' ~ tone[k] if tone.get(k) }}">{{ status[k] }}</i>{% if k == 'build' and waves %}<span class="bw-waves" aria-hidden="true">{% for w in waves[:4] %}<em class="{{ wv(w.n) }}">{{ w.n }}</em>{% endfor %}{% if waves | length > 4 %}<em>+{{ waves | length - 4 }}</em>{% endif %}</span>{% endif %}</a>
   {% endfor %}
 </nav>
 {%- endmacro %}

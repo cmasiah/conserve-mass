@@ -39,3 +39,16 @@ def test_a_heading_across_a_table_folds_and_is_no_row_to_pick():
         src = (APP / f"templates/partials/build/{name}.html").read_text()
         assert all(f'data-fold="{f}"' in src for f in folds) and src.count("fold_h(") == (2 if name == "where" else 1)
     assert "localStorage" in (APP / "static/ui.js").read_text().split("A group of table rows that folds")[1]
+
+
+def test_steps_with_nothing_left_are_dimmed_but_never_the_one_you_are_on(client, seeded, monkeypatch):  # noqa: F811
+    _naglfar_x2(client, seeded, monkeypatch)
+    for step in ("plan", "sell"):
+        page = client.get(f"/industry/build/{step}").text
+        cards = {m.group(2): m.group(1).split() for m in re.finditer(r'<a class="(bw-step[^"]*)" href="/industry/build/(\w+)"', page)}
+        assert len(cards) == 6 and "is-idle" not in cards[step] and "is-idle" not in cards["build"]
+        for k, c in cards.items():
+            assert not ("is-idle" in c and "is-todo" in c), k
+            if k in ("blueprints", "buy", "haul"):
+                assert ("is-idle" in c) == ("is-clear" in c), k
+    assert "is-idle" in cards["plan"]
