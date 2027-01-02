@@ -49,7 +49,7 @@
       </form>
     </div>
     {% if deals.sums %}<div class="hv-pills wl-deal-sums">{% for s in deals.sums %}
-      <i class="hv-pill {{ 'hv-pill-front' if s.buy else 'hv-pill-ok' }}" {{ tc('Bought' if s.buy else 'Sold', [['Units', '{:,}'.format(s.qty), ''], ['Average each', '{:,.2f}'.format(s.avg) if s.avg is not none else '—', ''], ['Total', '{:,.2f}'.format(s.isk), ''], ['Last', s.at | dt, '']], 'Trades since ' ~ (deals.trades_since | dt)) }}>{{ 'Bought' if s.buy else 'Sold' }} {{ '{:,}'.format(s.qty) }}{% if s.avg is not none %} · avg {{ '{:,.2f}'.format(s.avg) }}{% endif %} · {{ s.isk | isk }} · last {{ s.at.strftime('%Y-%m-%d') }}</i>{% endfor %}</div>{% endif %}
+      <i class="hv-pill {{ 'hv-pill-front' if s.buy else 'hv-pill-ok' }}" {{ tc('Bought' if s.buy else 'Sold', [['Units', '{:,}'.format(s.qty), ''], ['Average each', '{:,.2f}'.format(s.avg) if s.avg is not none else '—', ''], ['Total', '{:,.2f}'.format(s.isk), ''], ['Last', s.at | dt, '']], 'Trades since ' ~ (deals.sums_since | dt)) }}>{{ 'Bought' if s.buy else 'Sold' }} {{ '{:,}'.format(s.qty) }}{% if s.avg is not none %} · avg {{ '{:,.2f}'.format(s.avg) }}{% endif %} · {{ s.isk | isk }} · last {{ s.at.strftime('%Y-%m-%d') }}</i>{% endfor %}</div>{% endif %}
 
     <h3 class="wl-sub">Orders <span class="ore-tag">{{ '{:,}'.format(deals.n_orders) }}</span>{% if deals.open_orders %} <i class="hv-pill hv-pill-front">{{ deals.open_orders }} open</i>{% endif %}{% if deals.orders_since %} <span class="dim">since {{ deals.orders_since.strftime('%Y-%m-%d') }}</span>{% endif %}</h3>
     <div class="wl-scroll"><table class="ore-t sortable" id="wallet-orders" data-sort-key="wallet-orders" data-page-size="10">

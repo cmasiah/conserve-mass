@@ -17,7 +17,8 @@
   {%- else -%}
     {%- set d = detail[r.character.character_id][cat] -%}
     {%- set cap = d.capacity -%}{%- set used = r.used.get(cat, 0) -%}
-    <div class="tip slotcell cat-{{ cat }} {{ 'short' if 0 < cap < gold }}" tabindex="0">
+    {#- A click opens this character's jobs of this kind (Jobs, filtered). -#}
+    {% set tag = 'a' if cap else 'div' %}<{{ tag }} class="tip slotcell cat-{{ cat }} {{ 'short' if 0 < cap < gold }}" {% if cap %}href="/industry/jobs?cat={{ cat }}&who={{ r.character.character_id }}"{% else %}tabindex="0"{% endif %}>
       {% if cap %}
         <div class="nums"><strong>{{ used }}</strong><span class="muted cap-n"> / {{ cap }}</span>
           <span class="small muted">in use</span>{{ remote_tag(d.remote) }}</div>
@@ -33,7 +34,7 @@
         <div class="tip-row tip-remote"><span>{{ d.remote.name }}</span>{{ pips(d.remote.level, d.remote.queued) }}<span class="tip-note">{{ d.remote.reach }}</span></div>
         <div class="tip-legend"><span><span class="pips"><i class="on"></i></span>trained</span><span><span class="pips"><i class="q"></i></span>in skill queue</span></div>
       </div>
-    </div>
+    </{{ tag }}>
   {%- endif -%}
 {%- endmacro %}
 {% block content %}

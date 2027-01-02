@@ -10,7 +10,7 @@
   <div class="or-hist-bar">
     <div class="or-chips" role="group" aria-label="Status">
       <a class="or-chip{{ ' on' if not status }}" href="/orders">All <b>{{ counts.values() | sum }}</b></a>
-      {% for s in statuses %}<a class="or-chip{{ ' on' if status == s }}" href="/orders?status={{ s }}">{{ s }} <b>{{ counts.get(s, 0) }}</b></a>{% endfor %}
+      {% for s in statuses %}<a class="or-chip{{ ' on' if status == s }}" href="/orders{{ '?status=' ~ s if status != s }}">{{ s }} <b>{{ counts.get(s, 0) }}</b></a>{% endfor %}
     </div>
     {% if orders %}<div class="or-hist-tools">
       <label class="or-only"><input type="checkbox" id="or-all"> Select all</label>

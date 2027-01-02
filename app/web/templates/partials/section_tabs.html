@@ -1,12 +1,11 @@
 {#- Pages that share one side-menu entry, as a strip of tabs: Assets with Materials, Ships and
-    Blueprints; System with Logs and Notifications. One macro, so the strip is the same on
+    Blueprints; System with Logs. One macro, so the strip is the same on
     every one of them whatever look the page has. -#}
 {% macro section_tabs(section, here) -%}
 {%- set tabs = {
   'assets': [('assets', '/industry/assets', 'Assets'), ('materials', '/industry/materials', 'Materials'),
              ('ships', '/industry/ships', 'Ships'), ('blueprints', '/industry/blueprints', 'Blueprints')],
-  'system': [('system', '/system', 'System'), ('logs', '/logs', 'Logs'),
-             ('notifications', '/discord/notifications', 'Notifications')]}[section] -%}
+  'system': [('system', '/system', 'System'), ('logs', '/logs', 'Logs')]}[section] -%}
 <nav class="sec-tabs" aria-label="{{ section | capitalize }}">
   {%- for key, href, label in tabs %}<a href="{{ href }}"{% if key == here %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor -%}
 </nav>

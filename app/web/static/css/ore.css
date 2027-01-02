@@ -170,3 +170,7 @@
 .ore-hud .sj-tabs { margin-right: .4rem; }
 .ore-hud .ore-find { font-family: system-ui, sans-serif; letter-spacing: 0; }
 .ore-hud .ore-find::placeholder { color: #a1a1aa; opacity: 1; }
+/* Every map's Fit (partials/map_fit.html) */
+.ore-hud .map-fit:not(#_) { position: absolute; right: 10px; bottom: 10px; z-index: 5; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: rgba(11, 12, 14, .7); border: 1px solid transparent; border-radius: 2px; color: #a1a6b0; cursor: pointer; transition: color .15s, border-color .15s; }
+.ore-hud .map-fit:not(#_):hover { color: var(--amber); border-color: var(--amber); }
+.ore-hud .map-fit svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }

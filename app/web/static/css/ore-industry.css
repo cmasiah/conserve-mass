@@ -227,7 +227,7 @@
 .hud.ore .job-find { flex: 0 0 16rem; margin-left: auto; }   /* the far right of the filter row */
 /* Jobs: one line a row, names in the plain font, figures in the number font, columns that hold still */
 .hud.ore table.jobs-table { table-layout: fixed; width: 100%; }
-.hud.ore .jobs-table .c-n { width: 4.6rem; } .hud.ore .jobs-table .c-ac { width: 7.5rem; } .hud.ore .jobs-table .c-rn { width: 3.8rem; } .hud.ore .jobs-table .c-wh { width: 9.8rem; }
+.hud.ore .jobs-table .c-n { width: 5.6rem; } .hud.ore .jobs-table .c-ac { width: 7.5rem; } .hud.ore .jobs-table .c-rn { width: 3.8rem; } .hud.ore .jobs-table .c-wh { width: 9.8rem; }
 .hud.ore .jobs-table .c-ow { width: 4.8rem; } .hud.ore .jobs-table .c-pr { width: 6.2rem; } .hud.ore .jobs-table .c-lf { width: 9.2rem; } .hud.ore .jobs-table .c-dn { width: 10rem; }
 /* a narrow window: the item's name keeps its room, the activity (a filter above) and the owner give up theirs */
 @media (max-width: 1500px) { .hud.ore .jobs-table .c-ac, .hud.ore .jobs-table :is(th, td):nth-child(3) { display: none; } }

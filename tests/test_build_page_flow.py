@@ -113,17 +113,15 @@ def test_a_characters_implants_are_named_not_printed_as_data(client, seeded, mon
         assert not any(re.search(r"\{'|\['|<[a-z_.]+ object|None", str(c)) for r in rows for c in r if isinstance(c, str)), rows
 
 
-def test_each_cards_gauge_is_drawn_from_the_builds_own_figures(client, seeded, monkeypatch):  # noqa: F811
+def test_a_card_has_a_gauge_only_where_there_is_progress_to_show(client, seeded, monkeypatch):  # noqa: F811
     from tests.test_manufacturing import HULL
     csrf = _naglfar_x2(client, seeded, monkeypatch)
-    page = client.get("/industry/build/plan").text
-    gauge = lambda p, k: [(c, float(n)) for c, n in re.findall(r'<i class="([\w-]+)" style="flex-grow:([\d.]+)">', p.split(f'bw-cell is-{k}"')[1].split("</div>")[0])]
-    assert gauge(page, "plan") == [("g-none", 3.0)] and [c for c, _n in gauge(page, "buy")] == ["g-left"]      # nothing made, nothing owned
-    assert gauge(page, "build") == [("wv-1", 1.0), ("wv-2", 1.0), ("wv-3", 1.0)] and gauge(page, "sell") == []     # no sale price yet: no split
     client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "3.3b"})
-    assert [c for c, _n in gauge(client.get("/industry/build/plan").text, "sell")] == ["g-cost", "g-own"]
-    client.post("/industry/manufacturing/note", data={"csrf": csrf, "kind": "sell", "type_id": HULL, "value": "1m"})
-    assert [c for c, _n in gauge(client.get("/industry/build/plan").text, "sell")] == ["g-cost", "g-loss"]
+    page = client.get("/industry/build/plan").text
+    gauge = lambda k: [(c, float(n)) for c, n in re.findall(r'<i class="([\w-]+)" style="flex-grow:([\d.]+)">', page.split(f'bw-cell is-{k}"')[1].split("</div>")[0])]
+    assert gauge("plan") == [("g-none", 3.0)] and gauge("build") == [("wv-1", 1.0), ("wv-2", 1.0), ("wv-3", 1.0)]      # nothing made yet
+    for k in ("blueprints", "buy", "sell"):
+        assert "bw-g" not in page.split(f'bw-cell is-{k}"')[1].split("</div>")[0], k
 
 
 def test_the_number_font_is_served_by_the_app_and_nothing_names_the_old_one():

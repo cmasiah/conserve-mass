@@ -466,7 +466,7 @@
   box.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = local(e); zoomAt(x, y, e.deltaY < 0 ? 1.18 : 1 / 1.18); }, { passive: false });
   let drag = null;
   box.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('.hv-menu')) return;
+    if (e.button !== 0 || e.target.closest('.hv-menu, [data-map-fit]')) return;
     menu.hidden = true;
     drag = { x: e.clientX, y: e.clientY, moved: false };
     box.setPointerCapture(e.pointerId);
@@ -512,6 +512,8 @@
   box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
   box.addEventListener('pointerleave', () => { tip.hidden = true; });
   box.addEventListener('dblclick', () => { fit(); place(); });
+  const foot = box.querySelector('.hs-tracker'), fitB = box.querySelector('[data-map-fit]');       // the customer's order strip: Fit sits above it
+  if (foot && fitB) new ResizeObserver(() => { fitB.style.bottom = foot.offsetHeight ? foot.offsetHeight + 20 + 'px' : ''; }).observe(foot);
   let destPilots = null;                             // who can take Set destination: asked for once
   const esc = window.cmassEsc || (v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
   const recentDest = () => { try { return (JSON.parse(localStorage.getItem('ig-dest-recent')) || []).map(String); } catch (_) { return []; } };
@@ -714,6 +716,7 @@
     const pick = sel => t.closest(sel);
     let b;
     if ((b = pick('[data-view]'))) { view = b.dataset.view; mem.set('hv:view', view); fit(); build(); paintTicks(false); return; }
+    if (pick('[data-map-fit]')) { fit(); place(); return; }
     if ((b = pick('[data-layer]'))) { layers[b.dataset.layer] = !layers[b.dataset.layer]; mem.set('hv:layers', layers); applyLayers(); place(); return; }
     if ((b = pick('[data-hulls]'))) { state.hulls = b.dataset.hulls; return reload(); }
     if ((b = pick('[data-unavoid]'))) { state.avoid = state.avoid.filter(a => a !== b.dataset.unavoid); return reload(); }

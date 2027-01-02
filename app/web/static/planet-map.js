@@ -109,7 +109,7 @@
     // ---------------------------------------------------- mouse and touch
     let drag = null;
     const node = e => { const g = e.target.closest && e.target.closest('.pm-node'); return g ? M.nodes[+g.dataset.i] : null; };
-    box.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, n: node(e), moved: false }; box.setPointerCapture(e.pointerId); tip.hidden = true; });
+    box.addEventListener('pointerdown', e => { if (e.target.closest('[data-map-fit]')) return; drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, n: node(e), moved: false }; box.setPointerCapture(e.pointerId); tip.hidden = true; });
     box.addEventListener('pointermove', e => {
       if (drag) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -137,7 +137,7 @@
       const v = e.target.closest('[data-pm-view]'), l = e.target.closest('[data-pm-layer]');
       if (v) { view = v.dataset.pmView; mem.set('pm:view', view); fit(); build(); }
       if (l) { layers[l.dataset.pmLayer] = !layers[l.dataset.pmLayer]; mem.set('pm:layers', layers); build(); }
-      if (e.target.closest('[data-pm-fit]')) { fit(); place(); }
+      if (e.target.closest('[data-map-fit]')) { fit(); place(); }
     });
     const watch = new ResizeObserver(() => { const w = W, t = T; size(); if (W !== w || T !== t) place(); });
     size(); if (!cam || cam.view !== view) fit(); build(); watch.observe(box);

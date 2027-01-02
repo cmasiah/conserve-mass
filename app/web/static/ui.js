@@ -255,3 +255,33 @@ window.cmassEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
   restore();
   document.addEventListener('cmass:live', (e) => restore(e.detail));
 })();
+
+// While a pop-up is open the page behind it stays put. A dialog that dims the page holds it still
+// altogether (wheel, keys, scroll bar); over a side panel or a small pop-up the wheel moves only
+// that, and stops at its top and bottom instead of carrying on to the page.
+(() => {
+  const h = document.documentElement;
+  const POP = 'dialog[open], .dock-panel, .hv-drawer, .or-drawer, .or-shade, .dc-vars, .dc-prev, .sysac';
+  let held = false;
+  const hold = () => {
+    const on = !!document.querySelector('dialog:modal'); if (on === held) return;
+    held = on;
+    const bar = on && window.innerWidth > h.clientWidth;     // keep the scroll bar's room, so nothing shifts
+    h.style.overflow = on ? 'hidden' : ''; h.style.scrollbarGutter = bar ? 'stable' : '';
+  };
+  new MutationObserver(hold).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  document.addEventListener('pointerdown', hold, true);      // a dialog taken off the page while open: let go
+  document.addEventListener('cmass:live', hold);
+  document.addEventListener('wheel', (e) => {
+    hold();
+    if (e.ctrlKey || e.defaultPrevented || !e.deltaY) return;
+    const t = e.target instanceof Element ? e.target : null, pop = t && t.closest(POP); if (!pop) return;
+    for (let n = t; n; n = n.parentElement) {
+      const o = getComputedStyle(n).overflowY;
+      if ((o === 'auto' || o === 'scroll') && (e.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1)) return;
+      if (n === pop) break;
+    }
+    e.preventDefault();
+  }, { passive: false });
+  hold();
+})();
