@@ -19,7 +19,7 @@ def test_attempts_are_the_number_that_is_enough_nine_times_in_ten():
 def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client, seeded, monkeypatch):
     """Two hulls are two 1-run jobs, each from its own copy. With the original in hand the
     copies are yours to make: the Blueprints step lists them with the time they take, and
-    "Finishes in" on the Plan step counts that time in front of the jobs."""
+    The Build card counts that time in front of the jobs."""
     from app.models import Blueprint, Character, SdeActivity
     from app.services import mfg, research_cost, science_plan
     from tests.test_db_locking import CHARS
@@ -80,9 +80,9 @@ def test_copying_from_your_original_is_planned_and_counted_in_the_finish(client,
     typed = mfg.compute(seeded, mfg.project_data(mfg.draft(seeded)))
     assert typed.bpc_each[HULL] == 150e6 and not typed.bpc_own
     plan = client.get("/industry/build/plan").text
-    kpi = plan.split('<span class="k-l">Finishes in</span>')[1].split("</div>")[0]
-    assert "copies first" in kpi and 'href="/industry/build/blueprints#bw-science"' in kpi
-    assert re.search(r'\["Science first", "[^"]+", "\d+ jobs"\]', plan.replace("&#34;", '"'))
+    card = plan.split('class="bw-cell is-blueprints"')[1].split("</div>")[0]
+    assert "<span>Copies first</span>" in card and 'href="/industry/build/blueprints"' in card
+    assert re.search(r'\["Copies first", "[^"]+", "\d+ jobs"\]', plan.replace("&#34;", '"'))
     # Planned on the original itself (one job, no copies): nothing to copy.
     cov_orig = [dict(d, bpo_planned=True, uncovered=[]) for d in res.coverage]
     assert science_plan.plan(seeded, SimpleNamespace(coverage=cov_orig, names=res.names, bpc_auto={}))["rows"] == []

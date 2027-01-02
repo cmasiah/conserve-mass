@@ -38,9 +38,6 @@
 .ore-hud .bw-nav .bw-next-s { padding-left: .7rem; border-left: 1px solid rgba(245, 158, 11, .4); font-weight: 600; color: var(--bone); opacity: .85; }
 @media (prefers-reduced-motion: reduce) { .ore-hud .bw-nav .bw-go, .ore-hud .bw-nav .bw-go::before, .ore-hud .bw-nav .bw-go::after { transition: none; } }
 .ore-hud .bw-empty { display: grid; gap: .7rem; }
-@media (max-width: 1100px) {
-  .ore-hud .bw-track, .ore-hud .bw-track:has(.bw-pay) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 
 /* Projects and bulk add; the extra % presets; small switches in a step's head. */
 .ore-hud .bw-projects { margin-bottom: .9rem; }
@@ -372,11 +369,17 @@
 
 /* A wave's colour: none of the ones that already mean something (stock, running, buy, react) */
 .ore-hud .wv-1 { --wv: #22d3ee; } .ore-hud .wv-2 { --wv: #f472b6; } .ore-hud .wv-3 { --wv: #bef264; } .ore-hud .wv-4 { --wv: #fb923c; } .ore-hud .wv-5 { --wv: #e9d5ff; } .ore-hud .wv-6 { --wv: #94a3b8; }
-/* The Sell card: the profit, and in its corner what the profit stands on */
-.ore-hud .bw-track:has(.bw-pay) { grid-template-columns: 1fr 1.12fr 1fr 1fr 1fr 1.35fr; }
-.ore-hud .bw-pay { position: relative; display: grid; min-width: 0; }
-.ore-hud .bw-pay-b { position: absolute; top: .4rem; right: .5rem; display: flex; flex-flow: column; align-items: flex-end; gap: .2rem; } .ore-hud .bw-pay-b .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
-.ore-hud .bw-pay .bw-step-s { font-size: .85rem; font-weight: 700; }
+/* The steps as full cards: the name, one figure, two lines under it, warnings in the corner */
+.ore-hud .bw-track.is-full { grid-template-columns: 1fr 1.1fr 1.15fr 1fr 1.2fr 1.35fr; }
+.ore-hud .bw-cell { position: relative; display: grid; min-width: 0; }
+.ore-hud .is-full .bw-step { grid-template-rows: none; grid-auto-rows: max-content; align-content: start; row-gap: .1rem; padding: .55rem .75rem .6rem; }
+.ore-hud .is-full .bw-step > b { grid-row: 1; width: 1.35rem; height: 1.35rem; font-size: .72rem; }
+.ore-hud .is-full .bw-step-s { grid-column: 1 / -1; margin: .3rem 0 .2rem; font-size: 1.15rem; font-weight: 700; line-height: 1.25; color: var(--bone); }
+.ore-hud .is-full .bw-step.is-clear .bw-step-s { color: var(--green); } .ore-hud .is-full .bw-step.is-todo .bw-step-s, .ore-hud .is-full .bw-step.is-next:not(.is-clear) .bw-step-s { color: var(--amber); }
+.ore-hud .is-full .bw-step .bw-step-s.pos { color: var(--green); } .ore-hud .is-full .bw-step .bw-step-s.neg { color: var(--red); }
+.ore-hud .bw-step-r { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: .5rem; font-size: .78rem; line-height: 1.45; color: var(--steel); white-space: nowrap; }
+.ore-hud .bw-step-r em { overflow: hidden; text-overflow: ellipsis; font: 400 .76rem/1.5 "JetBrains Mono", monospace; color: var(--bone); } .ore-hud .bw-step-r em.warn { color: var(--amber); }
+.ore-hud .bw-step-b { position: absolute; top: .5rem; right: .55rem; display: flex; flex-flow: column; align-items: flex-end; gap: .2rem; } .ore-hud .bw-step-b .hv-pill { padding: 0 .28rem; font-size: .62rem; letter-spacing: .02em; }
 .ore-hud .pl-wave .pl-hl-h th { border-bottom-color: var(--wv); } .ore-hud .pl-wave .pl-hl-ht { color: var(--wv); } .ore-hud .pl-wave .pl-fh-t { color: var(--wv); }
 .ore-hud .pl-wave tr:not(.pl-hl-h) > td:first-child { box-shadow: inset 2px 0 0 var(--wv); padding-left: .7rem; }
 
@@ -393,3 +396,6 @@
 .ore-hud .pl-fh-t .bw-chev { width: .3rem; height: .3rem; border-color: currentColor; border-width: 0 1.5px 1.5px 0; }
 .ore-hud tbody.is-shut > tr:not(.pl-hl-h), .ore-hud tbody.is-shut .pl-fh { display: none; } .ore-hud tbody.is-shut .pl-fh-s { display: flex; }
 .ore-hud tbody.is-shut > .pl-hl-h th:not(#_) { padding: .45rem 0 .3rem; border-bottom: 0; }
+@media (max-width: 1100px) {
+  .ore-hud .bw-track, .ore-hud .bw-track.is-full { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
